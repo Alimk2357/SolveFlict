@@ -34,7 +34,6 @@ For general repository maintenance outside a numbered WP, omit `wp<NN>-` (`<type
 - Lowercase **English ASCII** only; separate words with hyphens (`-`), never underscores.
 - Allowed `<type>` prefixes match Section 3.2 (`feat`, `fix`, `exp`, `data`, `docs`, `test`, `refactor`, `chore`, `ci`, `style`).
 - Link every PR to its issue via `Closes #<issue_number>` in the PR body ([`.github/pull_request_template.md`](.github/pull_request_template.md)).
-- Delete feature branches after merge to keep `main` clean.
 - Revise research manuscripts/proposals cleanly in place rather than accumulating `_final_v2` copies.
 
 | Good | Bad | Why |
