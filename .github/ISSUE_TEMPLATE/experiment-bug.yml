@@ -1,0 +1,39 @@
+name: Experiment / Reproducibility Bug Report
+description: Report a deterministic mismatch, simulation crash, or verification bug without leaking held-out keys.
+title: "fix(<scope>): <concise summary>"
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: regime
+    attributes:
+      label: Affected Regime / Subsystem
+      options:
+        - Core Regime 1 (SaGC Text Comparison)
+        - Core Regime 2 (LIBERO-Spatial + OpenVLA-7B)
+        - Parser / Explainer (Qwen3.5-4B)
+        - Branches A / B / C or Conformal Arbiter
+        - Perception (OWLv2 + Depth)
+        - CI / Packaging
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Environment, Commit SHA & Hardware
+      placeholder: "Commit: <sha> | GPU: <model/VRAM> | Python 3.12 | Freeze manifest verified: yes/no"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction Command & Seed
+      description: Use development/unit-test fixtures only—do NOT paste locked held-out keys into public issues prior to M4.
+      placeholder: "Command + RNG seed + exact traceback/metrics mismatch"
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs. Observed Behavior
+    validations:
+      required: true

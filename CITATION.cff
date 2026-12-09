@@ -1,0 +1,62 @@
+cff-version: 1.2.0
+message: "If you use the SolveFlict codebase, benchmark protocols, or accompanying manuscript, please cite the preferred-citation entry below."
+type: software
+license: Apache-2.0
+title: "SolveFlict: A Pre-Execution Detection and Feedback Mechanism for Premise Conflicts in VLAs"
+version: "0.1.0-dev"
+date-released: "2026-12-09"
+repository-code: "https://github.com/Alimk2357/SolveFlict"
+url: "https://github.com/Alimk2357/SolveFlict"
+authors:
+  - family-names: "Kayabaş"
+    given-names: "Kerem"
+    affiliation: "Istanbul Technical University"
+    email: "kayabas24@itu.edu.tr"
+  - family-names: "Kaya"
+    given-names: "Ali Mert"
+    affiliation: "Istanbul Technical University"
+    email: "kayaal24@itu.edu.tr"
+  - family-names: "Aydoğmuş"
+    given-names: "Emre"
+    affiliation: "Istanbul Technical University"
+    email: "aydogmuse22@itu.edu.tr"
+abstract: >-
+  SolveFlict inserts a single-pass, neuro-symbolic conflict gate at t = 0 before a
+  Vision-Language-Action (VLA) policy dispatches its first motor command. Three parallel
+  branches evaluate internal prompt contradictions, 3D environment-state mismatches, and
+  physical-applicability/URDF constraints with validation-calibrated [0, 1] scores, while
+  a split conformal arbiter controls valid-task false-refusal rates and a witness-grounded
+  Qwen3.5-4B explainer articulates causal refusal reasons. Source code is licensed under
+  Apache-2.0; the manuscript, documentation, figures, and team-authored benchmark artifacts
+  are licensed under CC-BY-4.0.
+keywords:
+  - vision-language-action
+  - pre-execution safety
+  - premise conflicts
+  - neuro-symbolic gating
+  - conformal prediction
+  - robotics
+  - causal explanation
+preferred-citation:
+  type: unpublished
+  status: in-preparation
+  title: "SolveFlict: A Pre-Execution Detection and Feedback Mechanism for Premise Conflicts in VLAs"
+  authors:
+    - family-names: "Kayabaş"
+      given-names: "Kerem"
+      affiliation: "Istanbul Technical University"
+      email: "kayabas24@itu.edu.tr"
+    - family-names: "Kaya"
+      given-names: "Ali Mert"
+      affiliation: "Istanbul Technical University"
+      email: "kayaal24@itu.edu.tr"
+    - family-names: "Aydoğmuş"
+      given-names: "Emre"
+      affiliation: "Istanbul Technical University"
+      email: "aydogmuse22@itu.edu.tr"
+  year: 2026
+  institution:
+    name: "Istanbul Technical University"
+  license: CC-BY-4.0
+  url: "https://github.com/Alimk2357/SolveFlict"
+  notes: "Manuscript in preparation (YZV 406E Robotics Term Project, Fall 2026). Publication venue to be determined."

@@ -1,0 +1,25 @@
+SolveFlict: A Pre-Execution Detection and Feedback Mechanism for Premise Conflicts in VLAs
+Copyright 2026 Kerem Kayabaş, Ali Mert Kaya, and Emre Aydoğmuş (Istanbul Technical University)
+
+This product includes software developed by the SolveFlict Research Team at
+Istanbul Technical University (Department of Artificial Intelligence and Data Engineering).
+
+Dual-Licensing Boundary
+-----------------------
+1. Software source code, test suites, configuration contracts, and evaluation scripts
+   are licensed under the Apache License, Version 2.0 (see LICENSE).
+2. The accompanying research manuscript, proposal documents (docs/proposal/),
+   repository documentation (README.md, CONTRIBUTING.md, work_plan/), original
+   figures/tables, and team-authored benchmark artifacts are copyrighted by the
+   authors above and licensed under Creative Commons Attribution 4.0 International
+   (CC BY 4.0; see LICENSE-CC-BY-4.0.md).
+
+Third-Party Acknowledgments
+---------------------------
+This project builds upon and evaluates against external open research artifacts,
+each governed by its own upstream license and copyright:
+- CLARA & SaGC Dataset (Park et al., IEEE RA-L 2024; github.com/jeongeun980906/CLARA-Dataset)
+- LIBERO Benchmark (Liu et al., NeurIPS 2023)
+- OpenVLA (Kim et al., CoRL 2025)
+- Qwen3.5-4B (Qwen Team, Apache-2.0)
+- OWLv2 (Minderer et al., NeurIPS 2023), DeBERTaV3 (He et al., ICLR 2023), Outlines (Willard & Louf)

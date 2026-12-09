@@ -1,0 +1,334 @@
+# CPU-only CI for SolveFlict: PR checks scope to changed files (with M3 freeze always enforced),
+# while pushes to main run full repository verification. Heavy MuJoCo/GPU runs execute locally.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  repo-hygiene:
+    name: repo-hygiene
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install PyYAML for validation
+        run: pip install --quiet pyyaml
+
+      - name: Validate changed metadata/configs, weights/sizes, conflict markers, and freeze manifest
+        run: |
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+          import yaml
+
+          root = pathlib.Path(".")
+          errors = []
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          base_ref = os.environ.get("GITHUB_BASE_REF", "")
+
+          if event_name == "pull_request" and base_ref:
+              diff_out = subprocess.check_output(
+                  ["git", "diff", "--name-only", "--diff-filter=ACMR", f"origin/{base_ref}...HEAD"],
+                  text=True,
+              )
+              target_rels = sorted(
+                  {
+                      line.strip()
+                      for line in diff_out.splitlines()
+                      if line.strip()
+                      and not line.strip().startswith((".git/", ".agents/"))
+                      and (root / line.strip()).is_file()
+                  }
+              )
+          else:
+              target_rels = sorted(
+                  p.relative_to(root).as_posix()
+                  for p in root.rglob("*")
+                  if p.is_file() and not p.relative_to(root).as_posix().startswith((".git/", ".agents/"))
+              )
+
+          # 1. Validate CITATION.cff only when modified in a PR (or on push/manual run)
+          if "CITATION.cff" in target_rels:
+              cff_path = root / "CITATION.cff"
+              cff = yaml.safe_load(cff_path.read_text(encoding="utf-8"))
+              if not isinstance(cff, dict):
+                  errors.append("CITATION.cff must parse to a YAML mapping.")
+              else:
+                  for key in ("cff-version", "title", "authors", "license", "preferred-citation"):
+                      if key not in cff:
+                          errors.append(f"CITATION.cff missing required key: {key}")
+                  if str(cff.get("cff-version")) != "1.2.0":
+                      errors.append(
+                          f"CITATION.cff must use cff-version 1.2.0, got {cff.get('cff-version')}"
+                      )
+                  pref = cff.get("preferred-citation", {})
+                  if not isinstance(pref, dict):
+                      errors.append("CITATION.cff preferred-citation must be a YAML mapping.")
+                  else:
+                      for key in ("type", "status", "title", "authors", "license"):
+                          if key not in pref:
+                              errors.append(f"CITATION.cff preferred-citation missing key: {key}")
+
+          # 2. Validate YAML and JSON syntax on target files (excluding reference archives)
+          for rel in target_rels:
+              if rel.startswith("docs/references/"):
+                  continue
+              path = root / rel
+              if path.suffix in (".yml", ".yaml"):
+                  try:
+                      yaml.safe_load(path.read_text(encoding="utf-8"))
+                  except Exception as exc:
+                      errors.append(f"Invalid YAML in {rel}: {exc}")
+              elif path.suffix == ".json":
+                  try:
+                      json.loads(path.read_text(encoding="utf-8"))
+                  except Exception as exc:
+                      errors.append(f"Invalid JSON in {rel}: {exc}")
+
+          # 3. Check target files for blocked model weights, >25 MB blobs, and Git conflict markers
+          blocked_ext = {".pt", ".pth", ".safetensors", ".bin", ".ckpt", ".onnx"}
+          max_bytes = 25 * 1024 * 1024
+          conflict_re = re.compile(r"^(<{7}\s|>{7}\s|\|{7}\s)", re.MULTILINE)
+          text_ext = {".py", ".md", ".tex", ".yml", ".yaml", ".json", ".jsonl", ".toml", ".cff", ".txt", ".sh"}
+
+          for rel in target_rels:
+              path = root / rel
+              if path.suffix.lower() in blocked_ext:
+                  errors.append(f"Blocked large/binary model weight extension committed: {rel}")
+              if not rel.startswith("docs/references/") and path.stat().st_size > max_bytes:
+                  errors.append(f"File exceeds 25 MB limit ({path.stat().st_size} bytes): {rel}")
+              if path.suffix.lower() in text_ext:
+                  content = path.read_text(encoding="utf-8", errors="replace")
+                  if conflict_re.search(content):
+                      errors.append(f"Unresolved merge-conflict marker found in {rel}")
+
+          # 4. Always enforce immutable hash-freeze gate once WP-10 lands configs/freeze_manifest.json
+          manifest_path = root / "configs" / "freeze_manifest.json"
+          if manifest_path.exists():
+              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+              entries = manifest.get("files", manifest if isinstance(manifest, dict) else {})
+              if isinstance(entries, dict):
+                  for target_rel, expected_sha in entries.items():
+                      if target_rel in ("version", "created_at", "description", "notes"):
+                          continue
+                      if not isinstance(expected_sha, str) or len(expected_sha) != 64:
+                          continue
+                      target_file = root / target_rel
+                      if not target_file.exists():
+                          errors.append(f"Freeze manifest target missing: {target_rel}")
+                          continue
+                      actual_sha = hashlib.sha256(target_file.read_bytes()).hexdigest()
+                      if actual_sha != expected_sha.lower():
+                          errors.append(
+                              f"Freeze manifest mismatch for {target_rel}: expected {expected_sha}, got {actual_sha}"
+                          )
+
+          if errors:
+              for err in errors:
+                  print(f"::error::{err}")
+              sys.exit(1)
+          print(f"Repository hygiene passed cleanly ({len(target_rels)} file(s) inspected).")
+          PY
+
+  python-lint:
+    name: python-lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Strict Ruff lint and format check (scoped to Python/config changes on PRs)
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] && [ -n "${GITHUB_BASE_REF}" ]; then
+            CHANGED=$(git diff --name-only --diff-filter=ACMR "origin/${GITHUB_BASE_REF}...HEAD" | grep -E '^(src|tests|scripts)/.*\.py$|^(pyproject\.toml|ruff\.toml|\.ruff\.toml)$' || true)
+            if [ -z "$CHANGED" ]; then
+              echo "No Python source or lint config files changed in this PR; skipping python-lint."
+              exit 0
+            fi
+          fi
+          DIRS=""
+          for d in src tests scripts; do
+            if [ -d "$d" ] && [ -n "$(find "$d" -name '*.py' -print -quit)" ]; then
+              DIRS="$DIRS $d"
+            fi
+          done
+          if [ -z "$DIRS" ]; then
+            echo "No Python source files in src/, tests/, or scripts/ yet (pre-WP-01); skipping ruff."
+            exit 0
+          fi
+          pip install --quiet ruff
+          ruff check $DIRS
+          ruff format --check $DIRS
+
+  python-unit-tests:
+    name: python-unit-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Run strict CPU-only unit tests (scoped to Python/config/test changes on PRs)
+        run: |
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] && [ -n "${GITHUB_BASE_REF}" ]; then
+            CHANGED=$(git diff --name-only --diff-filter=ACMR "origin/${GITHUB_BASE_REF}...HEAD" | grep -E '^(src|tests|scripts|configs)/|^(pyproject\.toml|requirements.*\.txt)$' || true)
+            if [ -z "$CHANGED" ]; then
+              echo "No Python, config, or test files changed in this PR; skipping python-unit-tests."
+              exit 0
+            fi
+          fi
+          if [ ! -d "tests" ] || [ -z "$(find tests -name 'test_*.py' -print -quit)" ]; then
+            echo "No unit tests in tests/ yet (pre-WP-01); skipping pytest."
+            exit 0
+          fi
+          if [ -f "requirements-ci.txt" ]; then
+            pip install --quiet -r requirements-ci.txt
+            if [ -f "pyproject.toml" ]; then
+              pip install --quiet --no-deps -e .
+            fi
+          elif [ -f "pyproject.toml" ]; then
+            pip install --quiet -e ".[ci]"
+          else
+            pip install --quiet pytest pyyaml
+          fi
+          pytest -m "not gpu and not slow" -v
+
+  latex-check:
+    name: latex-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Static LaTeX integrity check (scoped to changed .tex files on PRs)
+        run: |
+          python - <<'PY'
+          from collections import Counter
+          import os
+          import pathlib
+          import re
+          import subprocess
+          import sys
+
+          root = pathlib.Path(".")
+          event_name = os.environ.get("GITHUB_EVENT_NAME", "")
+          base_ref = os.environ.get("GITHUB_BASE_REF", "")
+
+          if event_name == "pull_request" and base_ref:
+              diff_out = subprocess.check_output(
+                  ["git", "diff", "--name-only", "--diff-filter=ACMR", f"origin/{base_ref}...HEAD"],
+                  text=True,
+              )
+              tex_files = sorted(
+                  root / line.strip()
+                  for line in diff_out.splitlines()
+                  if line.strip().endswith(".tex")
+                  and line.strip().startswith(("docs/proposal/", "paper/"))
+                  and (root / line.strip()).is_file()
+              )
+              if not tex_files:
+                  print("No .tex files in docs/proposal/ or paper/ changed in this PR; skipping latex-check.")
+                  sys.exit(0)
+          else:
+              tex_files = []
+              for folder in ("docs/proposal", "paper"):
+                  p = root / folder
+                  if p.exists():
+                      tex_files.extend(sorted(p.rglob("*.tex")))
+              if not tex_files:
+                  print("No .tex files found in docs/proposal/ or paper/; skipping.")
+                  sys.exit(0)
+
+          errors = []
+          for tex_path in tex_files:
+              text = tex_path.read_text(encoding="utf-8")
+              lines_no_comment = [re.sub(r"(?<!\\)%.*", "", line) for line in text.splitlines()]
+              cleaned = "\n".join(lines_no_comment)
+
+              # Brace balance (ignoring escaped braces)
+              scrubbed = cleaned.replace(r"\{", "").replace(r"\}", "")
+              if scrubbed.count("{") != scrubbed.count("}"):
+                  errors.append(
+                      f"{tex_path}: Unbalanced braces ({{={scrubbed.count('{')}, }}={scrubbed.count('}')})"
+                  )
+
+              # File-level $ math parity (supports multi-line inline math safely)
+              no_esc_dollar = cleaned.replace(r"\$", "")
+              no_display_dollar = re.sub(r"\$\$", "", no_esc_dollar)
+              if no_display_dollar.count("$") % 2 != 0:
+                  errors.append(f"{tex_path}: Unbalanced inline $ math delimiter across file")
+
+              # Exact per-environment balance
+              begins = Counter(re.findall(r"\\begin\{([^}]+)\}", cleaned))
+              ends = Counter(re.findall(r"\\end\{([^}]+)\}", cleaned))
+              if begins != ends:
+                  diffs = {
+                      env: (begins.get(env, 0), ends.get(env, 0))
+                      for env in sorted(set(begins) | set(ends))
+                      if begins.get(env, 0) != ends.get(env, 0)
+                  }
+                  errors.append(f"{tex_path}: Mismatched LaTeX environments: {diffs}")
+
+              # Cite vs bibitem parity when bibliography exists inside the file
+              cites = {k.strip() for m in re.findall(r"\\cite\{([^}]+)\}", cleaned) for k in m.split(",")}
+              bibs = set(re.findall(r"\\bibitem\{([^}]+)\}", cleaned))
+              if bibs and cites != bibs:
+                  missing = sorted(cites - bibs)
+                  unused = sorted(bibs - cites)
+                  if missing:
+                      errors.append(f"{tex_path}: Missing \\bibitem entries for: {missing}")
+                  if unused:
+                      errors.append(f"{tex_path}: Unused \\bibitem entries: {unused}")
+
+              print(f"Checked {tex_path}: {len(cites)} cites, {len(bibs)} bibitems")
+
+          if errors:
+              for err in errors:
+                  print(f"::error::{err}")
+              sys.exit(1)
+          print("All LaTeX static integrity checks passed.")
+          PY

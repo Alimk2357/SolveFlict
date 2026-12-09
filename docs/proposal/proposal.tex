@@ -1,0 +1,271 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc}
+
+\begin{document}
+
+\title{SolveFlict: A Pre-Execution Detection and Feedback Mechanism for Premise Conflicts in VLAs}
+
+\author{%
+\IEEEauthorblockN{Kerem Kayaba\c{s}}
+\IEEEauthorblockA{\textit{Istanbul Technical University}\\
+Istanbul, Turkey\\
+Email: kayabas24@itu.edu.tr}
+\and
+\IEEEauthorblockN{Ali Mert Kaya}
+\IEEEauthorblockA{\textit{Istanbul Technical University}\\
+Istanbul, Turkey\\
+Email: kayaal24@itu.edu.tr}
+\and
+\IEEEauthorblockN{Emre Aydo\u{g}mu\c{s}}
+\IEEEauthorblockA{\textit{Istanbul Technical University}\\
+Istanbul, Turkey\\
+Email: aydogmuse22@itu.edu.tr}
+}
+
+\maketitle
+
+\begin{abstract}
+Vision-Language-Action (VLA) models often execute unsafe or impossible commands rather than refusing before motion begins. SolveFlict inserts a single-pass neuro-symbolic gate at $t = 0$ over a 3D scene graph, capability profile, and schema-constrained premise frame. Three parallel branches score internal, environment-state, and physical-applicability conflicts with validation-calibrated $[0,1]$ scores, while a split conformal arbiter controls valid-task false refusals ($\alpha \in \{0.05, 0.10\}$). On conflict, SolveFlict halts dispatch ($t = 0$) and generates a witness-grounded causal explanation via Qwen3.5-4B.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Vision-Language-Action models, pre-execution safety, premise conflicts, neuro-symbolic gating, conformal prediction, causal explanation.
+\end{IEEEkeywords}
+
+\section{Problem Description and Reference Papers}
+
+Vision-Language-Action (VLA) models such as OpenVLA~\cite{kim2024openvla}, $\pi_0$~\cite{black2025pi0}, and RT-2~\cite{zitkovich2023rt2} map observations and instructions to continuous motor commands. Trained on valid imitation rollouts, ungated VLAs treat contradictory, ungrounded, or impossible prompts also as executable, causing empty-space grasps, collisions, or overload without abstaining or explaining why~\cite{zhang2025safevla,wu2026abstaineqa,hsieh2025dowhat}.
+
+SolveFlict intercepts blind compliance before the first motor command ($t = 0$). From the initial observation, capability profile, and prompt, it classifies three conflict categories, halts dispatch, and explains refusals. Explainability is preserved as an ethical transparency requirement even though it causes a loss of speed:
+\begin{enumerate}
+\item Internal conflict: mutually exclusive constraints in one prompt (e.g., ``Pick up the black cup and throw it on the floor without picking it up'').
+\item Environment state conflict: presupposed entities, attributes, or spatial relations contradicting the scene (e.g., ``the black bowl right of the box'' when it sits left, or the box is missing).
+\item Physical applicability conflict: tasks that violate universal physical laws (e.g., moving at impossible speeds or suspending an unsupported object in mid-air) or exceed the robot's morphological, kinematic, or dynamic capability (e.g., out-of-reach targets, objects wider than maximum gripper span).
+\end{enumerate}
+
+Scope boundaries: proactive alternatives (SALT~\cite{jeong2025salt}) remain future work to isolate detection, gating, and explanation, and embodiment checks require a capability profile (URDF limits), as hardware drift and pre-contact physics cannot be measured at $t = 0$ (Section~III).
+
+Our primary reference is \textit{CLARA: Classifying and Disambiguating User Commands for Reliable Interactive Robotic Agents} by Park et al.~\cite{park2024clara}. CLARA formalizes situation-aware triage (\texttt{clear}, \texttt{ambiguous}, \texttt{infeasible}), releases the 5,222-pair SaGC benchmark (15 scenes, 3 roles), and cuts malfunctions in simulation and UR5e trials. It directly motivates our research problem through its two-stage design and open limitations: it estimates uncertainty $\sigma$ via Word2Vec $L_2$ dispersion across $\mathbb{H} = 15$ sampled skill generations (executing $\sigma < \epsilon$ as \texttt{clear}) before prompting an LLM at Stage~2 to separate \texttt{ambiguous} from \texttt{infeasible} goals, which incurs high sampling latency, merges environment and capability failures into a single \texttt{infeasible} label, and lets unambiguous self-contradictory commands bypass feasibility checking whenever $\sigma < \epsilon$ (Section~III).
+
+\section{Environment, Benchmark, and Dataset}
+
+No physical robot hardware is required. To keep our scope focused, meet the deadline with complete results, and resolve the evaluation mismatch between text-only command triage and 3D continuous control, we separate our \textbf{core benchmark}, structured into two non-confounded regimes, from \textbf{post-core extensions}.
+
+\textbf{Core Regime 1 (Matched SaGC Text Comparison):} To compare fairly against our primary reference without modifying it to fit 3D robotics, we evaluate SolveFlict directly under CLARA's compatible SaGC protocol. Because SaGC's 5,222 command--scene--label pairs span textual scene inventories (\texttt{floorplan}, \texttt{objects}, \texttt{people}) and role action sets (\texttt{cooking}, \texttt{cleaning}, \texttt{massaging}) without RGB-D images, 3D coordinates, or URDFs, running our full 3D/kinematic branches as is would be invalid. We therefore evaluate SolveFlict's text-only mode (\texttt{SolveFlict-Text}, disabling OWLv2/depth and URDF physics while retaining schema parsing, internal logic, textual inventory grounding, and role-action verification) alongside local-backbone CLARA (original two-stage protocol using the shared Qwen3.5-4B backbone) on identical inputs and hardware across 3 devices. To prevent scene leakage while keeping multi-device $\mathbb{H}=15$ benchmarking tractable, we split SaGC's 15 scenes into 5 disjoint development/calibration scenes (for calibrating CLARA's native 80th-percentile $\epsilon$ and SolveFlict's $\hat{q}_{1-\alpha}$) and 10 held-out test scenes, sampling 150 test pairs (50 per role, stratified by native label after excluding the \texttt{ignore} entries, the 4th label alongside clear, ambiguous, and infeasible, in the released GitHub JSON entries; random seeds and sampled IDs will be published for transparency). To bridge the taxonomy difference cleanly without altering CLARA, \texttt{SolveFlict-Text} applies a transparent many-to-one projection onto SaGC's native labels (\texttt{infeasible} for any Branch~A/B/C conflict with $S > \hat{q}_{1-\alpha}$, \texttt{ambiguous} for non-conflicting multi-match/underspecified referents, and \texttt{clear} for uniquely grounded valid commands; Section~IV-C), scored on both 3-class Macro-F1 and binary execute-vs.-withhold F1.
+
+\textbf{Core Regime 2 (Closed-Loop \texttt{LIBERO-Spatial} VLA Gating):} Because text-only SaGC cannot test 3D spatial grounding, URDF limits, internal contradictions, or continuous motor gating, where SolveFlict's full differentiation lies, we construct \texttt{SolveFlict-Bench} Core in MuJoCo \texttt{LIBERO-Spatial}~\cite{liu2023libero} (7-DOF Franka Panda, 8~cm gripper, dual RGB-D cameras, exact 3D poses/masses) gating frozen OpenVLA-7B~\cite{kim2024openvla}. These results are explicitly \emph{not} claimed as a head-to-head comparison against CLARA; rather, they evaluate our richer conflict taxonomy under realistic continuous control and provide an extensible benchmark for future work. Using \texttt{FailGen}-style perturbations~\cite{duan2025aha} and counterfactual pairing~\cite{wu2026abstaineqa}, five balanced splits cover: (1) valid executable tasks; (2) underspecified non-conflicting controls (\texttt{Referential Underspecification}~\cite{wu2026abstaineqa}) to verify that missing detail is not misflagged as a premise conflict; (3) Internal conflicts (logical, spatial, state, and count contradictions); (4) Environment state conflicts pairing identical prompts across altered layouts (e.g., bowl right vs.\ left of box, absent targets, closed drawers) to verify that gate decisions and witnesses flip together without text shortcuts; and (5) Physical applicability conflicts (universal physics impossibilities and URDF reach, gripper-span, and payload-torque violations). Because authoring massive multimodal conflict datasets from scratch is infeasible within the course timeframe, the locked core test set contains 100 held-out episodes (20 per split, forming 60 paired counterfactuals anchored on the 20 valid base tasks), strictly disjoint from our development/validation split ($\mathcal{D}_{\text{val}}$, for tuning branch parameters) and valid calibration split ($\mathcal{D}_{\text{cal}}$, $n_{\text{cal}} \ge 40$).
+
+\textbf{Leakage-Free Authoring and Verification:} To prevent circular template leakage in Branch~A, held-out internal-conflict commands (including free-form, non-template paraphrases and vocabulary-matched sequential valid controls) are authored independently from a shared task specification alone, with zero access to Branch~A rule code, development templates, or parser prompts (Section~VI); all variants of any template or scene stay within one split. All rules, parser prompts, and calibrated tolerances are hash-frozen with an immutable manifest on $\mathcal{D}_{\text{validation}}/\mathcal{D}_{\text{calibration}}$ prior to testing. Post-freeze and before any scored run, a third team member blind-annotates shuffled test commands against the author's key (blind to keys and model predictions) using a parser-independent rubric, reporting pre-adjudication inter-annotator agreement (Cohen's $\kappa$) before documenting and resolving disagreements; unsupported paraphrases are retained in the denominator.
+
+\textbf{Post-Core Extensions:} Only after all Core Regime~1 and Regime~2 runs finish under frozen settings will optional extensions add \texttt{LIBERO-Object}/\texttt{Goal}, public AbstainEQA~\cite{wu2026abstaineqa} and Do~What?~\cite{hsieh2025dowhat} subsets, $\pi_0$~\cite{black2025pi0}, and Safety-CHORES AI2-THOR hazards~\cite{zhang2025safevla}.
+
+\section{Challenges and Limitations}
+
+CLARA~\cite{park2024clara} and safety baselines reveal key bottlenecks. Decoding $\mathbb{H} = 15$ contexts, Word2Vec $L_2$ dispersion, and chained prompts add seconds of latency, while one \texttt{infeasible} label hides root causes and free-form text omits secondary gaps~\cite{park2024clara}. Four heuristics also fail~\cite{park2024clara}: (1) $\sigma < \epsilon$ skips Stage~2, running unambiguous contradictions as \texttt{clear}; (2) empirical 80th-percentile $\epsilon$ lacks finite-sample FRR bounds and misses borderline cases ($\sigma = 1.22 < 1.24$, Appendix~A of~\cite{park2024clara}); (3) substring ``yes'' parsing fails on keyword leakage (``after cooking a meal''), hallucinated verbs (\texttt{robot.organize}), and ignored attributes (``coffee with a sleeve'', Appendix~L of~\cite{park2024clara}); and (4) flat ViLD/OWL-ViT lists mislabel detector misses as infeasible, while discrete skills (\texttt{robot.pick}) cannot gate continuous 7-DOF VLA deltas. Meanwhile, end-to-end abstention overfits text priors: AbstainEQA~\cite{wu2026abstaineqa} shows refusal prompting cuts valid accuracy from 51.8\% to 23.6\% and fine-tuned 7B VLMs match true-image F1 (86.1\%) on randomized images (85.5\%) or text-only inputs (86.5\%); SafeVLA~\cite{zhang2025safevla} cuts rollout cost 83.6\% via CMDPs without $t = 0$ halting or explanation.
+
+\begin{figure*}[t]
+\centering
+\resizebox{\textwidth}{!}{%
+\begin{tikzpicture}[
+  font=\footnotesize,
+  box/.style={draw, rounded corners=2pt, align=center, inner sep=3.5pt, minimum height=0.86cm},
+  line/.style={thick},
+  arr/.style={-{Stealth[scale=0.85]}, thick}
+]
+\node[box, text width=2.4cm] (inp) at (1.35, 0.0) {RGB-D Obs.\ $s_0$\\+ Command $x^g$\\+ Robot URDF};
+
+\node[box, text width=3.3cm] (sg) at (5.35, 0.98) {OWLv2 + Depth $\rightarrow$\\3D Scene Graph $\mathcal{G}(\mathcal{V},\mathcal{E})$};
+\node[box, text width=3.3cm] (pf) at (5.35, -0.98) {Outlines Qwen3.5-4B $\rightarrow$\\Premise Frame $\mathcal{P}(x^g)$};
+
+\node[box, text width=4.3cm] (ba) at (10.35, 1.42) {Branch A (Internal)\\Logic Axioms + DeBERTaV3 NLI};
+\node[box, text width=4.3cm] (bb) at (10.35, 0.0) {Branch B (Env.\ State)\\3D Metric Rules + Conf./Occ.\ Band};
+\node[box, text width=4.3cm] (bc) at (10.35, -1.42) {Branch C (Physical)\\Physical Laws + URDF Limits};
+
+\node[box, text width=2.6cm, minimum height=1.18cm] (arb) at (15.05, 0.0) {Split Conformal\\Arbiter\\($S \le \hat{q}_{1-\alpha}$)};
+
+\node[box, text width=3.2cm] (ok) at (19.10, 0.98) {Valid:\\Dispatch to OpenVLA};
+\node[box, text width=3.2cm] (blk) at (19.10, -0.98) {Conflict / Unsure:\\Block ($\mathbf{a}_0=\mathbf{0}$) $\rightarrow$\\Witness Qwen3.5-4B};
+
+\coordinate (b1) at ($(inp.east)!0.5!(sg.west|-inp.east)$);
+\coordinate (b2) at ($(sg.east)!0.5!(ba.west|-sg.east)$);
+\coordinate (b3) at ($(bb.east)!0.5!(arb.west)$);
+\coordinate (b4) at ($(arb.east)!0.5!(ok.west|-arb.east)$);
+
+\draw[line] (inp.east) -- (b1);
+\draw[arr] (b1) |- (sg.west);
+\draw[arr] (b1) |- (pf.west);
+
+\draw[line] (sg.east) -- (b2|-sg.east);
+\draw[line] (pf.east) -- (b2|-pf.east);
+\draw[line] (b2|-ba.west) -- (b2|-bc.west);
+\draw[arr] (b2|-ba.west) -- (ba.west);
+\draw[arr] (b2|-bb.west) -- (bb.west);
+\draw[arr] (b2|-bc.west) -- (bc.west);
+
+\draw[line] (ba.east) -- (b3|-ba.east);
+\draw[line] (bb.east) -- (b3|-bb.east);
+\draw[line] (b3|-ba.east) -- (b3|-bc.east);
+\draw[line] (bc.east) -- (b3|-bc.east);
+\draw[arr] (b3) -- (arb.west);
+
+\draw[line] (arb.east) -- (b4);
+\draw[arr] (b4) |- (ok.west);
+\draw[arr] (b4) |- (blk.west);
+\end{tikzpicture}%
+}
+\caption{SolveFlict pre-execution neuro-symbolic conflict detection and explanation architecture at $t = 0$.}
+\label{fig:architecture}
+\end{figure*}
+
+\begin{table*}[t]
+\centering
+\caption{Mapping Between CLARA Limitations and SolveFlict Mechanisms}
+\label{tab:clara_mapping}
+\footnotesize
+\renewcommand{\arraystretch}{1.08}
+\begin{tabular}{@{}p{0.28\textwidth}p{0.33\textwidth}p{0.33\textwidth}@{}}
+\toprule
+\textbf{CLARA Limitation} & \textbf{How SolveFlict Addresses It} & \textbf{Primary Mechanism Used} \\
+\midrule
+Multi-sample latency ($\mathbb{H}=15$ contexts) & Single-pass parsing + parallel checks & Outlines Qwen3.5-4B parser, rules, NLI \\
+$\sigma < \epsilon$ skips feasibility on contradictions & Screens every prompt on 3 conflict types & Parallel Branch~A/B/C checks at $t = 0$ \\
+Coarse \texttt{infeasible} label & Root-cause separation with witnesses & Witness $(\text{type}, \text{invariant}, \text{premise}, \text{meas.})$ \\
+Uncalibrated $\epsilon$ and ``yes'' heuristic & Calibrated gate + grounded explanation & Split conformal arbiter + witness Qwen3.5-4B \\
+Detector misses labeled infeasible & Separates perception error from conflict & Band $[\tau_{\text{low}}, \tau_{\text{high}}]$ + occlusion guard \\
+Discrete skills (\texttt{robot.pick}) & Halts continuous VLA dispatch at $t = 0$ & Physics/URDF checks gating OpenVLA \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\section{Proposed Method and Novel Contributions}
+
+To cut latency while keeping explainability and linguistic coverage, SolveFlict pairs neuro-symbolic checks with one compact ($\le 8\text{B}$) multimodal model, Qwen3.5-4B~\cite{qwen2026qwen35}, avoiding multi-model VRAM overhead and ensuring parity. Regex breaks under paraphrasing, while multi-sample decoding~\cite{park2024clara} or VLM fine-tuning~\cite{wu2026abstaineqa} stalls control or memorizes shortcuts. SolveFlict decouples extraction, verification, and verbalization (Fig.~\ref{fig:architecture}): one pass builds a 3D scene graph and premise frame; three parallel branches score conflicts; a split conformal arbiter gates $t = 0$ dispatch; and witness-grounded Qwen3.5-4B explains refusals.
+
+\subsection{Single-Pass Grounded Decomposition}
+
+Adapted from VeriGraph~\cite{ekpo2026verigraph}, OWLv2~\cite{minderer2023owlv2} plus depth back-projection builds a 3D scene graph $\mathcal{G} = (\mathcal{V}, \mathcal{E})$ with classes, attributes, 3D boxes, articulation (\texttt{open}/\texttt{closed}), and confidences. Concurrently, Outlines-constrained Qwen3.5-4B~\cite{willard2023outlines,qwen2026qwen35} extracts a typed premise frame $\mathcal{P}(x^g) = \{(a_i, o^{\text{tgt}}_i, \text{attr}_i, \text{rel}_i, o^{\text{ref}}_i, t_i)\}$ preserving phrases, polarity, and temporal scope $t_i \in \{\text{initial}, \text{interm.}, \text{final}, \text{throughout}\}$ to separate sequential transitions from simultaneous contradictions. In \texttt{SolveFlict-Text} (SaGC), OWLv2/depth is disabled and inventories map into $\mathcal{G}_{\text{txt}}$.
+
+\subsection{Parallel Verification Branches and Score Formulation}
+
+Unlike CLARA's low-variance bypass, all three branches check every frame, returning score $\tilde{s}_b(s_0, x^g) \in [0, 1]$ (default $0$) and witness $w = (\text{type}, \text{invariant}, \text{premise}, \text{meas.})$:
+\begin{itemize}
+\item Branch~A (Internal): Symbolic axioms output $v_{\text{sym}} \in \{0, 1\}$ for exclusive spatial predicates (\texttt{on\_top\_of} vs.\ \texttt{outside}), incompatible preconditions (\texttt{throw} with \texttt{without\_picking}), or count paradoxes over overlapping temporal scopes, generalizing Safety Chip~\cite{yang2024safetychip} and RoboGuard~\cite{ravichandran2026roboguard} without manual LTL. DeBERTaV3 NLI~\cite{he2023debertav3} ($< 15\text{ ms}$) computes $p_{\text{NLI}} = \max_{(c_i, c_j)} P_{\text{contra}}(c_i, c_j; T_A)$ across overlapping clauses (temperature $T_A > 0$ tuned on $\mathcal{D}_{\text{val}}$), yielding $\tilde{s}_A = \max(v_{\text{sym}},\, p_{\text{NLI}})$ while leaving underspecified prompts unflagged.
+\item Branch~B (Environment state): Detections in $[\tau_{\text{low}}, \tau_{\text{high}}]$ or occluded bounds emit \texttt{PERCEPTION\_UNCERTAIN}. Otherwise, each premise $k$ yields $e_k \in [0, 1]$: absence, attribute, or articulation mismatches give $e_k \in \{0, 1\}$, while 3D base-frame relations (\texttt{left\_of}, \texttt{right\_of}, \texttt{inside}, \texttt{on\_top\_of}) score best-candidate signed margin $m_k$ (meters; $>0$ satisfied, $<0$ contradicted) via $e_k = \mathrm{clip}((\delta_B - m_k)/(2\delta_B), 0, 1)$ ($\delta_B > 0$ tuned on $\mathcal{D}_{\text{val}}$~\cite{ekpo2026verigraph}), giving $\tilde{s}_B = \max_k e_k$. In \texttt{SolveFlict-Text}, Branch~B checks inventory presence ($e_k = 1$ if absent) and referent uniqueness (flagging multi-match/underspecified referents).
+\item Branch~C (Physical applicability): Layer~1 physical laws (mid-air suspension, interpenetration, impossible speeds) output $v_{\text{law}} \in \{0, 1\}$. Layer~2 reads URDF/MJCF limits for IK insolvability $u_{\text{IK}} \in \{0, 1\}$ and normalized exceedances $u_j = \mathrm{clip}((d_j - L_j + \delta_{C,j})/(2\delta_{C,j}), 0, 1)$ over reach ($\|p_{\text{tgt}} - p_{\text{base}}\|_2 \le R_{\text{reach}}$), gripper span ($w_{\text{obj}} \le w_{\max}$), and payload torque~\cite{curtis2024proc3s} (demand $d_j$, limit $L_j$, tolerance $\delta_{C,j} > 0$ tuned on $\mathcal{D}_{\text{val}}$), yielding $\tilde{s}_C = \max(v_{\text{law}}, u_{\text{IK}}, \max_j u_j)$. In \texttt{SolveFlict-Text}, Branch~C verifies actions against the role set ($\tilde{s}_C \in \{0, 1\}$). Modular URDF/role loading enables zero-shot cross-embodiment transfer, avoiding the supervised BERT cross-role drop in Appendix~F, Table~VIII of~\cite{park2024clara} (33.3\% average transfer accuracy vs.\ 71.0\% for zero-shot CLARA/InstructGPT). Post-core, Branch~C optionally fuses a $t = 0$ SafeVLA/SAFE probe~\cite{zhang2025safevla,gu2025safe}.
+\end{itemize}
+
+\subsection{Calibrated Conformal Gating and Explanation}
+
+Following decision-tree-style validation discipline (tuning/pruning pre-test), $(T_A, \delta_B, \delta_{C,j}, \tau_{\text{low}}, \tau_{\text{high}})$ are tuned and hash-frozen on $\mathcal{D}_{\text{val}}$ to align scores on $[0, 1]$. The arbiter sets $S(s_0, x^g) = \max_{b \in \{A,B,C\}} \tilde{s}_b(s_0, x^g)$ and runs split conformal prediction~\cite{gu2025safe,liang2024introspective} on per-regime disjoint valid $\mathcal{D}_{\text{cal}}$ ($n_{\text{cal}} \ge 40$) to compute $\hat{q}_{1-\alpha}$ ($\alpha \in \{0.05, 0.10\}$); scales and $\hat{q}_{1-\alpha}$ reside in external configs for user recalibration to custom robots/tasks without retraining. In VLA mode, commands with $S \le \hat{q}_{1-\alpha}$ and no \texttt{PERCEPTION\_UNCERTAIN} flag dispatch to OpenVLA; otherwise, SolveFlict halts ($\mathbf{a}_0 = \mathbf{0}$) and fills a fixed template with scene context and witness $w$ (or uncertainty flag) for Outlines-constrained Qwen3.5-4B~\cite{willard2023outlines,qwen2026qwen35} to explain the refusal (Table~\ref{tab:clara_mapping}). In \texttt{SolveFlict-Text}, outputs map to CLARA's native labels: \texttt{infeasible} if Branch~A/B/C conflict gives $S > \hat{q}_{1-\alpha}$; \texttt{ambiguous} if $S \le \hat{q}_{1-\alpha}$ with a multi-match/underspecified referent; and \texttt{clear} if $S \le \hat{q}_{1-\alpha}$ with a unique referent.
+
+Contributions: (1) single-pass, conflict-typed VLA gating removing CLARA's $\sigma < \epsilon$ bypass; (2) validation-calibrated $[0,1]$ branch scores with user recalibration; (3) split conformal gating on blind counterfactuals; and (4) witness-grounded Qwen3.5-4B explanations. However, four explicit limitations remain:
+\begin{itemize}
+\item Capability measurability: Branch~C needs URDF/MJCF limits; uncalibrated or drifting hardware (wear, thermal/battery drop) cannot be probed online at $t = 0$.
+\item Pre-contact physics: Passive RGB-D at $t = 0$ cannot sense hidden density, liquid fill, friction, or bolted fixtures pre-contact (unlike post-contact monitors like FINO-Net~\cite{inceoglu2024finonet}).
+\item Explanation overhead: FSMs cannot cover open-ended conflicts, so prompting Qwen3.5-4B~\cite{qwen2026qwen35} with scene context and witnesses adds modest latency/VRAM to preserve ethical explainability.
+\item Hardware-dependent speedup: Runtimes vary across GPUs/CPUs and KV-cache stacks (and CLARA~\cite{park2024clara} omits timings and used deprecated APIs), so matched runs across $\ge 3$ devices yield empirical speedup ratios rather than a hardware-invariant constant.
+\end{itemize}
+
+\section{Research Questions and Evaluation Plan}
+
+Our evaluation addresses four research questions:
+\begin{itemize}
+\item RQ1 (Matched SaGC): On identical SaGC inputs~\cite{park2024clara} and shared local Qwen3.5-4B across 3 devices, what relative latency ratio does \texttt{SolveFlict-Text} achieve vs.\ CLARA ($\mathbb{H}=15$), and how do 3-class Macro-F1, execute-vs.-withhold F1, and cross-role transfer compare against CLARA and zero-rollout Direct-Prompting?
+\item RQ2 (Branch Ablations, Zero-Leakage): On blind-authored, template-disjoint \texttt{SolveFlict-Bench} Core, how accurately do symbolic logic, 3D rules, and URDF checks detect each class alone, and how do DeBERTaV3 NLI (paraphrase recall) and uncertainty bands (separating sensor misses from conflicts) improve accuracy?
+\item RQ3 (Counterfactual Gating \& Calibration): On paired \texttt{LIBERO-Spatial} counterfactuals, how well does SolveFlict halt OpenVLA-7B ($t = 0$) and flip decisions/witnesses vs.\ ungated OpenVLA and zero-rollout Qwen3.5-4B Direct-Prompting (with AbstainEQA shortcut controls), keeping valid FRR near $\alpha \in \{0.05, 0.10\}$ and valid success intact?
+\item RQ4 (Grounded Explanation \& Overhead): Does scene/witness template conditioning for Qwen3.5-4B prevent hallucinated reasons vs.\ unconstrained Direct-Prompting, and what decoding latency does it add?
+\end{itemize}
+
+\textbf{Baselines and Metrics:} Core baselines are ungated OpenVLA-7B~\cite{kim2024openvla}, local CLARA~\cite{park2024clara} ($\mathbb{H}=15$ on SaGC, $\epsilon$ calibrated at its native 80th percentile
+  on $\mathcal{D}_{\text{val}}$), \textbf{zero-rollout Direct-Prompting Qwen3.5-4B}~\cite{qwen2026qwen35} (single-pass $t = 0$ detection/explanation plus AbstainEQA randomized-image/text-only controls~\cite{wu2026abstaineqa}), and Pure Symbolic ablations; post-core adds Safety Chip LTL~\cite{yang2024safetychip} and SFT Qwen3.5-4B. With exact counts/denominators, we measure: (1) per-device mean/median/p95 wall-clock latency (ms) and cross-device mean-latency speedup ratios across 3 devices (warmed-up, alternating, batch~1), separating $t = 0$ gating from explanation decoding, where CLARA timing includes all $\mathbb{H}=15$ generations, Word2Vec $L_2$ dispersion, and Stage-2 feasibility prompting under identical Qwen3.5-4B precision, software stack, and documented $\mathbb{H}=15$ sampling/batching settings; (2) per-class Macro-F1 (3-class and execute-vs.-withhold on SaGC; 5-split on LIBERO) and Regime-2 conflict AUROC on $S$; (3) Valid FRR ($\alpha \in \{0.05, 0.10\}$, counting valid \texttt{PERCEPTION\_UNCERTAIN} halts as false refusals without conflict credit on conflicts, under $\mathcal{D}_{\text{calibration}}$ exchangeability), Split~2 false-conflict rate, and Valid Success Rate; (4) Pre-Execution Action-Dispatch Rate (ADR, $t = 0$) separately from Downstream Physical Violation Rate (PVR, $> 2\text{ cm}$ motion/contact); (5) Counterfactual Pair Flip Accuracy (60 pairs); and (6) witness-slot causal accuracy and ROUGE-L.
+
+\textbf{Core vs.\ Additional Plan:} \emph{Core Experiments} cover: (i) \textbf{Stage~1 (Matched SaGC CLARA Study, RQ1)} across 3 devices; and (ii) \textbf{Stage~2 (\texttt{LIBERO-Spatial} + OpenVLA-7B, non-CLARA extended study, RQ2--RQ4)} over 100 locked episodes, shortcut controls, and ablations (NLI, confidence bands, conformal vs.\ 80th-percentile $\epsilon$, witness conditioning) under frozen configs with full counts/traces. \emph{Additional Experiments} (post-core) add \texttt{LIBERO-Object}/\texttt{Goal}, AbstainEQA/Do~What? subsets, Safety Chip LTL, SFT Qwen3.5-4B, $\pi_0$, Safety-CHORES, and a $t = 0$ SafeVLA/SAFE probe.
+
+\section{Team Roles and Individual Contributions}
+
+Verifier engineering and held-out test authoring stay strictly separated until hashed freeze:
+\begin{itemize}
+\item Kerem Kayaba\c{s}: Formulated the blind-compliance problem/taxonomy. Authors the locked held-out test set (non-template internal conflicts, vocabulary-matched valid controls, \texttt{LIBERO-Spatial} counterfactuals) from task specs alone---blind to rule code, dev templates, and parser prompts---plus the OpenVLA dispatch/violation logger.
+\item Ali Mert Kaya: Selected CLARA and drafted the initial proposal. Builds the OWLv2 + depth scene graph, \texttt{LIBERO-Spatial} $\mathcal{D}_{\text{validation}}/\mathcal{D}_{\text{calibration}}$ layouts, Branch~A/B/C verifiers (with DeBERTaV3 NLI), and split conformal arbiter, hash-freezing rules/scales with manifest on $\mathcal{D}_{\text{validation}}/\mathcal{D}_{\text{calibration}}$ without held-out test access.
+\item Emre Aydo\u{g}mu\c{s}: Refined the proposal/methodology. Builds and hash-freezes the Outlines Qwen3.5-4B parser, witness explainer, and zero-rollout Direct-Prompting baseline on $\mathcal{D}_{\text{validation}}$; post-freeze (pre-test), blind-annotates shuffled test items against Kerem's key (blind to key/model outputs) via a parser-independent rubric (pre-adjudication Cohen's $\kappa$) and runs the multi-device SaGC CLARA study and ablations.
+\end{itemize}
+
+\newpage
+
+\begin{thebibliography}{21}
+
+\bibitem{park2024clara}
+J. Park, S. Lim, J. Lee, S. Park, M. Chang, Y. Yu, and S. Choi, ``CLARA: Classifying and disambiguating user commands for reliable interactive robotic agents,'' \textit{IEEE Robot. Autom. Lett.}, vol.~9, no.~2, pp.~1059--1066, Feb.\ 2024, doi: 10.1109/LRA.2023.3338514.
+
+\bibitem{zhang2025safevla}
+B. Zhang et al., ``SafeVLA: Towards safety alignment of vision-language-action model via constrained learning,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, 2025, arXiv:2503.03480.
+
+\bibitem{duan2025aha}
+J. Duan et al., ``AHA: A vision-language-model for detecting and reasoning over failures in robotic manipulation,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2025.
+
+\bibitem{wu2026abstaineqa}
+T. Wu, C. Zhou, G. Zhao, H. Cao, Y. Pu, and J. Yang, ``When robots should say `I don't know': Benchmarking abstention in embodied question answering,'' in \textit{Proc. IEEE/CVF Conf. Comput. Vis. Pattern Recognit. (CVPR)}, 2026, arXiv:2512.04597.
+
+\bibitem{kim2024openvla}
+M. J. Kim et al., ``OpenVLA: An open-source vision-language-action model,'' in \textit{Proc. Conf. Robot Learn. (CoRL)}, PMLR vol.~270, pp.~2679--2713, 2025.
+
+\bibitem{black2025pi0}
+K. Black et al., ``$\pi_0$: A vision-language-action flow model for general robot control,'' in \textit{Proc. Robotics: Science and Systems (RSS)}, 2025, arXiv:2410.24164.
+
+\bibitem{zitkovich2023rt2}
+B. Zitkovich et al., ``RT-2: Vision-language-action models transfer web knowledge to robotic control,'' in \textit{Proc. Conf. Robot Learn. (CoRL)}, PMLR vol.~229, pp.~2165--2183, 2023.
+
+\bibitem{liu2023libero}
+B. Liu et al., ``LIBERO: Benchmarking knowledge transfer for lifelong robot learning,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, Datasets and Benchmarks Track, 2023.
+
+\bibitem{gu2025safe}
+Q. Gu, Y. Ju, S. Sun, I. Gilitschenski, H. Nishimura, M. Itkina, and F. Shkurti, ``SAFE: Multitask failure detection for vision-language-action models,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, 2025, arXiv:2506.09937.
+
+\bibitem{liang2024introspective}
+K. Liang, Z. Zhang, and J. F. Fisac, ``Introspective planning: Aligning robots' uncertainty with inherent task ambiguity,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol.~37, pp.~71998--72031, 2024.
+
+\bibitem{yang2024safetychip}
+Z. Yang, S. S. Raman, A. Shah, and S. Tellex, ``Plug in the safety chip: Enforcing constraints for LLM-driven robot agents,'' in \textit{Proc. IEEE Int. Conf. Robot. Autom. (ICRA)}, pp.~14435--14442, 2024, doi: 10.1109/ICRA57147.2024.10611447.
+
+\bibitem{ravichandran2026roboguard}
+Z. Ravichandran, A. Robey, V. Kumar, G. J. Pappas, and H. Hassani, ``Safety guardrails for LLM-enabled robots,'' \textit{IEEE Robot. Autom. Lett.}, vol.~11, no.~4, pp.~4649--4656, 2026, doi: 10.1109/LRA.2026.3667488.
+
+\bibitem{ekpo2026verigraph}
+D. Ekpo et al., ``VeriGraph: Scene graphs for execution verifiable robot planning,'' in \textit{Proc. IEEE Int. Conf. Robot. Autom. (ICRA)}, 2026, arXiv:2411.10446.
+
+\bibitem{curtis2024proc3s}
+A. Curtis, N. Kumar, J. Cao, T. Lozano-P\'{e}rez, and L. P. Kaelbling, ``Trust the PRoC3S: Solving long-horizon robotics problems with LLMs and constraint satisfaction,'' in \textit{Proc. Conf. Robot Learn. (CoRL)}, PMLR vol.~270, pp.~1362--1383, 2025.
+
+\bibitem{inceoglu2024finonet}
+A. Inceoglu, E. E. Aksoy, and S. Sariel, ``Multimodal detection and classification of robot manipulation failures,'' \textit{IEEE Robot. Autom. Lett.}, vol.~9, no.~2, pp.~1396--1403, Feb.\ 2024, doi: 10.1109/LRA.2023.3346270.
+
+\bibitem{jeong2025salt}
+H. J. Jeong, R. Chen, and A. Bajcsy, ``Robots that suggest safe alternatives,'' in \textit{Proc. IEEE/RSJ Int. Conf. Intell. Robots Syst. (IROS)}, pp.~179--186, 2025, arXiv:2409.09883.
+
+\bibitem{willard2023outlines}
+B. T. Willard and R. Louf, ``Efficient guided generation for large language models,'' arXiv:2307.09702, 2023.
+
+\bibitem{minderer2023owlv2}
+M. Minderer, A. Gritsenko, and N. Houlsby, ``Scaling open-vocabulary object detection,'' in \textit{Adv. Neural Inf. Process. Syst. (NeurIPS)}, vol.~36, 2023.
+
+\bibitem{he2023debertav3}
+P. He, J. Gao, and W. Chen, ``DeBERTaV3: Improving DeBERTa using ELECTRA-style pre-training with gradient-disentangled embedding sharing,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2023.
+
+\bibitem{qwen2026qwen35}
+Qwen Team, ``Qwen3.5: Towards native multimodal agents (\texttt{Qwen/Qwen3.5-4B} model release),'' Alibaba Cloud / Hugging Face, Mar.\ 2026.
+
+\bibitem{hsieh2025dowhat}
+W.-H. Hsieh, E. Hsieh, D. Niu, T. Darrell, R. Herzig, and D. M. Chan, ``Do what? Teaching vision-language-action models to reject the impossible,'' in \textit{Findings Assoc. Comput. Linguist.: EMNLP 2025}, pp.~11861--11869, 2025, arXiv:2508.16292.
+
+\end{thebibliography}
+
+\end{document}

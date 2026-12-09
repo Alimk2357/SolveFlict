@@ -1,0 +1,69 @@
+name: Work Package (WBS Task)
+description: Track one 1-to-1 Work Package from work_plan/tasks/ through a single dedicated branch and PR.
+title: "<type>(<scope>): [WP-XX] <imperative summary>"
+labels: ["core"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Create one issue per Work Package (`WP-01`–`WP-18`) listed in [`work_plan/README.md`](../../work_plan/README.md). Link the detailed spec file in `work_plan/tasks/`.
+  - type: input
+    id: wp_id
+    attributes:
+      label: Work Package ID & Spec Link
+      description: Example `WP-08` — link to `work_plan/tasks/WP-08-verification-branches-abc.md`.
+      placeholder: "WP-XX (work_plan/tasks/WP-XX-...md)"
+    validations:
+      required: true
+  - type: dropdown
+    id: owner
+    attributes:
+      label: Owner
+      options:
+        - Kerem Kayabaş
+        - Ali Mert Kaya
+        - Emre Aydoğmuş
+    validations:
+      required: true
+  - type: dropdown
+    id: reviewer
+    attributes:
+      label: Leakage-Safe PR Reviewer
+      description: Confirm reviewer complies with the Section 6 firewall in work_plan/README.md.
+      options:
+        - Ali Mert Kaya
+        - Emre Aydoğmuş
+        - Kerem Kayabaş
+        - Draft PR Hold (Pre-Freeze Held-Out)
+    validations:
+      required: true
+  - type: input
+    id: deadline
+    attributes:
+      label: Deadline & Dependencies
+      placeholder: "Deadline: 2026-12-XX | Blocked by: WP-XX | Blocks: WP-XX"
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope & Concrete Deliverables
+      description: List target file paths, interfaces, or evaluation outputs (mirror the WBS task doc).
+      placeholder: "- Target files:\n- Out of scope:"
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification Commands & Definition of Done
+      description: Exact tests/commands that must pass before PR merge.
+      placeholder: "- [ ] pytest ...\n- [ ] ruff check ..."
+    validations:
+      required: true
+  - type: checkboxes
+    id: firewall
+    attributes:
+      label: Anti-Leakage & Freeze Compliance
+      options:
+        - label: Confirmed this WP obeys the Pre-Freeze Firewall / M3 Hash-Freeze rules in CONTRIBUTING.md.
+          required: true
