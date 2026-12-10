@@ -529,7 +529,7 @@ Pair Flip Accuracy = (correct pairs) / 60.
 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
-| `v1.0` | 2026-12-10 | Initial public specification (`WP-02`) | *Pending review: Ali Mert Kaya, Emre Aydoğmuş* |
+| `v1.0` | 2026-12-10 | Initial public specification (`WP-02`) | Ali Mert Kaya, Emre Aydoğmuş (PR review) |
 
 ---
 

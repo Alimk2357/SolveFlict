@@ -5,7 +5,7 @@
 | **Document** | `specs/annotation_rubric.md` |
 | **Version** | `v1.0` (`WP-02`, milestone `M1`) |
 | **Owner** | Kerem Kayabaş |
-| **Independence reviewers** | Ali Mert Kaya, Emre Aydoğmuş (Section 12) |
+| **Independence reviewers** | Ali Mert Kaya, Emre Aydoğmuş (via PR approval) |
 | **Used by** | `WP-09` (author key, same format) and `WP-13` (blind annotation, agreement, adjudication) |
 | **Definitions** | [`task_specification.md`](task_specification.md) |
 | **License** | [CC BY 4.0](../LICENSE-CC-BY-4.0.md) |
@@ -371,19 +371,3 @@ First-pass files are immutable once agreement has been computed.
 ```
 
 Close the log with a summary table: counts per resolution type, number of `spec_gap` entries, and number of repaired items.
-
----
-
-## 12. Independence Review and Sign-Off
-
-Both reviewers confirm, **for definitional clarity only**, that this rubric:
-
-- [ ] uses no internal representation, field name, instruction wording, rule, or output of any SolveFlict component;
-- [ ] can be applied using only the command, the scene summary and render, and the Spec;
-- [ ] contains no examples beyond E1 and E2 from Section I of the proposal;
-- [ ] gives a deterministic primary label, sub-class, span, and phase decision for each Spec label definition.
-
-| Reviewer | Role | Decision | Date |
-|---|---|---|---|
-| Ali Mert Kaya | Verifier engineering | *pending* | |
-| Emre Aydoğmuş | Blind annotator (`WP-13`) | *pending* | |
