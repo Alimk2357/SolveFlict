@@ -1,0 +1,55 @@
+"""SolveFlict: Pre-execution conflict detection and causal explanation for VLAs."""
+
+from solveflict.config import SolveFlictConfig, load_config
+from solveflict.schemas import (
+    BoundingBox3D,
+    BranchId,
+    BranchScore,
+    ConflictType,
+    EpisodeTrace,
+    ExplanationOutput,
+    GateDecision,
+    Polarity,
+    PremiseAssertion,
+    PremiseFrame,
+    RobotCapabilityProfile,
+    SaGCLabel,
+    SceneEdge,
+    SceneGraph,
+    SceneMode,
+    SceneObject,
+    StageLatencyMs,
+    TemporalScope,
+    WitnessTuple,
+    read_traces_jsonl,
+    write_traces_jsonl,
+)
+
+__version__ = "0.1.0"
+
+__all__ = [
+    "__version__",
+    "BoundingBox3D",
+    "BranchId",
+    "BranchScore",
+    "ConflictType",
+    "EpisodeTrace",
+    "ExplanationOutput",
+    "GateDecision",
+    "Polarity",
+    "PremiseAssertion",
+    "PremiseFrame",
+    "RobotCapabilityProfile",
+    "SaGCLabel",
+    "SceneEdge",
+    "SceneGraph",
+    "SceneMode",
+    "SceneObject",
+    "SolveFlictConfig",
+    "StageLatencyMs",
+    "TemporalScope",
+    "WitnessTuple",
+    "load_config",
+    "read_traces_jsonl",
+    "write_traces_jsonl",
+]
