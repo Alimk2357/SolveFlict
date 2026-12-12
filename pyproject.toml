@@ -1,0 +1,94 @@
+[build-system]
+requires = ["setuptools>=69.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "solveflict"
+version = "0.1.0"
+description = "Pre-execution neuro-symbolic detection and witness-grounded causal explanation of premise conflicts in Vision-Language-Action (VLA) policies."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.12"
+authors = [
+  { name = "Kerem Kayabaş", email = "kayabas24@itu.edu.tr" },
+  { name = "Ali Mert Kaya", email = "kayaal24@itu.edu.tr" },
+  { name = "Emre Aydoğmuş", email = "aydogmuse22@itu.edu.tr" },
+]
+keywords = [
+  "vision-language-action",
+  "robotics",
+  "ai-safety",
+  "conformal-prediction",
+  "neuro-symbolic",
+  "explainable-ai",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = [
+  "pydantic>=2.7,<3",
+  "PyYAML>=6.0,<7",
+]
+
+[project.optional-dependencies]
+ci = [
+  "pytest>=8.0,<10",
+  "ruff>=0.6.0",
+]
+sim = [
+  "numpy>=1.26,<3",
+  "scipy>=1.12",
+  "mujoco>=3.0",
+]
+models = [
+  "torch>=2.3",
+  "transformers>=4.49",
+  "outlines>=0.1.0",
+  "accelerate>=0.30",
+  "gensim>=4.3",
+  "Pillow>=10.0",
+]
+eval = [
+  "numpy>=1.26,<3",
+  "scikit-learn>=1.4",
+  "rouge-score>=0.1.2",
+  "matplotlib>=3.8",
+  "pandas>=2.2",
+]
+dev = [
+  "solveflict[ci,eval]",
+]
+
+[project.urls]
+Repository = "https://github.com/Alimk2357/SolveFlict"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["solveflict*"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests", "scripts"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "W"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+line-ending = "lf"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+  "gpu: tests requiring a CUDA GPU and local model weights",
+  "slow: long-running simulator or multi-pass benchmark tests",
+]
+addopts = "-ra"
