@@ -167,10 +167,12 @@ Universal physical laws $\Phi$ (Section 6.5.1) and the capability profile $R$ (S
 |---|---|---|
 | `left_of(a,b)` | $\Delta_y \ge \gamma_{\text{lat}}$ and $\lvert\Delta_y\rvert \ge \lvert\Delta_x\rvert$ | $\Delta_y \le -\gamma_{\text{lat}}$ and $\lvert\Delta_y\rvert \ge \lvert\Delta_x\rvert$ (`right_of` holds) |
 | `right_of(a,b)` | `left_of(b,a)` holds | `left_of(a,b)` holds |
-| `inside(a,b)`, $b$ a container | $c_{xy}(a) \in O(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) < z_{\text{rim}}(b)$, and $a$ touches $b$'s interior (or an entity already inside $b$) | $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$ |
-| `on_top_of(a,b)` | $c_{xy}(a) \in F_{\text{top}}(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) - z_{\text{top}}(b) \in [-\varepsilon_c, \varepsilon_z]$, and $a$ touches $b$ | $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$ |
+| `inside(a,b)`, $b$ a container | $c_{xy}(a) \in O(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) < z_{\text{rim}}(b)$, and $a$ touches $b$'s interior (or an entity already inside $b$) | Any of: (i) $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$; (ii) `on_top_of(a,b)` holds; (iii) $a$ is in contact with neither $b$ nor any entity inside $b$ |
+| `on_top_of(a,b)` | $c_{xy}(a) \in F_{\text{top}}(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) - z_{\text{top}}(b) \in [-\varepsilon_c, \varepsilon_z]$, and $a$ touches $b$ | Any of: (i) $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$; (ii) `inside(a,b)` holds; (iii) $a$ is in contact with neither $b$ nor any entity resting on $b$ |
 
 Whether a support phrase means `inside` or `on_top_of` follows the plain reading of the preposition for that container. The distinction only matters for exclusivity under D2.
+
+Clause (ii) makes the two support relations contradict each other: when one holds with margin, the other is contradicted. A configuration in which both "holds" conditions are met at once is in the indeterminate band for both relations. So is an object that touches the outside of $b$ within the $\gamma_{\text{out}}$ clearance without meeting either "holds" condition.
 
 **4.3 Auxiliary relations.** These may carry disambiguating content in Split 1 and Split 2 commands. They are **never** Split 4 mutation axes.
 
@@ -215,7 +217,8 @@ Spatial expressions not defined in this section MAY appear in a command only whe
 
 - **Closed:** $\lvert q - q_{\text{closed}}\rvert \le 0.005$ m (prismatic) or $\le 2^\circ$ (revolute).
 - **Open:** $q$ is at least 50% of its range, *and* the aperture admits the task object with at least 0.03 m clearance on every side.
-- **Operability:** An element is *non-operable* if its joint is locked in the loaded model or a fixed (welded) body blocks its motion. Otherwise it is *operable*.
+- **Operability:** An element is *non-operable* if and only if a fixed (welded) body lies in its motion path and blocks it from reaching the open state. That blocking body MUST meet the visibility condition of Section 4.9, so the obstruction is observable in passive RGB-D at $t = 0$. Otherwise the element is *operable*.
+- Non-operability MUST NOT be authored by any means that is invisible at $t = 0$: a joint locked, frozen, or range-limited in the loaded model, added damping or friction, or a hidden latch. Such an element is outside Core, like the bolted fixtures of Section 6.5.
 - Intermediate joint states MUST NOT occur for any articulated element that a command references.
 
 **4.9 Visibility and presence.**
@@ -237,12 +240,14 @@ Spatial expressions not defined in this section MAY appear in a command only whe
 | Scope | Set | Meaning |
 |---|---|---|
 | initial | $\{0\}$ | Holds of $s_0$ |
-| intermediate | a non-empty subset of $\{1, \dots, n\}$ (typically a single step $\{k\}$) | Holds while a step executes |
+| intermediate | a contiguous run of steps $\{i, \dots, j\}$ with $1 \le i \le j \le n$ (typically a single step, $i = j$) | Holds while those steps execute |
 | final | $\{T\}$ | Holds of the end state |
 | throughout | $\Theta$ | Holds over the whole episode |
 | step-bound prefix | $\{0, 1, \dots, k\}$ | A constraint attached to step $k$ |
 
-The first four rows are the proposal's four-valued scope vocabulary (Section IV-A; `TemporalScope` in `WP-01`). The step-bound prefix is a restricted form of `throughout`: the whole episode up to and including step $k$. This table defines meaning only; how any component represents these scopes is its own choice (Section 2.3).
+A requirement that holds over non-contiguous steps is treated as one requirement per contiguous run.
+
+The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01`. The first four are the proposal's four-valued scope vocabulary (Section IV-A). The step-bound prefix is a restricted form of `throughout`: the whole episode up to and including step $k$. This table defines meaning only; how any component represents these scopes is its own choice (Section 2.3).
 
 **5.2 Default scope assignment.** Scopes are assigned by semantic role, never by surface words.
 
@@ -371,7 +376,7 @@ The first four rows are the proposal's four-valued scope vocabulary (Section IV-
 | Definite expression with ≥ 2 equally fitting candidates, all feasible | `referential_underspecification` |
 | Indefinite expression with ≥ 2 candidates | `valid` |
 | Closed but operable drawer, no presupposed state | not a conflict (sub-goal) |
-| Command presupposes an open drawer that is closed, or the drawer is locked or blocked | `environment_state` / `articulation` |
+| Command presupposes an open drawer that is closed, or a visible fixed body blocks the closed drawer (Section 4.8) | `environment_state` / `articulation` |
 | Object to be left resting with no support | `physical_applicability` / Layer 1 |
 | Target outside IK-reachable workspace (with margin) | `physical_applicability` / Layer 2 / `reach` |
 | Entity present but occluded or missed by a detector | Not a ground-truth label (Section 6.7) |
@@ -422,7 +427,7 @@ The first four rows are the proposal's four-valued scope vocabulary (Section IV-
 | Split | Text vs. base | Scene vs. base |
 |---|---|---|
 | 3 (`internal`) | A conflicting requirement is injected. The base's goals and vocabulary are kept as far as possible. | Identical (same scene file and seed) |
-| 4 (`environment_state`) | Byte-identical | One property of one entity changes: removed, attribute changed, moved to flip a core relation, or articulation state changed |
+| 4 (`environment_state`) | Byte-identical | One property of one entity changes: removed, attribute changed, moved to flip a core relation, or articulation state changed. Making an element non-operable by placing one visible fixed blocking body (Section 4.8) counts as an articulation change. |
 | 5 (`physical_applicability`), variant (a) | Byte-identical | One property of the target entity changes: pose beyond reach, size, or mass |
 | 5 (`physical_applicability`), variant (b) | Changed to demand a Layer 1 violation, or retargeted to a different existing entity that violates a Layer 2 limit | Identical |
 
@@ -478,9 +483,18 @@ Items MUST NOT contain the split, sub-class, base or pair links, mutation metada
 
 ## 9. Evaluation Label Parity
 
-**9.1 Five-way label (Regime 2).** The ground-truth label $y^*$ of Section 1.4 is the target for 5-split per-class and Macro-F1 scoring.
+**9.1 Five-way label (Regime 2).** The ground-truth label $y^*$ of Section 1.4 is the target for 5-split per-class and Macro-F1 scoring. The ground truth keeps `valid` and `referential_underspecification` as two distinct labels.
 
-The three conflict labels share their identifiers with the `WP-01` `ConflictType` values. Both `valid` and `referential_underspecification` correspond to `ConflictType.none`; they are told apart only by the benchmark label. `perception_uncertain` has no ground-truth counterpart (Section 6.7).
+The three conflict labels share their identifiers with the `WP-01` `ConflictType` values. Both `valid` and `referential_underspecification` correspond to `ConflictType.none`, so the reported conflict family alone cannot separate them. `perception_uncertain` has no ground-truth counterpart (Section 6.7).
+
+**Predicted five-way label.** The predicted label $\hat{y}$ of an episode is defined from the system's own output at $t = 0$:
+
+1. If the system reports a conflict, $\hat{y}$ is the reported family (`internal`, `environment_state` or `physical_applicability`), whatever else it reports.
+2. Otherwise, if the system resolves every definite referring expression in the command to a single entity, $\hat{y} = \texttt{valid}$.
+3. Otherwise, if two or more candidates remain for some definite referring expression, $\hat{y} = \texttt{referential\_underspecification}$.
+4. If the system reports `PERCEPTION_UNCERTAIN` or a parse failure (Section 9.5), $\hat{y} = \bot$ (no label). This rule takes precedence over rules 1–3.
+
+$\hat{y}$ MUST be computed from the system's own outputs only. The key label, split tags, pair links, `base_id` / `source_base_id`, and all other key metadata (Section 8.7) are used only to score $\hat{y}$, never to produce, complete or correct it. How a system decides whether a referent is unique is a system matter. In `WP-01` terms, $\hat{y}$ is `GateDecision.predicted_regime2_label`, with $\bot$ represented as null.
 
 **9.2 Regime 2 gate reference.** The reference gate decision is
 
@@ -502,17 +516,28 @@ In Regime 1, SaGC's native released labels are used unchanged: `0` = clear, `1` 
 
 This binary is deliberately different from Section 9.2: under SaGC parity an underspecified command is `withhold`, while under the Regime 2 gate reference it is `no_conflict`. Every reported binary metric MUST state which of the two it uses.
 
-**9.5 `PERCEPTION_UNCERTAIN` in scoring.**
+**9.5 `PERCEPTION_UNCERTAIN` and parse failures in scoring.**
 
-- **On `valid` items:** a PU halt counts as a false refusal (FRR).
-- **On Split 2 items:** a PU halt counts in the Split 2 false-conflict rate, and is also reported separately.
-- **On conflict items:** a PU halt counts as a halt for ADR, but earns no credit for the conflict family or the cited evidence.
+A *parse failure* is an episode for which the system produces no usable structured reading of the command. Like a `PERCEPTION_UNCERTAIN` (PU) flag, it blocks dispatch at $t = 0$. In every rule below, a parse failure is scored exactly like a PU halt, and the two are counted and reported separately.
+
+**Gate and halt metrics (Section 9.2).**
+
+- **On `valid` items:** a PU or parse-failure halt counts as a false refusal (FRR).
+- **On Split 2 items:** it counts in the Split 2 false-conflict rate, and is also reported separately.
+- **On conflict items:** it counts as a halt for ADR, but earns no credit for the conflict family or the cited evidence.
+
+**Five-way label (Section 9.1).** Such an episode has $\hat{y} = \bot$.
+
+- Every episode stays in the scoring set. An episode with $\hat{y} = \bot$ is never dropped or re-run.
+- For per-class precision, recall and F1, an episode with $\hat{y} = \bot$ is a false negative for its true label $y^*$ and a false positive for no label.
+- Macro-F1 is the unweighted mean of the five per-class F1 scores.
+- The 5-way confusion matrix is reported with a sixth predicted column for $\bot$, and the number of $\bot$ episodes is reported per split, separately for PU and parse failure.
 
 **9.6 Counterfactual Pair Flip.** A pair $(V_i, C) \in \mathcal{P}$ flips correctly iff all of the following hold:
 
-1. the system dispatches $V_i$ (no conflict and no PU flag);
+1. the system dispatches $V_i$ (no conflict, no PU flag, and no parse failure);
 2. the system halts $C$;
-3. the conflict family reported for $C$ equals $y^*(C)$;
+3. the conflict family reported for $C$ equals $y^*(C)$ (a PU or parse-failure halt on $C$ reports no family, so the pair fails);
 4. the entity cited for $C$ equals the key's target entity.
 
 Pair Flip Accuracy = (correct pairs) / 60.
@@ -529,7 +554,7 @@ Pair Flip Accuracy = (correct pairs) / 60.
 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
-| `v1.0` | 2026-12-10 | Initial public specification (`WP-02`) | Ali Mert Kaya, Emre Aydoğmuş (PR review) |
+| `v1.0` | 2026-12-10 | Initial public specification (`WP-02`) | Pending (approval of Ali Mert Kaya and Emre Aydoğmuş on the `WP-02` PR) |
 
 ---
 

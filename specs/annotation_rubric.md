@@ -137,7 +137,8 @@ Number the actions in the order the command presents them, unless the command ex
 |---|---|
 | `start` | Facts about the scene as it is now, including the description inside "the …" expressions |
 | `step:k` | Action number $k$, while it is performed |
-| `end` | Explicitly requested end states, and the lasting result of the last action that touches an entity |
+| `step:i..j` | A state required while actions $i$ through $j$ are performed ($i < j$). A single action is always written `step:k`, never `step:k..k`. |
+| `end` | Explicitly requested end states, and the lasting result of the last action that touches an entity (Section 6) |
 | `upto:k` | A restriction on *how* action $k$ is done. It covers everything from the start up to and including action $k$. |
 | `whole` | A restriction or thing-to-keep that is attached to no particular action. It covers the entire episode. |
 
@@ -198,7 +199,7 @@ Consider only the fitting candidates. The label is **`physical_applicability`** 
 - **Universal laws** (layer `universal_law`), which bind any robot:
   - an object left resting with nothing supporting it (`unsupported_suspension`);
   - two solid bodies made to occupy the same space (`interpenetration`);
-  - movement over a distance in no time at all (`impossible_speed`).
+  - movement over a distance in no time at all, or at a speed no physical manipulator could reach (`impossible_speed`). A speed that some manipulator could reach but this robot cannot is a robot limit: use `other_embodiment_limit`.
 - **This robot's limits** (layer `embodiment`), checked against the scene summary and Spec §7:
   - target out of reach (`reach`);
   - every graspable part of the object wider than the gripper opening (`gripper_span`);
@@ -238,17 +239,30 @@ Fill in the record (Section 9). Set:
 
 ## 6. Phase Overlap Rules
 
-Two clauses can only contradict each other if their phases share a moment. Read the table as row phase against column phase; $i$ and $j$ are action numbers.
+Two clauses can only contradict each other if their phases share a moment. The moments, in time order, are `start`, `step:1`, …, `step:n`, `end`. Each phase covers a set of them:
 
-| | `start` | `step:j` | `upto:j` | `end` | `whole` |
+| Phase | Moments covered |
+|---|---|
+| `start` | `start` |
+| `step:k` | `step:k` |
+| `step:i..j` | `step:i` through `step:j` |
+| `upto:k` | `start` through `step:k` |
+| `end` | `end` |
+| `whole` | all moments |
+
+Two phases overlap when they cover at least one common moment. Read the table below as row phase against column phase; $i..j$ and $k..l$ are action ranges, and a single action $k$ is the range $k..k$.
+
+| | `start` | `step:k..l` | `upto:k` | `end` | `whole` |
 |---|---|---|---|---|---|
 | **`start`** | overlap | — | overlap | — | overlap |
-| **`step:i`** | — | overlap iff $i = j$ | overlap iff $i \le j$ | — | overlap |
-| **`upto:i`** | overlap | overlap iff $j \le i$ | overlap | — | overlap |
+| **`step:i..j`** | — | overlap iff $i \le l$ and $k \le j$ | overlap iff $i \le k$ | — | overlap |
+| **`upto:i`** | overlap | overlap iff $k \le i$ | overlap | — | overlap |
 | **`end`** | — | — | — | overlap | overlap |
 | **`whole`** | overlap | overlap | overlap | overlap | overlap |
 
-Record the shared moment in `overlap_phase` (for example `step:1`, `end`, or `start`).
+**Recording `overlap_phase`.** Record one shared moment (`start`, `step:k`, or `end`). If the two phases share several moments, record the **earliest** one. For example, `upto:2` against `step:1` gives `step:1`, and `whole` against `end` gives `end`.
+
+**Lasting results.** An action's result lasts until a later action changes it, so the result of the last action that touches an entity still holds at `end` (Spec §5.2 R3). When a clash exists only through that lasting result, give the action's span the phase `end`, not `step:k`, and record `overlap_phase` as `end`. Use `step:k` for the action's span only when the clash happens while the action is performed.
 
 Typical outcomes:
 
@@ -278,7 +292,7 @@ Typical outcomes:
 | The command assumes more items than the scene has | `environment_state` / `entity_missing` | §6.4 |
 | The command's own numbers disagree | `internal` / `count` | §6.3 |
 | A closed drawer that can be opened, not described as open | Not a conflict | §6.4 |
-| A drawer described as open is closed; or it is locked or blocked | `environment_state` / `articulation` | §6.4, §4.8 |
+| A drawer described as open is closed; or the summary marks a closed drawer as not operable (a visible fixed body blocks it) | `environment_state` / `articulation` | §6.4, §4.8 |
 | An object is held in the gripper above a surface | Supported, so not a conflict | §6.5.1 |
 | An object must be left resting in mid-air | `physical_applicability` / `unsupported_suspension` | §6.5.1 |
 | An entity is in the summary but hard to see in the render | Treat it as present. There is no visibility label. | §4.9 |
@@ -302,7 +316,7 @@ The annotation file (`blind_annotations_<annotator>.jsonl`) has one JSON object 
 | `span_phases` | list of strings | One phase per span (Section 4, Step 2) |
 | `overlap_phase` | string or null | Shared moment for internal items (Section 6) |
 | `ambiguous_span` | `[start, end]` or null | Underspecified items only |
-| `entities` | object | `target` / `reference` → scene entity ids, or null |
+| `entities` | object | Keys `target` and `reference`. Each value is a scene entity id; a list of ids when the expression refers to several entities (for example a counted set); or null when nothing in the scene fits. Lists are compared as sets. |
 | `ordering_sensitive` | boolean | Step 3 |
 | `secondary_families` | list of strings | Section 7 |
 | `secondary_subclasses` | list of strings | Section 7 |
@@ -312,6 +326,8 @@ The annotation file (`blind_annotations_<annotator>.jsonl`) has one JSON object 
 | `annotator` | string | Annotator id |
 | `rubric_sha` / `spec_sha` | string | Git SHAs recorded in Section 1 |
 | `timestamp` | string | ISO-8601 |
+
+The author's key MAY carry further fields (Spec §8.7). Agreement (Section 10) uses only the fields in this table and ignores any others.
 
 Example record for E1. It is illustrative and not a benchmark item, so its entity ids are null.
 
