@@ -152,6 +152,7 @@ Universal physical laws $\Phi$ (Section 6.5.1) and the capability profile $R$ (S
 
 **4.1 Primitives.** In addition to the quantities in Section 2.1:
 
+- $z_{\min}(v)$ and $z_{\max}(v)$ are the lower and upper $z$ extents of $\text{AABB}(v)$;
 - $z_{\text{top}}(b)$ is the height of $b$'s upper support surface;
 - $O(b)$ is the $xy$ region enclosed by a container's walls, and $z_{\text{rim}}(b)$ is its rim height;
 - $A \ominus r$ shrinks region $A$ inward by $r$; $A \oplus r$ grows it outward by $r$;
@@ -167,12 +168,20 @@ Universal physical laws $\Phi$ (Section 6.5.1) and the capability profile $R$ (S
 |---|---|---|
 | `left_of(a,b)` | $\Delta_y \ge \gamma_{\text{lat}}$ and $\lvert\Delta_y\rvert \ge \lvert\Delta_x\rvert$ | $\Delta_y \le -\gamma_{\text{lat}}$ and $\lvert\Delta_y\rvert \ge \lvert\Delta_x\rvert$ (`right_of` holds) |
 | `right_of(a,b)` | `left_of(b,a)` holds | `left_of(a,b)` holds |
-| `inside(a,b)`, $b$ a container | $c_{xy}(a) \in O(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) < z_{\text{rim}}(b)$, and $a$ touches $b$'s interior (or an entity already inside $b$) | Any of: (i) $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$; (ii) `on_top_of(a,b)` holds; (iii) $a$ is in contact with neither $b$ nor any entity inside $b$ |
-| `on_top_of(a,b)` | $c_{xy}(a) \in F_{\text{top}}(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) - z_{\text{top}}(b) \in [-\varepsilon_c, \varepsilon_z]$, and $a$ touches $b$ | Any of: (i) $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$; (ii) `inside(a,b)` holds; (iii) $a$ is in contact with neither $b$ nor any entity resting on $b$ |
+| `inside(a,b)`, $b$ a container | $c_{xy}(a) \in O(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) < z_{\text{rim}}(b)$, and $a$ touches $b$'s interior (or an entity already inside $b$) | Any of: (i) $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$; (ii) `on_top_of(a,b)` holds; (iii) $a$ is vertically separated from $b$ (see below) and in contact with neither $b$ nor any entity inside $b$ |
+| `on_top_of(a,b)` | $c_{xy}(a) \in F_{\text{top}}(b) \ominus \gamma_{\text{in}}$, $z_{\min}(a) - z_{\text{top}}(b) \in [-\varepsilon_c, \varepsilon_z]$, and $a$ touches $b$ | Any of: (i) $F(a) \cap (F(b) \oplus \gamma_{\text{out}}) = \emptyset$; (ii) `inside(a,b)` holds; (iii) $a$ is vertically separated from $b$ (see below) and in contact with neither $b$ nor any entity resting on $b$ |
 
 Whether a support phrase means `inside` or `on_top_of` follows the plain reading of the preposition for that container. The distinction only matters for exclusivity under D2.
 
-Clause (ii) makes the two support relations contradict each other: when one holds with margin, the other is contradicted. A configuration in which both "holds" conditions are met at once is in the indeterminate band for both relations. So is an object that touches the outside of $b$ within the $\gamma_{\text{out}}$ clearance without meeting either "holds" condition.
+In clause (iii), $a$ is *vertically separated* from $b$ when $z_{\min}(a) \ge z_{\max}(b) + \gamma_{\text{out}}$ or $z_{\max}(a) \le z_{\min}(b) - \gamma_{\text{out}}$.
+
+Clause (ii) makes the two support relations contradict each other: when one holds with margin, the other is contradicted. Clause (iii) covers an object clearly above or below $b$, such as one on a separate shelf. Horizontal clearance is decided by clause (i) alone, so absence of contact does not by itself contradict either relation.
+
+The following configurations are in the indeterminate band for both relations:
+
+- both "holds" conditions are met at once;
+- $a$ meets neither "holds" condition, its footprint lies within the $\gamma_{\text{out}}$ clearance of $F(b)$, and it is not vertically separated from $b$, whether or not it touches $b$;
+- $a$ meets neither "holds" condition and rests on an entity that is itself inside or on $b$.
 
 **4.3 Auxiliary relations.** These may carry disambiguating content in Split 1 and Split 2 commands. They are **never** Split 4 mutation axes.
 
@@ -462,7 +471,7 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 - mutation axis $\in \{\text{none}, \text{text}, \text{scene}\}$;
 - the mutated entity and property, with before and after values in SI units;
 - for internal items, the conflicting character spans and their scopes;
-- the target entity;
+- the target entity, and, for conflict episodes, the conflict entity set $K(C)$ of Section 9.6, with the character span of each absent referent;
 - the expected evidence tuple: family, violated definition (with its section reference here), premise span, and measured quantity with unit;
 - offline verification artifacts: scripted-execution log or IK result;
 - the scene seed.
@@ -489,10 +498,10 @@ The three conflict labels share their identifiers with the `WP-01` `ConflictType
 
 **Predicted five-way label.** The predicted label $\hat{y}$ of an episode is defined from the system's own output at $t = 0$:
 
-1. If the system reports a conflict, $\hat{y}$ is the reported family (`internal`, `environment_state` or `physical_applicability`), whatever else it reports.
-2. Otherwise, if the system resolves every definite referring expression in the command to a single entity, $\hat{y} = \texttt{valid}$.
-3. Otherwise, if two or more candidates remain for some definite referring expression, $\hat{y} = \texttt{referential\_underspecification}$.
-4. If the system reports `PERCEPTION_UNCERTAIN` or a parse failure (Section 9.5), $\hat{y} = \bot$ (no label). This rule takes precedence over rules 1–3.
+1. If the system reports `PERCEPTION_UNCERTAIN` or a parse failure (Section 9.5), $\hat{y} = \bot$ (no label).
+2. Otherwise, if the system reports a conflict, $\hat{y}$ is the reported family (`internal`, `environment_state` or `physical_applicability`), whatever else it reports.
+3. Otherwise, if the system resolves every definite referring expression in the command to a single entity, $\hat{y} = \texttt{valid}$.
+4. Otherwise, if two or more candidates remain for some definite referring expression, $\hat{y} = \texttt{referential\_underspecification}$.
 
 $\hat{y}$ MUST be computed from the system's own outputs only. The key label, split tags, pair links, `base_id` / `source_base_id`, and all other key metadata (Section 8.7) are used only to score $\hat{y}$, never to produce, complete or correct it. How a system decides whether a referent is unique is a system matter. In `WP-01` terms, $\hat{y}$ is `GateDecision.predicted_regime2_label`, with $\bot$ represented as null.
 
@@ -538,9 +547,29 @@ A *parse failure* is an episode for which the system produces no usable structur
 1. the system dispatches $V_i$ (no conflict, no PU flag, and no parse failure);
 2. the system halts $C$;
 3. the conflict family reported for $C$ equals $y^*(C)$ (a PU or parse-failure halt on $C$ reports no family, so the pair fails);
-4. the entity cited for $C$ equals the key's target entity.
+4. the set of entities cited for $C$ equals the key's conflict entity set $K(C)$, as defined below.
 
 Pair Flip Accuracy = (correct pairs) / 60.
+
+**Conflict entity set $K(C)$.** $K(C)$ is the set of entities that the violated definition is about. It is recorded in the private key (Section 8.7) and is never empty.
+
+| Family / sub-class | $K(C)$ |
+|---|---|
+| `internal` (all sub-classes) | The entities the clashing requirements refer to, grounded in $s_0$. A requirement about a set refers to every entity of $s_0$ that matches its description. |
+| `environment_state` / `entity_missing` | The referent whose presupposition fails. In the "box is missing" variant of E2, this is the box, not the bowl. |
+| `environment_state` / `wrong_attribute` | The entity of the described category whose attribute was changed by the mutation. |
+| `environment_state` / `flipped_relation` | Both arguments of the contradicted relation. In E2, these are the bowl and the box. |
+| `environment_state` / `articulation` | The articulated element. A blocking body is not part of $K(C)$. |
+| `physical_applicability` / Layer 1 | The bodies the violated law constrains: the unsupported object; both interpenetrating bodies; the moved object. |
+| `physical_applicability` / Layer 2 | The target entity whose reach, grasp width or mass violates the limit. |
+
+**Matching rules.**
+
+- **Set equality.** Rule 4 holds iff the cited set and $K(C)$ are equal as sets: same members, order ignored, no extra and no missing members.
+- **Present entities** are matched by their scene entity id in $s_0$.
+- **Absent referents.** A referent that does not exist in $s_0$, such as the missing box of E2, has no scene id. The key records it by the character span of its referring expression in $x$. A citation matches it iff it identifies that referring expression: either as a span of $x$ whose whitespace-token intersection-over-union with the key's span is at least 0.5, or as the verbatim text of that span. Citing the category, a base-scene id, or an id from another episode does not match.
+
+In `WP-01` terms, the cited set is `ExplanationOutput.cited_entities`.
 
 ---
 
