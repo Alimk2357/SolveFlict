@@ -6,6 +6,8 @@ from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
 
+from pydantic import ValidationError
+
 from solveflict.config import ModelSlotConfig, load_config
 from solveflict.schemas import PremiseFrame
 
@@ -63,21 +65,31 @@ class PremiseParser:
 
     def parse(self, instruction: str) -> PremiseFrame:
         """Return no actionable assertions on decode or grounding failure."""
+        return self.parse_with_status(instruction)[0]
+
+    def parse_with_status(self, instruction: str) -> tuple[PremiseFrame, str]:
+        """Expose the failure category without storing model output or retrying."""
         if not instruction.strip():
             raise ValueError("An instruction must contain non-whitespace text.")
         start = perf_counter()
+        status = "ok"
         try:
             raw = self.runner(self.prompt, instruction)
             frame = PremiseFrame.model_validate_json(raw)
-            if (
-                frame.instruction != instruction
-                or not frame.parse_success
-                or not frame.assertions
-                or any(a.source_phrase not in instruction for a in frame.assertions)
+            if not frame.parse_success or not frame.assertions:
+                status = "incomplete"
+            elif frame.instruction != instruction or any(
+                a.source_phrase not in instruction for a in frame.assertions
             ):
-                raise ValueError("Incomplete or ungrounded premise frame")
-        except (ValueError, RuntimeError) as exc:
-            logger.warning("Premise extraction failed (%s)", type(exc).__name__)
+                status = "grounding"
+        except ValidationError as exc:
+            status = (
+                "json" if exc.errors(include_input=False)[0]["type"] == "json_invalid" else "schema"
+            )
+        except (ValueError, RuntimeError):
+            status = "generation"
+        if status != "ok":
+            logger.warning("Premise extraction failed (%s)", status)
             frame = PremiseFrame(instruction=instruction, parse_success=False)
         frame.parser_latency_ms = (perf_counter() - start) * 1000
         logger.info(
@@ -85,4 +97,4 @@ class PremiseParser:
             frame.parse_success,
             frame.parser_latency_ms,
         )
-        return frame
+        return frame, status
