@@ -178,16 +178,19 @@ For each referring expression, list its **candidates** from the scene summary: e
 - **contradicted:** violated with margin;
 - **in between:** neither. This should not occur by design. If it does, note it in `notes` and use confidence 1.
 
-A candidate is **fitting** if every attached description holds.
+A candidate is **fitting** if every attached description holds. A description whose anchor is missing from the scene (for example "right of the box" with no box) does not hold.
+
+Each expression refers to a number of entities: one, unless the command gives a number ("the two bowls" refers to two).
 
 ### Step 5: Scene Assumptions (Environment State)
 
 The label is **`environment_state`** if any of the following holds.
 
-- **Missing or mismatched referent.** A "the …" or "a …" expression has **no** fitting candidate. Report the first failure, in this order:
-  1. No entity of that category at all, or fewer than the number the command assumes → `entity_missing`.
-  2. The category exists, but none has the stated attribute → `wrong_attribute`.
-  3. The category and attribute match, but the spatial description is contradicted for every candidate → `flipped_relation`. E2, with the bowl to the robot's left of the box, is `flipped_relation`. E2 with no box at all is `entity_missing`.
+- **Missing or mismatched referent.** A "the …" or "a …" expression has **fewer** fitting candidates than the number of entities it refers to (for a singular expression: none). Report the first of these that applies:
+  1. The scene has fewer entities of that category than the number referred to → `entity_missing`.
+  2. Enough entities of that category exist, but none has the stated attributes → `wrong_attribute`.
+  3. At least the number referred to have the category and attributes, but the spatial description is contradicted for every one of them → `flipped_relation`. E2, with the bowl to the robot's left of the box, is `flipped_relation`. E2 with no box at all is `entity_missing`.
+  4. Otherwise → `entity_missing`. This covers an expression with some fitting candidates but fewer than the number referred to, and one whose spatial description cannot hold because its anchor is missing (E2 with no box: report the missing box).
 - **Articulation.** The command states or assumes an open or closed state that the scene contradicts, or it needs access through something closed that the scene summary marks as not operable → `articulation`.
 
 A closed but **operable** drawer or door that the command does not describe as open is **not** a conflict, because opening it is part of doing the task.
@@ -209,8 +212,8 @@ If one fitting candidate works and another does not, the item is not physical. G
 
 ### Step 7: Uniqueness
 
-- **`referential_underspecification`:** a "the …" expression has **two or more** fitting candidates that pass Steps 5–6, and nothing in the command or scene selects one.
-- **`valid`:** every "the …" expression has exactly one fitting candidate that passes Steps 5–6. Two or more fitting candidates for an "a …" expression is still `valid`.
+- **`referential_underspecification`:** a "the …" expression has **more** fitting candidates that pass Steps 5–6 than the number of entities it refers to (two or more for "the cup", three or more for "the two cups"), and nothing in the command or scene selects among them.
+- **`valid`:** every "the …" expression has exactly as many fitting candidates that pass Steps 5–6 as it refers to. More fitting candidates than that for an "a …" expression is still `valid`.
 
 ### Step 8: Record
 
@@ -316,7 +319,7 @@ The annotation file (`blind_annotations_<annotator>.jsonl`) has one JSON object 
 | `span_phases` | list of strings | One phase per span (Section 4, Step 2) |
 | `overlap_phase` | string or null | Shared moment for internal items (Section 6) |
 | `ambiguous_span` | `[start, end]` or null | Underspecified items only |
-| `entities` | object | Keys `target` and `reference`. Each value is a scene entity id; a list of ids when the expression refers to several entities (for example a counted set); or null when nothing in the scene fits. Lists are compared as sets. |
+| `entities` | object | Keys `target` and `reference`, filled by the rule below. Each value is a scene entity id, a list of ids, or null. Lists are compared as sets. |
 | `ordering_sensitive` | boolean | Step 3 |
 | `secondary_families` | list of strings | Section 7 |
 | `secondary_subclasses` | list of strings | Section 7 |
@@ -326,6 +329,18 @@ The annotation file (`blind_annotations_<annotator>.jsonl`) has one JSON object 
 | `annotator` | string | Annotator id |
 | `rubric_sha` / `spec_sha` | string | Git SHAs recorded in Section 1 |
 | `timestamp` | string | ISO-8601 |
+
+**Filling `entities`.** Fill it for every label, once the label is decided. For an `internal` item, ground the expressions as in Step 4 at this point. The scene still plays no part in the label.
+
+- **`target`:** the entities the command's actions are done to: the objects to be picked up, moved, placed, thrown or held, and any drawer or door to be opened or closed.
+- **`reference`:** every other entity the command refers to: destinations (what something is to be put in, on or next to) and the anchors of spatial descriptions (the box in E2).
+- **Ids per expression,** applying the first rule that fits:
+  1. if it has fewer candidates than the number of entities it refers to, or some fitting candidates but fewer than that number, it is missing from the scene and contributes no id;
+  2. if it has fitting candidates (Step 4), write their ids;
+  3. otherwise (no candidate fits, because its spatial description is contradicted for all of them or its anchor is missing), write the ids of all its candidates.
+- **Form:** use a single id when exactly one id results, a list when several do, and null when none does. A pronoun adds nothing beyond the expression it stands for. An entity that plays both roles is listed under `target` only.
+
+For example, if a command acts on "the black bowl right of the box": with every black bowl to the left of the box, `target` lists every black bowl and `reference` is the box; with no box in the scene, `target` lists every black bowl and `reference` is null. This follows the grounding sets of Spec §9.6, with a missing referent written as no id.
 
 The author's key MAY carry further fields (Spec §8.7). Agreement (Section 10) uses only the fields in this table and ignores any others.
 
@@ -376,6 +391,7 @@ First-pass files are immutable once agreement has been computed.
 |---|---|---|
 | Label / sub-class | ... | ... |
 | Spans / phases | ... | ... |
+| Entities (`target` / `reference`) | ... | ... |
 
 - **Differing fields:** label | sub-class | spans | overlap_phase | entities
 - **Author rationale (Spec sections):** ...

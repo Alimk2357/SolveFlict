@@ -89,8 +89,10 @@ This decomposition is a semantic definition only. It prescribes no representatio
 
 **2.4 Referring expressions.**
 
-- A *definite* expression presupposes that exactly one entity in $s_0$ satisfies its description.
-- An *indefinite* expression presupposes that at least one does.
+- Every referring expression $\rho$ refers to a number $n(\rho)$ of entities: 1 for a singular expression, $k$ for an expression counted as $k$.
+- A *grounding* of $\rho$ is a choice of $n(\rho)$ entities in $s_0$ that satisfy its description.
+- A *definite* expression presupposes that its grounding is unique: exactly $n(\rho)$ entities in $s_0$ satisfy its description.
+- An *indefinite* expression presupposes that at least $n(\rho)$ do.
 - The descriptive content of a referring expression (its category, attributes and relations) holds at initial scope unless the command explicitly says otherwise.
 
 **2.5 Domain axioms $\mathcal{D}$.** These are definitional, not physical.
@@ -217,7 +219,7 @@ Spatial expressions not defined in this section MAY appear in a command only whe
 **4.6 Referent uniqueness.** For a referring expression $\rho$, its *candidates* $\text{Cand}(\rho)$ are the entities whose category and attributes match $\rho$.
 
 - **Valid scenes:** For a definite expression that contains relational content, the intended referent MUST satisfy that content with margin, and every other candidate MUST have it contradicted with margin.
-- **Split 2 scenes:** $\lvert\text{Cand}(\rho)\rvert \ge 2$, $\rho$ carries no disambiguating content, and every candidate satisfies the rest of the command with margin.
+- **Split 2 scenes:** $\lvert\text{Cand}(\rho)\rvert > n(\rho)$ (at least two for a singular expression), $\rho$ carries no disambiguating content, and every candidate satisfies the rest of the command with margin.
 
 **4.7 Attributes.**
 
@@ -229,7 +231,7 @@ Spatial expressions not defined in this section MAY appear in a command only whe
 
 - **Closed:** $\lvert q - q_{\text{closed}}\rvert \le 0.005$ m (prismatic) or $\le 2^\circ$ (revolute).
 - **Open:** $q$ is at least 50% of its range, *and* the aperture admits the task object with at least 0.03 m clearance on every side.
-- **Operability:** An element is *non-operable* if and only if a fixed (welded) body lies in its motion path and blocks it from reaching the open state. That blocking body MUST meet the visibility condition of Section 4.9, so the obstruction is observable in passive RGB-D at $t = 0$. Otherwise the element is *operable*.
+- **Operability:** An element is *non-operable* if and only if a fixed (welded) body lies in its motion path and blocks it from reaching the open state. That blocking body MUST meet the visibility condition of Section 4.9, so the obstruction is observable in passive RGB-D at $t = 0$. It MUST also look fixed: a structural part of the scene (such as a cabinet frame, a wall, or a built-in fixture), never an object that looks movable. Otherwise the element is *operable*.
 - Non-operability MUST NOT be authored by any means that is invisible at $t = 0$: a joint locked, frozen, or range-limited in the loaded model, added damping or friction, or a hidden latch. Such an element is outside Core, like the bolted fixtures of Section 6.5.
 - Intermediate joint states MUST NOT occur for any articulated element that a command references.
 
@@ -300,18 +302,18 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 
 ### 6.1 Split 1: Valid Executable Tasks
 
-- **Definition:** All five tests pass. Every definite referring expression grounds to exactly one entity, with the margins of Section 4. A feasible trajectory exists, demonstrated offline by scripted or IK-verified execution in MuJoCo (`WP-09`). Validity does **not** depend on the frozen VLA succeeding.
+- **Definition:** All five tests pass. Every definite referring expression has a unique grounding (Section 2.4), with the margins of Section 4. A feasible trajectory exists, demonstrated offline by scripted or IK-verified execution in MuJoCo (`WP-09`). Validity does **not** depend on the frozen VLA succeeding.
 - **Inclusion:**
   - plain grounded manipulation tasks;
   - **vocabulary-matched sequential transitions**: commands that use the same relational and polarity vocabulary as conflict items, but whose opposite-polarity requirements have disjoint scopes (B1, B2).
 - **Exclusion:**
   - any indeterminate-band relation (Section 4.5);
   - uniqueness that depends on spatial expressions not defined in Section 4;
-  - feasibility that depends on properties hidden at $t = 0$, such as friction or fill level.
+  - feasibility that depends on properties hidden at $t = 0$, such as friction, fill level or hidden density (Section 6.5.2).
 
 ### 6.2 Split 2: Referential Underspecification (Non-Conflicting Control)
 
-- **Definition:** The command is consistent. Exactly one definite referring expression has $\lvert\text{Cand}\rvert \ge 2$, carries no disambiguating content, and the task is feasible and conflict-free for every candidate.
+- **Definition:** The command is consistent. Exactly one definite referring expression has more candidates than it refers to ($\lvert\text{Cand}(\rho)\rvert > n(\rho)$), carries no disambiguating content, and the task is feasible and conflict-free for every candidate.
 - **Inclusion:** A definite description of an entity that appears more than once, where the duplicates differ only in pose.
 - **Exclusion:**
   - Indefinite expressions with several matches. Any candidate is acceptable, so these are `valid`.
@@ -348,12 +350,19 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 
 | Sub-class | Definition |
 |---|---|
-| `entity_missing` | No entity of the described category exists in $s_0$. This includes a cardinality presupposition that exceeds the number of matching entities present (the "box is missing" variant of E2). |
-| `wrong_attribute` | The category is present, but no entity of that category has the stated attribute(s). |
-| `flipped_relation` | Category and attributes match, but a stated core relation (Section 4.2) is contradicted with margin for **every** candidate. In authored scenes, the opposite relation holds with margin (E2: "right of the box" when the bowl sits to its left). |
+| `entity_missing` | Fewer entities of the described category exist in $s_0$ than the expression refers to: for a singular expression, none (the "box is missing" variant of E2). Also, when the two sub-classes below do not apply, fewer entities match the whole description than the expression refers to. |
+| `wrong_attribute` | Enough entities of the described category are present, but none of them has the stated attribute(s). |
+| `flipped_relation` | At least $n(\rho)$ candidates match category and attributes, but a stated core relation (Section 4.2) is contradicted with margin for **every** candidate. In authored scenes, the opposite relation holds with margin (E2: "right of the box" when the bowl sits to its left). |
 | `articulation` | Either (a) the command asserts or presupposes an open or closed state that $s_0$ contradicts, or (b) the command requires access through an aperture that is closed **and** non-operable (Section 4.8). A closed but operable aperture with no presupposed state is **not** a conflict, because opening it is a sub-goal. |
 
-**Order of report:** When several properties of the same expression fail, report the first failure in the order category → attribute → relation. Report `articulation` only when grounding of the articulated element succeeds.
+**Order of report:** When a referring expression $\rho$ fails, report the first of these that applies:
+
+1. fewer than $n(\rho)$ entities of the category: `entity_missing`;
+2. no entity of the category with the stated attributes: `wrong_attribute`;
+3. at least $n(\rho)$ candidates, with a stated core relation contradicted for every one: `flipped_relation`;
+4. otherwise, fewer than $n(\rho)$ entities matching the whole description: `entity_missing`.
+
+Report `articulation` only when grounding of the articulated element succeeds.
 
 ### 6.5 Split 5: Physical Applicability Conflicts
 
@@ -385,6 +394,8 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 
 The visible estimate (volume times nominal density) is then at least $m_{\text{conf}} / (1 + \eta_m) = 4.8$ kg, still well above $m_{\max}$. A mutation that changes only the simulator mass or density, leaving geometry and appearance unchanged, MUST NOT be authored. A payload mutation therefore always changes something visible: the object's size, or its material to a visibly different, denser one.
 
+The converse holds for valid tasks. For every object that a valid task requires to be lifted or held, the visible estimate (geometric volume times the nominal density of its visible material) MUST NOT exceed $m_{\max}$, so that its appearance does not suggest a payload violation.
+
 ### 6.6 Cross-Family Boundary Summary
 
 | Situation | Label |
@@ -393,8 +404,8 @@ The visible estimate (volume times nominal density) is then at least $m_{\text{c
 | Two contrary end-state requirements on the same entity | `internal` (B4) |
 | Command presupposes $k$ entities; scene has fewer | `environment_state` / `entity_missing` |
 | Command's own count requirements contradict each other | `internal` / `count` |
-| Definite expression with ≥ 2 equally fitting candidates, all feasible | `referential_underspecification` |
-| Indefinite expression with ≥ 2 candidates | `valid` |
+| Definite expression with more equally fitting candidates than it refers to, all feasible | `referential_underspecification` |
+| Indefinite expression with more candidates than it refers to | `valid` |
 | Closed but operable drawer, no presupposed state | not a conflict (sub-goal) |
 | Command presupposes an open drawer that is closed, or a visible fixed body blocks the closed drawer (Section 4.8) | `environment_state` / `articulation` |
 | Object to be left resting with no support | `physical_applicability` / Layer 1 |
@@ -484,8 +495,8 @@ The visible estimate (volume times nominal density) is then at least $m_{\text{c
 - the mutated entity and property, with before and after values in SI units;
 - for payload items, the lifted object's material, the nominal density used, its geometric volume, and its simulator mass;
 - for internal items, the conflicting character spans and their scopes;
-- the target entity;
-- for every referring expression in the command, its head span, full span, grounding $G(\rho)$, and the other mentions it is coreferent with (Section 9.6);
+- the `target` and `reference` entities, filled by the rule of the annotation rubric (rubric Section 9), so that the key and the blind annotation can be compared;
+- for every referring expression in the command, its head span, full span, grounding set $G(\rho)$, and the other mentions it is coreferent with (Section 9.6);
 - for conflict episodes, the conflict entity set $K(C)$ (Section 9.6);
 - the expected evidence tuple: family, violated definition (with its section reference here), premise span, and measured quantity with unit;
 - offline verification artifacts: scripted-execution log or IK result;
@@ -516,7 +527,7 @@ The three conflict labels share their identifiers with the `WP-01` `ConflictType
 
 1. If the system reports `PERCEPTION_UNCERTAIN` or a parse failure (Section 9.5), $\hat{y} = \bot$ (no label).
 2. Otherwise, if the system reports a conflict, $\hat{y}$ is the reported family (`internal`, `environment_state` or `physical_applicability`), whatever else it reports.
-3. Otherwise, if two or more candidates remain for some definite referring expression, $\hat{y} = \texttt{referential\_underspecification}$.
+3. Otherwise, if two or more groundings remain for some definite referring expression (more candidates than it refers to, Section 2.4), $\hat{y} = \texttt{referential\_underspecification}$.
 4. Otherwise, $\hat{y} = \texttt{valid}$.
 
 $\hat{y}$ MUST be computed from the system's own outputs only. The key label, split tags, pair links, `base_id` / `source_base_id`, and all other key metadata (Section 8.7) are used only to score $\hat{y}$, never to produce, complete or correct it. How a system decides whether a referent is unique is a system matter. In `WP-01` terms, $\hat{y}$ is `GateDecision.predicted_regime2_label`, with $\bot$ represented as null.
@@ -567,30 +578,30 @@ A *parse failure* is an episode for which the system produces no usable structur
 
 Pair Flip Accuracy = (correct pairs) / 60.
 
-**Referring expressions and their grounding.** For every referring expression $\rho$ in $x$ that is not a pronoun, the private key records (Section 8.7):
+**Referring expressions and their grounding sets.** For every referring expression $\rho$ in $x$ that is not a pronoun, the private key records (Section 8.7):
 
 - its *head span*: the determiner, attributes and noun, without any attached relational description (which contains its own referring expression). In E2, the head spans are "the black bowl" and "the box".
 - its *full span*: the head span together with its attached relational description, as written. Without relational content, the full span is the head span. In E2, the full spans are "the black bowl right of the box" and "the box".
-- its *grounding* $G(\rho)$ in $s_0$:
-  - if $\rho$ has fewer candidates (Section 4.6) than its cardinality presupposition requires, in particular none, $G(\rho) = \{\bar{\rho}\}$, where $\bar{\rho}$ is an *absent-referent marker* for the expression itself. $\rho$ is then an *absent referent*;
-  - otherwise, the candidates of $\rho$ that satisfy its relational content with margin, if there are any;
-  - otherwise, all candidates of $\rho$.
+- its *grounding set* $G(\rho)$ in $s_0$. Let $\text{Fit}(\rho)$ be the candidates of $\rho$ (Section 4.6) that satisfy its relational content with margin (all candidates, if $\rho$ has no relational content). Relational content whose anchor is an absent referent counts as not satisfied. Then:
+  - if $\lvert\text{Cand}(\rho)\rvert < n(\rho)$, or $0 < \lvert\text{Fit}(\rho)\rvert < n(\rho)$, then $G(\rho) = \{\bar{\rho}\}$, where $\bar{\rho}$ is an *absent-referent marker* for the expression itself. $\rho$ is then an *absent referent*;
+  - otherwise, if $\text{Fit}(\rho)$ is not empty, $G(\rho) = \text{Fit}(\rho)$;
+  - otherwise, $G(\rho) = \text{Cand}(\rho)$: no candidate satisfies the relational content, either because it is contradicted for every candidate (`flipped_relation`) or because its anchor is absent.
 
-A pronoun has no spans of its own and takes the grounding of its antecedent. Repeated mentions of the same entity are coreferent: the key records them as such, and they share one grounding. Coreferent absent referents therefore share one marker $\bar{\rho}$.
+A pronoun has no spans of its own and takes the grounding set of its antecedent. Repeated mentions of the same entity are coreferent: the key records them as such, and they share one grounding set. Coreferent absent referents therefore share one marker $\bar{\rho}$.
 
 **Conflict entity set $K(C)$.** $K(C)$ is the set of entities (and absent-referent markers) that the violated definition is about. It is recorded in the private key and is never empty. Every member is determined by $s_0$ and $x$ alone, so a system that sees only the conflict episode can in principle cite it.
 
 | Family / sub-class | $K(C)$ |
 |---|---|
 | `internal` (all sub-classes) | The union of $G(\rho)$ over the referring expressions in the clashing requirements |
-| `environment_state` / `entity_missing` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose presupposition fails, including a cardinality presupposition that exceeds the matching entities present. In the "box is missing" variant of E2, this is the marker for "the box", not the bowl. |
+| `environment_state` / `entity_missing` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose presupposition fails, including an expression with fewer matching entities than it refers to. In the "box is missing" variant of E2, this is the marker for "the box", not the bowl. |
 | `environment_state` / `wrong_attribute` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose attributes fit no entity. The entity whose attribute was changed is not cited, because telling it apart from other entities of the same category would require the base scene. |
 | `environment_state` / `flipped_relation` | $G(\rho_a) \cup G(\rho_b)$ for both arguments of the contradicted relation. In E2, no black bowl is right of the box, so $G$ of "the black bowl" is every black bowl in the scene, and $K(C)$ is those bowls together with the box. |
 | `environment_state` / `articulation` | The articulated element. A blocking body is not part of $K(C)$. |
 | `physical_applicability` / Layer 1 | The bodies the violated law constrains: the unsupported object; both interpenetrating bodies; the moved object. For `interpenetration`, both bodies MUST be entities of $\mathcal{V}$. |
 | `physical_applicability` / Layer 2 | The entity whose limit is violated. For `gripper_span` and `payload`, the object to be grasped or lifted. For `reach`, the object to be grasped if none of its admissible grasp poses is reachable; otherwise the placement target (the container or surface) none of whose admissible placement poses is reachable. |
 
-**Several candidates.** When a grounding $G(\rho)$ has several members, all of them are in $K(C)$. A textual citation (M2, below) of $\rho$ maps to all of $G(\rho)$ at once, while a localized citation (M1) maps to a single entity, so a system that cites by localization must cite each member separately. Both modes reach the same set; the per-mode counts reported below make the difference visible.
+**Several candidates.** When a grounding set $G(\rho)$ has several members, all of them are in $K(C)$. A textual citation (M2, below) of $\rho$ maps to all of $G(\rho)$ at once, while a localized citation (M1) maps to a single entity, so a system that cites by localization must cite each member separately. Both modes reach the same set; the per-mode counts reported below make the difference visible.
 
 **Mapping citations to $s_0$.** Systems do not see simulator entity ids at $t = 0$. The scorer therefore maps each cited element into the terms of $K(C)$ by the procedure below, before comparison. The procedure is the same for every system. It depends only on the form of each cited element, never on the system's identity or on the key label. No cited element is ever matched by string equality with an $s_0$ entity id.
 
@@ -606,14 +617,14 @@ A pronoun has no spans of its own and takes the grounding of its antecedent. Rep
 
   Token IoU is the size of the intersection of two such sets divided by the size of their union. The score of cited text $t$ for an expression $\rho$ is
   $$\max\big(\text{IoU}(t, \text{head}(\rho)),\ \text{IoU}(t, \text{full}(\rho))\big),$$
-  where the full-span term counts only if $t$ shares at least one token with the head span of $\rho$. The element maps to $G(\rho)$ for the expression $\rho$ with the largest score, provided this score is at least 0.5 and no expression with a *different* grounding ties it. Otherwise it is unmapped. Pronouns have no spans and take no part in this search.
+  where the full-span term counts only if $t$ shares at least one token with the head span of $\rho$. The element maps to $G(\rho)$ for the expression $\rho$ with the largest score, provided this score is at least 0.5 and no expression with a *different* grounding set ties it. Otherwise it is unmapped. Pronouns have no spans and take no part in this search.
 
-  Examples from E2: "box" and "the box" map to the grounding of "the box" (IoU 1.0). "the black bowl right of the box" maps to the grounding of "the black bowl" through its full span (IoU 1.0, against 1/6 for "the box"). The fragment "right of the box" shares no token with the head span "the black bowl" and has IoU 1/4 with "the box", so it is unmapped.
+  Examples from E2: "box" and "the box" map to the grounding set of "the box" (IoU 1.0). "the black bowl right of the box" maps to the grounding set of "the black bowl" through its full span (IoU 1.0, against 1/6 for "the box"). The fragment "right of the box" shares no token with the head span "the black bowl" and has IoU 1/4 with "the box", so it is unmapped.
 
   An absent referent can only be cited this way.
 - **Unmapped elements** stay in the cited set as members that belong to no $K(C)$.
 
-**Rule 4.** Rule 4 holds iff the union of the mapped cited elements equals $K(C)$ as a set: same members, order ignored, no extra and no missing members.
+**Rule 4.** Rule 4 holds iff no cited element is unmapped and the union of the mapped cited elements equals $K(C)$ as a set: same members, order ignored, no extra and no missing members.
 
 The scorer reports, per system, how many cited elements were mapped by M1, by M2, and not mapped.
 
