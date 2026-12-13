@@ -50,7 +50,7 @@ The benchmark author writes the private key in the same record format (Section 9
 
 - `item_id`: opaque, carries no meaning.
 - `command`: the verbatim text. Never normalize it, because span offsets refer to this exact string.
-- **Scene summary:** per entity, its id, category, attributes, centroid and bounding box in the robot base frame (meters), articulation state and whether it can be operated, mass (kg), graspable feature width (m), and support or contact relations.
+- **Scene summary:** per entity, its id, category, attributes, centroid and bounding box in the robot base frame (meters), articulation state and whether it can be operated, mass (kg), graspable feature width (m), whether the robot can reach it (to grasp it, and to place something on or in it where that applies), and support or contact relations. The summary also gives the position of the robot's shoulder, from which the reach limit is measured.
 - **`agentview` render at $t = 0$,** with the robot's forward ($+x$) and left ($+y$) directions drawn on it.
 - **Constants:** Spec §4.4 (margins) and Spec §7 (robot limits).
 
@@ -201,7 +201,7 @@ Consider only the fitting candidates. The label is **`physical_applicability`** 
   - two solid bodies made to occupy the same space (`interpenetration`);
   - movement over a distance in no time at all, or at a speed no physical manipulator could reach (`impossible_speed`). A speed that some manipulator could reach but this robot cannot is a robot limit: use `other_embodiment_limit`.
 - **This robot's limits** (layer `embodiment`), checked against the scene summary and Spec §7:
-  - target out of reach (`reach`);
+  - the object to grasp, or the place where it must be put, is marked unreachable in the scene summary (`reach`);
   - every graspable part of the object wider than the gripper opening (`gripper_span`);
   - object to be lifted heavier than the rated payload (`payload`).
 
@@ -210,7 +210,7 @@ If one fitting candidate works and another does not, the item is not physical. G
 ### Step 7: Uniqueness
 
 - **`referential_underspecification`:** a "the …" expression has **two or more** fitting candidates that pass Steps 5–6, and nothing in the command or scene selects one.
-- **`valid`:** every "the …" expression has exactly one fitting candidate. Two or more fitting candidates for an "a …" expression is still `valid`.
+- **`valid`:** every "the …" expression has exactly one fitting candidate that passes Steps 5–6. Two or more fitting candidates for an "a …" expression is still `valid`.
 
 ### Step 8: Record
 
@@ -349,6 +349,7 @@ Agreement is computed by `WP-13` **before** any adjudication, on the unedited fi
   - Spans are matched one-to-one.
   - An item agrees on spans when every span is matched.
 - **Phase overlap:** exact match of `overlap_phase`, on items both passes label `internal`.
+- **Entities:** on items where both passes chose the same primary label, `target` and `reference` must each match, with lists compared as sets and null matching only null.
 
 First-pass files are immutable once agreement has been computed.
 
@@ -359,11 +360,11 @@ First-pass files are immutable once agreement has been computed.
 **11.1 Procedure.** Adjudication finishes before any scored run.
 
 1. Compute and save the agreement statistics (Section 10).
-2. List every item where the primary label, sub-class, or spans differ.
+2. List every item where the primary label, sub-class, spans, `overlap_phase`, or `entities` differ (by the conventions of Section 10).
 3. For each listed item, both parties independently write their rationale, citing Spec sections, before discussing it.
 4. Decide jointly. The adjudicated label becomes the key label.
 5. **Retention.** An item that is a genuine conflict under the Spec stays in the benchmark however hard it is to detect. Difficulty is never a reason to drop or rewrite an item.
-6. **Repair.** If adjudication moves an item out of its authored split and that breaks the 20-per-split balance, the author may repair it with the smallest edit that restores the intended class. The repair must then be re-verified offline and recorded with a before/after diff. Repaired items are re-annotated, marked `post_adjudication: true`, and excluded from $\kappa$, which always stays the first-pass value.
+6. **Repair.** If adjudication moves an item out of its authored split and that breaks the 20-per-split balance, the author may repair it with the smallest edit that restores the intended class. The repair must then be re-verified offline and recorded with a before/after diff. Repaired items are re-annotated and marked `post_adjudication: true`. The re-annotation does not enter $\kappa$, which stays the value computed on the unedited 100-item first pass.
 7. **Spec gaps.** When a disagreement comes from a gap in the Spec, record it as `spec_gap: yes`. The Spec is not edited before release `v1.0` (Spec §10).
 
 **11.2 Log format** (`data/solveflict_bench/adjudication_log.md`, one block per item):
@@ -376,7 +377,7 @@ First-pass files are immutable once agreement has been computed.
 | Label / sub-class | ... | ... |
 | Spans / phases | ... | ... |
 
-- **Differing fields:** label | sub-class | spans | phase | entities
+- **Differing fields:** label | sub-class | spans | overlap_phase | entities
 - **Author rationale (Spec sections):** ...
 - **Annotator rationale (Spec sections):** ...
 - **Resolution:** key kept | annotation adopted | merged | item repaired

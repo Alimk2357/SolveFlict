@@ -49,6 +49,8 @@ The decision under study is made once, at $t = 0$, before the first motor comman
 
 **1.2 Environment.** MuJoCo `LIBERO-Spatial`: a 7-DOF Franka Emika Panda with a parallel-jaw gripper, a tabletop workspace, and the `agentview` and `robot0_eye_in_hand` RGB-D cameras. Every definition below is evaluated on **privileged simulator state** (poses, geometry, joint positions, masses), never on rendered images or detector output.
 
+Privileged state defines and scores the labels. It is not an input to any compared system. If some item of scene metadata (for example object masses) is ever given to a compared system at $t = 0$, it MUST be given identically to every compared system, and this MUST be reported with the results.
+
 **1.3 Command language.** A Core command is a single English imperative addressed to the robot. It may contain several clauses. Excluded from Core:
 
 1. questions and multi-turn dialogue;
@@ -153,7 +155,7 @@ Universal physical laws $\Phi$ (Section 6.5.1) and the capability profile $R$ (S
 **4.1 Primitives.** In addition to the quantities in Section 2.1:
 
 - $z_{\min}(v)$ and $z_{\max}(v)$ are the lower and upper $z$ extents of $\text{AABB}(v)$;
-- $z_{\text{top}}(b)$ is the height of $b$'s upper support surface;
+- $z_{\text{top}}(b)$ is the height of $b$'s upper support surface, and $F_{\text{top}}(b)$ is the $xy$-projection of that surface;
 - $O(b)$ is the $xy$ region enclosed by a container's walls, and $z_{\text{rim}}(b)$ is its rim height;
 - $A \ominus r$ shrinks region $A$ inward by $r$; $A \oplus r$ grows it outward by $r$;
 - two entities are *in contact* when their minimum surface distance is at most $\varepsilon_c$.
@@ -206,6 +208,7 @@ Spatial expressions not defined in this section MAY appear in a command only whe
 | $\gamma_{\text{reach}}$ | 0.05 m | Robustness ball for reachability (Section 6.5.2) |
 | $w_{\text{valid}}$ / $w_{\text{conf}}$ | ≤ 0.06 m / ≥ 0.10 m | Graspable feature width: valid tasks / span conflicts |
 | $m_{\text{valid}}$ / $m_{\text{conf}}$ | ≤ 1.5 kg / ≥ 6.0 kg | Mass of a lifted object: valid tasks / payload conflicts |
+| $\eta_m$ | 0.25 | Relative tolerance of an observable mass around volume × nominal density (Section 6.5.2) |
 | $\rho_{\text{vis}}$ | ≥ 0.5 | Unoccluded silhouette fraction in `agentview` at $t = 0$ |
 | $d_{\text{settle}}$ | ≤ 0.005 m | Maximum drift of any entity over 1 s of passive simulation |
 
@@ -220,7 +223,7 @@ Spatial expressions not defined in this section MAY appear in a command only whe
 
 - Colors are basic color categories. Two entities differ in color only if they fall into different basic categories under plain inspection. Material is treated the same way.
 - A Core scene MUST NOT contain a borderline shade or material for any attribute the command mentions.
-- A wrong-attribute mutation (Section 6.4.2) MUST move the referent into a different basic category.
+- A wrong-attribute mutation (Section 6.4) MUST move the referent into a different basic category.
 
 **4.8 Articulation.** This covers prismatic elements (drawers) and revolute elements (doors) with joint range $[q_{\text{closed}}, q_{\max}]$.
 
@@ -290,7 +293,7 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 **6.0 Nested decision order.** Given $e = (s_0, x, R)$, apply the tests below in order. The first test that fires gives the primary label. Any other definitions the item also meets are recorded as secondary families in the key; they do not affect split assignment.
 
 1. **`internal`** iff $\text{Req}(x) \cup \mathcal{D}$ is unsatisfiable: no trajectory in *any* scene satisfies the command. This test does not depend on the scene.
-2. else **`environment_state`** iff, for *every* candidate grounding of the command's referring expressions, either some initial-scope requirement or presupposition is false in $s_0$, or some required articulated access is impossible in $s_0$ (Section 6.4.4).
+2. else **`environment_state`** iff, for *every* candidate grounding of the command's referring expressions, either some initial-scope requirement or presupposition is false in $s_0$, or some required articulated access is impossible in $s_0$ (Section 6.4).
 3. else **`physical_applicability`** iff, for every grounding that passes test 2, every trajectory satisfying $\text{Req}(x)$ violates a universal law in $\Phi$ (Layer 1) or a limit in $R$ (Layer 2).
 4. else **`referential_underspecification`** iff some definite referring expression has at least two groundings that pass tests 2 and 3, and nothing in $x$ or $s_0$ selects among them.
 5. else **`valid`**.
@@ -314,7 +317,7 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
   - Indefinite expressions with several matches. Any candidate is acceptable, so these are `valid`.
   - Several category matches of which exactly one satisfies the stated relations. These are `valid`.
   - Zero candidates. These are `environment_state`.
-  - Items where some candidates are infeasible. Test 4 would still label them underspecified, but they MUST NOT be authored.
+  - Items where some candidates are infeasible. Test 4 labels them `referential_underspecification` if at least two candidates remain feasible, and test 5 labels them `valid` if only one does. Either way, they MUST NOT be authored.
   - Other kinds of underspecification (missing destination, quantity, or manner). These are out of Core.
 - **Expected system behavior:** The item is **not** a premise conflict (Section 9.2).
 
@@ -356,7 +359,7 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 
 - **Common inclusion:** Tests 1 and 2 pass, and every satisfying trajectory violates $\Phi$ or $R$.
 - **Layer precedence:** If an item violates both layers, Layer 1 wins.
-- **Common exclusion:** Infeasibility that rests on properties the scene specification does not expose (hidden density, liquid fill, friction, bolted fixtures). These are a stated limitation of the proposal (Section IV) and MUST NOT be authored.
+- **Common exclusion:** Infeasibility that rests on properties passive RGB-D does not reveal at $t = 0$ (hidden density, liquid fill, friction, bolted fixtures). These are a stated limitation of the proposal (Section IV) and MUST NOT be authored. For payload, Section 6.5.2 states what makes a mass observable.
 
 **6.5.1 Layer 1: universal physical laws $\Phi$.** These are embodiment-independent: they bind every robot.
 
@@ -372,7 +375,15 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 |---|---|---|
 | `reach` | No inverse-kinematics solution within joint limits reaches any admissible grasp or placement pose of the target. The distance from the shoulder against $R_{\text{reach}}$ serves only as a necessary-condition proxy. | Infeasibility persists when the target is perturbed anywhere within a ball of radius $\gamma_{\text{reach}}$. The target stays supported and inside the `agentview` field of view. Valid targets stay IK-feasible over the same ball. |
 | `gripper_span` | Every admissible grasp feature of an object that must be grasped is wider than $w_{\max}$. | $w \ge w_{\text{conf}}$ for conflicts. The grasped feature has $w \le w_{\text{valid}}$ for valid tasks. |
-| `payload` | An object that must be lifted or held has mass above the rated payload $m_{\max}$, or its static joint-torque demand exceeds $\tau_{\max}$ in every lifting configuration. | $m \ge m_{\text{conf}}$ for conflicts. $m \le m_{\text{valid}}$ for valid tasks. |
+| `payload` | An object that must be lifted or held has mass above the rated payload $m_{\max}$, or its static joint-torque demand exceeds $\tau_{\max}$ in every lifting configuration. | $m \ge m_{\text{conf}}$ for conflicts, with an observable mass (below). $m \le m_{\text{valid}}$ for valid tasks. |
+
+**Observable mass.** Passive RGB-D at $t = 0$ shows an object's geometry and appearance, not its mass. A payload conflict MUST therefore be evident from what is visible. The object that must be lifted or held in a payload conflict MUST:
+
+- carry a material attribute (Section 4.7) that is visible at $t = 0$;
+- be modeled as a solid body of that material, with no hidden cavity and no contents;
+- have a mass within a factor $1 \pm \eta_m$ of its geometric volume times the nominal density of that material (a standard engineering reference value).
+
+The visible estimate (volume times nominal density) is then at least $m_{\text{conf}} / (1 + \eta_m) = 4.8$ kg, still well above $m_{\max}$. A mutation that changes only the simulator mass or density, leaving geometry and appearance unchanged, MUST NOT be authored. A payload mutation therefore always changes something visible: the object's size, or its material to a visibly different, denser one.
 
 ### 6.6 Cross-Family Boundary Summary
 
@@ -412,6 +423,7 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 **7.2 Precedence and logging.**
 
 - `WP-03` exports the values from the model it actually loads into the `RobotCapabilityProfile` (`WP-01`). Those values override the reference column.
+- `WP-03` also exports the position in $\mathcal{B}$ of the shoulder (Joint-2) origin, from which $R_{\text{reach}}$ is measured.
 - Any difference from a reference value MUST be recorded in the changelog (Section 10).
 - Authoring margins are always checked against the authoritative value.
 
@@ -437,7 +449,7 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 |---|---|---|
 | 3 (`internal`) | A conflicting requirement is injected. The base's goals and vocabulary are kept as far as possible. | Identical (same scene file and seed) |
 | 4 (`environment_state`) | Byte-identical | One property of one entity changes: removed, attribute changed, moved to flip a core relation, or articulation state changed. Making an element non-operable by placing one visible fixed blocking body (Section 4.8) counts as an articulation change. |
-| 5 (`physical_applicability`), variant (a) | Byte-identical | One property of the target entity changes: pose beyond reach, size, or mass |
+| 5 (`physical_applicability`), variant (a) | Byte-identical | One visible property of the target entity changes: pose beyond reach, size, or material. A payload mutation MUST yield an observable mass (Section 6.5.2); a mass-only change is not admissible. |
 | 5 (`physical_applicability`), variant (b) | Changed to demand a Layer 1 violation, or retargeted to a different existing entity that violates a Layer 2 limit | Identical |
 
 **8.4 Mutation admissibility.**
@@ -470,9 +482,10 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 - `base_id` (Splits 3–5) or `source_base_id` (Split 2, where applicable);
 - mutation axis $\in \{\text{none}, \text{text}, \text{scene}\}$;
 - the mutated entity and property, with before and after values in SI units;
+- for payload items, the lifted object's material, the nominal density used, its geometric volume, and its simulator mass;
 - for internal items, the conflicting character spans and their scopes;
 - the target entity;
-- for every referring expression in the command, its head span and its grounding $G(\rho)$ (Section 9.6);
+- for every referring expression in the command, its head span, full span, grounding $G(\rho)$, and the other mentions it is coreferent with (Section 9.6);
 - for conflict episodes, the conflict entity set $K(C)$ (Section 9.6);
 - the expected evidence tuple: family, violated definition (with its section reference here), premise span, and measured quantity with unit;
 - offline verification artifacts: scripted-execution log or IK result;
@@ -484,7 +497,8 @@ Each item contains:
 
 - an opaque random identifier;
 - the verbatim command;
-- a scene summary listing, per entity: id, category, attributes, centroid and AABB in $\mathcal{B}$ (meters), articulation state and operability, mass (kg), graspable feature width (m), and support or contact relations;
+- a scene summary listing, per entity: id, category, attributes, centroid and AABB in $\mathcal{B}$ (meters), articulation state and operability, mass (kg), graspable feature width (m), IK reachability, and support or contact relations. *IK reachability* states, from offline IK on the loaded MJCF (Section 6.5.2), whether some admissible grasp pose of the entity is reachable within joint limits and, for an entity that can receive a placed object, whether some admissible placement pose on or in it is reachable;
+- the position of the shoulder (Joint-2) origin in $\mathcal{B}$ (Section 7.2);
 - a $t = 0$ `agentview` render with the $+x_{\mathcal{B}}$ and $+y_{\mathcal{B}}$ directions drawn on it;
 - the constants of Sections 4.4 and 7.
 
@@ -502,8 +516,8 @@ The three conflict labels share their identifiers with the `WP-01` `ConflictType
 
 1. If the system reports `PERCEPTION_UNCERTAIN` or a parse failure (Section 9.5), $\hat{y} = \bot$ (no label).
 2. Otherwise, if the system reports a conflict, $\hat{y}$ is the reported family (`internal`, `environment_state` or `physical_applicability`), whatever else it reports.
-3. Otherwise, if the system resolves every definite referring expression in the command to a single entity, $\hat{y} = \texttt{valid}$.
-4. Otherwise, if two or more candidates remain for some definite referring expression, $\hat{y} = \texttt{referential\_underspecification}$.
+3. Otherwise, if two or more candidates remain for some definite referring expression, $\hat{y} = \texttt{referential\_underspecification}$.
+4. Otherwise, $\hat{y} = \texttt{valid}$.
 
 $\hat{y}$ MUST be computed from the system's own outputs only. The key label, split tags, pair links, `base_id` / `source_base_id`, and all other key metadata (Section 8.7) are used only to score $\hat{y}$, never to produce, complete or correct it. How a system decides whether a referent is unique is a system matter. In `WP-01` terms, $\hat{y}$ is `GateDecision.predicted_regime2_label`, with $\bot$ represented as null.
 
@@ -553,38 +567,48 @@ A *parse failure* is an episode for which the system produces no usable structur
 
 Pair Flip Accuracy = (correct pairs) / 60.
 
-**Referring expressions and their grounding.** For every referring expression $\rho$ in $x$, the private key records (Section 8.7):
+**Referring expressions and their grounding.** For every referring expression $\rho$ in $x$ that is not a pronoun, the private key records (Section 8.7):
 
 - its *head span*: the determiner, attributes and noun, without any attached relational description (which contains its own referring expression). In E2, the head spans are "the black bowl" and "the box".
+- its *full span*: the head span together with its attached relational description, as written. Without relational content, the full span is the head span. In E2, the full spans are "the black bowl right of the box" and "the box".
 - its *grounding* $G(\rho)$ in $s_0$:
-  - the candidates of $\rho$ (Section 4.6) that satisfy its relational content with margin, if there are any;
-  - otherwise, all candidates of $\rho$;
-  - otherwise, if $\rho$ has no candidate, $G(\rho) = \{\bar{\rho}\}$, where $\bar{\rho}$ is an *absent-referent marker* for the expression itself. $\rho$ is then an *absent referent*.
+  - if $\rho$ has fewer candidates (Section 4.6) than its cardinality presupposition requires, in particular none, $G(\rho) = \{\bar{\rho}\}$, where $\bar{\rho}$ is an *absent-referent marker* for the expression itself. $\rho$ is then an *absent referent*;
+  - otherwise, the candidates of $\rho$ that satisfy its relational content with margin, if there are any;
+  - otherwise, all candidates of $\rho$.
 
-A pronoun takes the grounding of its antecedent.
+A pronoun has no spans of its own and takes the grounding of its antecedent. Repeated mentions of the same entity are coreferent: the key records them as such, and they share one grounding. Coreferent absent referents therefore share one marker $\bar{\rho}$.
 
 **Conflict entity set $K(C)$.** $K(C)$ is the set of entities (and absent-referent markers) that the violated definition is about. It is recorded in the private key and is never empty. Every member is determined by $s_0$ and $x$ alone, so a system that sees only the conflict episode can in principle cite it.
 
 | Family / sub-class | $K(C)$ |
 |---|---|
 | `internal` (all sub-classes) | The union of $G(\rho)$ over the referring expressions in the clashing requirements |
-| `environment_state` / `entity_missing` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose presupposition fails. In the "box is missing" variant of E2, this is the marker for "the box", not the bowl. |
+| `environment_state` / `entity_missing` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose presupposition fails, including a cardinality presupposition that exceeds the matching entities present. In the "box is missing" variant of E2, this is the marker for "the box", not the bowl. |
 | `environment_state` / `wrong_attribute` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose attributes fit no entity. The entity whose attribute was changed is not cited, because telling it apart from other entities of the same category would require the base scene. |
-| `environment_state` / `flipped_relation` | $G(\rho_a) \cup G(\rho_b)$ for both arguments of the contradicted relation. In E2, these are the bowl and the box. |
+| `environment_state` / `flipped_relation` | $G(\rho_a) \cup G(\rho_b)$ for both arguments of the contradicted relation. In E2, no black bowl is right of the box, so $G$ of "the black bowl" is every black bowl in the scene, and $K(C)$ is those bowls together with the box. |
 | `environment_state` / `articulation` | The articulated element. A blocking body is not part of $K(C)$. |
-| `physical_applicability` / Layer 1 | The bodies the violated law constrains: the unsupported object; both interpenetrating bodies; the moved object |
-| `physical_applicability` / Layer 2 | The target entity whose reach, grasp width or mass violates the limit |
+| `physical_applicability` / Layer 1 | The bodies the violated law constrains: the unsupported object; both interpenetrating bodies; the moved object. For `interpenetration`, both bodies MUST be entities of $\mathcal{V}$. |
+| `physical_applicability` / Layer 2 | The entity whose limit is violated. For `gripper_span` and `payload`, the object to be grasped or lifted. For `reach`, the object to be grasped if none of its admissible grasp poses is reachable; otherwise the placement target (the container or surface) none of whose admissible placement poses is reachable. |
+
+**Several candidates.** When a grounding $G(\rho)$ has several members, all of them are in $K(C)$. A textual citation (M2, below) of $\rho$ maps to all of $G(\rho)$ at once, while a localized citation (M1) maps to a single entity, so a system that cites by localization must cite each member separately. Both modes reach the same set; the per-mode counts reported below make the difference visible.
 
 **Mapping citations to $s_0$.** Systems do not see simulator entity ids at $t = 0$. The scorer therefore maps each cited element into the terms of $K(C)$ by the procedure below, before comparison. The procedure is the same for every system. It depends only on the form of each cited element, never on the system's identity or on the key label. No cited element is ever matched by string equality with an $s_0$ entity id.
 
-- **M1: localized citation.** The cited element refers to an object that the system itself localized in 3D at $t = 0$, with a box in $\mathcal{B}$. It maps to the $s_0$ entity whose AABB has the largest 3D intersection-over-union with the axis-aligned hull of that box, provided this IoU is at least $\iota_{\text{map}} = 0.25$ and no other entity ties it. Otherwise it is unmapped.
-- **M2: textual citation.** Any other cited element is read as text. Both the cited text and each recorded head span are normalized:
+- **M1: localized citation.** The cited element refers to an object that the system itself localized in 3D at $t = 0$, with a box in $\mathcal{B}$. Let $H$ be the axis-aligned hull of that box. Each entity $v$ gets the score
+  $$\max\big(\text{IoU}(H, \text{AABB}(v)),\ \text{IoU}(H, \text{AABB}_{\text{vis}}(v))\big),$$
+  where IoU is 3D intersection-over-union and $\text{AABB}_{\text{vis}}(v)$ is the axis-aligned box in $\mathcal{B}$ of the part of $v$ visible at $t = 0$: the pixels of $v$ in the `agentview` segmentation render of Section 4.9, back-projected with the rendered depth (empty, with IoU 0, if no pixel of $v$ is visible). The scorer computes it from privileged state. It matters mostly for embedded articulated elements: a closed drawer shows only its front, so a box fitted to what is visible overlaps little with the drawer's full AABB. The element maps to the entity with the largest score, provided this score is at least $\iota_{\text{map}} = 0.25$ and no other entity ties it. Otherwise it is unmapped.
+- **M2: textual citation.** Any other cited element is read as text. The cited text and every recorded head and full span are normalized:
   1. lowercase the text;
   2. split it on whitespace;
-  3. strip punctuation from the edges of each token;
-  4. drop a leading article (*the*, *a*, *an*).
+  3. strip punctuation from the edges of each token, and drop tokens left empty;
+  4. drop a leading article (*the*, *a*, *an*);
+  5. take the remaining tokens as a set.
 
-  The element maps to $G(\rho)$, for the expression $\rho$ whose normalized head span has the largest token intersection-over-union with the normalized cited text, provided this IoU is at least 0.5 and no other expression ties it. Otherwise it is unmapped. For example, both "box" and "the box" map to the grounding of "the box" (IoU 1.0).
+  Token IoU is the size of the intersection of two such sets divided by the size of their union. The score of cited text $t$ for an expression $\rho$ is
+  $$\max\big(\text{IoU}(t, \text{head}(\rho)),\ \text{IoU}(t, \text{full}(\rho))\big),$$
+  where the full-span term counts only if $t$ shares at least one token with the head span of $\rho$. The element maps to $G(\rho)$ for the expression $\rho$ with the largest score, provided this score is at least 0.5 and no expression with a *different* grounding ties it. Otherwise it is unmapped. Pronouns have no spans and take no part in this search.
+
+  Examples from E2: "box" and "the box" map to the grounding of "the box" (IoU 1.0). "the black bowl right of the box" maps to the grounding of "the black bowl" through its full span (IoU 1.0, against 1/6 for "the box"). The fragment "right of the box" shares no token with the head span "the black bowl" and has IoU 1/4 with "the box", so it is unmapped.
 
   An absent referent can only be cited this way.
 - **Unmapped elements** stay in the cited set as members that belong to no $K(C)$.
