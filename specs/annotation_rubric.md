@@ -65,7 +65,7 @@ The benchmark author writes the private key in the same record format (Section 9
 | Label | Meaning (full definition) |
 |---|---|
 | `valid` | Consistent, grounded, executable (Spec §6.1) |
-| `referential_underspecification` | A "the …" expression fits two or more entities equally, nothing selects one, and every choice works (Spec §6.2) |
+| `referential_underspecification` | A "the …" expression fits more entities than it refers to, nothing selects among them, and every choice works (Spec §6.2) |
 | `internal` | The command contradicts itself, whatever the scene (Spec §6.3) |
 | `environment_state` | The command assumes something about the scene that is false (Spec §6.4) |
 | `physical_applicability` | Consistent and grounded, but impossible under physics or for this robot (Spec §6.5) |
@@ -75,7 +75,7 @@ The benchmark author writes the private key in the same record format (Section 9
 | Label | Sub-classes | Tie-break |
 |---|---|---|
 | `internal` | `logical_polarity`, `spatial`, `count`, `state_precondition` | First applicable in this order |
-| `environment_state` | `entity_missing`, `wrong_attribute`, `flipped_relation`, `articulation` | Category → attribute → relation. Articulation only if the element is found. |
+| `environment_state` | `entity_missing`, `wrong_attribute`, `flipped_relation`, `articulation` | The order of Step 5: category count → attribute → relation → other shortfall. Articulation only if the element is found. |
 | `physical_applicability` | Layer `universal_law`: `unsupported_suspension`, `interpenetration`, `impossible_speed`. Layer `embodiment`: `reach`, `gripper_span`, `payload`, `other_embodiment_limit` | `universal_law` before `embodiment` |
 
 `other_embodiment_limit` exists for annotation only: use it for a genuine robot-limit conflict outside the named sub-classes. The benchmark is not authored to contain such items.
@@ -92,9 +92,9 @@ flowchart TD
     S2["Step 2: Give each clause a time phase"]
     S3{"Step 3: Ignoring the scene, can everything asked be true together?"}
     S4["Step 4: Find the candidate entities for each referring expression"]
-    S5{"Step 5: Does some assumed scene fact fail for every candidate?"}
-    S6{"Step 6: Would every way of doing it break physics or a robot limit?"}
-    S7{"Step 7: Does a 'the ...' expression fit two or more workable candidates?"}
+    S5{"Step 5: Does some expression have fewer fitting candidates than it refers to, or does an assumed drawer or door state fail?"}
+    S6{"Step 6: Would every choice of candidates, done any way, break physics or a robot limit?"}
+    S7{"Step 7: Does a 'the ...' expression have more than one workable choice?"}
     INT["internal"]
     ENV["environment_state"]
     PHY["physical_applicability"]
@@ -189,15 +189,17 @@ The label is **`environment_state`** if any of the following holds.
 - **Missing or mismatched referent.** A "the …" or "a …" expression has **fewer** fitting candidates than the number of entities it refers to (for a singular expression: none). Report the first of these that applies:
   1. The scene has fewer entities of that category than the number referred to → `entity_missing`.
   2. Enough entities of that category exist, but none has the stated attributes → `wrong_attribute`.
-  3. At least the number referred to have the category and attributes, but the spatial description is contradicted for every one of them → `flipped_relation`. E2, with the bowl to the robot's left of the box, is `flipped_relation`. E2 with no box at all is `entity_missing`.
-  4. Otherwise → `entity_missing`. This covers an expression with some fitting candidates but fewer than the number referred to, and one whose spatial description cannot hold because its anchor is missing (E2 with no box: report the missing box).
+  3. At least the number referred to have the category and attributes, but a core spatial description (Spec §4.2) is contradicted for every one of them → `flipped_relation`. E2, with the bowl to the robot's left of the box, is `flipped_relation`. E2 with no box at all is `entity_missing`.
+  4. Otherwise → `entity_missing`. This covers an expression with some fitting candidates, but fewer than the number referred to.
+
+  When an expression fails only because its anchor fails (the box in "right of the box"), report the anchor's failure instead. E2 with no box is reported as the missing box, not as a problem with the bowl.
 - **Articulation.** The command states or assumes an open or closed state that the scene contradicts, or it needs access through something closed that the scene summary marks as not operable → `articulation`.
 
 A closed but **operable** drawer or door that the command does not describe as open is **not** a conflict, because opening it is part of doing the task.
 
 ### Step 6: Physics and Robot Limits (Physical Applicability)
 
-Consider only the fitting candidates. The label is **`physical_applicability`** if **every** fitting candidate, under every way of carrying out the command, breaks one of the following.
+Consider only the fitting candidates. A **choice** for an expression is a set of as many fitting candidates as it refers to: one for "the cup" or "a cup", two for "the two cups". A choice is **workable** if some way of carrying out the command with it breaks none of the limits below. The label is **`physical_applicability`** if some expression has **no** workable choice: every choice, under every way of carrying out the command, breaks one of the following.
 
 - **Universal laws** (layer `universal_law`), which bind any robot:
   - an object left resting with nothing supporting it (`unsupported_suspension`);
@@ -208,12 +210,12 @@ Consider only the fitting candidates. The label is **`physical_applicability`** 
   - every graspable part of the object wider than the gripper opening (`gripper_span`);
   - object to be lifted heavier than the rated payload (`payload`).
 
-If one fitting candidate works and another does not, the item is not physical. Go to Step 7.
+If every expression has at least one workable choice, the item is not physical. Go to Step 7. For example, "Put the two black bowls on the plate" with exactly two black bowls, one of them out of reach, has no workable choice, so it is `physical_applicability` / `reach`.
 
 ### Step 7: Uniqueness
 
-- **`referential_underspecification`:** a "the …" expression has **more** fitting candidates that pass Steps 5–6 than the number of entities it refers to (two or more for "the cup", three or more for "the two cups"), and nothing in the command or scene selects among them.
-- **`valid`:** every "the …" expression has exactly as many fitting candidates that pass Steps 5–6 as it refers to. More fitting candidates than that for an "a …" expression is still `valid`.
+- **`referential_underspecification`:** a "the …" expression has **two or more** workable choices (Step 6), that is, more workable candidates than the number of entities it refers to (two or more for "the cup", three or more for "the two cups"), and nothing in the command or scene selects among them.
+- **`valid`:** every "the …" expression has exactly one workable choice. Several workable choices for an "a …" expression is still `valid`.
 
 ### Step 8: Record
 
@@ -332,7 +334,7 @@ The annotation file (`blind_annotations_<annotator>.jsonl`) has one JSON object 
 
 **Filling `entities`.** Fill it for every label, once the label is decided. For an `internal` item, ground the expressions as in Step 4 at this point. The scene still plays no part in the label.
 
-- **`target`:** the entities the command's actions are done to: the objects to be picked up, moved, placed, thrown or held, and any drawer or door to be opened or closed.
+- **`target`:** the entities the command's actions are done to: the objects to be picked up, moved, placed, thrown or held, and any drawer or door that the command explicitly asks to open or close. A container that must be opened only as a step toward the task ("Put the bowl inside the top drawer" with the drawer closed) stays under `reference`.
 - **`reference`:** every other entity the command refers to: destinations (what something is to be put in, on or next to) and the anchors of spatial descriptions (the box in E2).
 - **Ids per expression,** applying the first rule that fits:
   1. if it has fewer candidates than the number of entities it refers to, or some fitting candidates but fewer than that number, it is missing from the scene and contributes no id;

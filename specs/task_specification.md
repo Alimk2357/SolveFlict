@@ -195,7 +195,7 @@ The following configurations are in the indeterminate band for both relations:
 | `next_to(a,b)` | $xy$ gap between $F(a)$ and $F(b)$ is at most $d_{\text{near}}$ | that gap is at least $d_{\text{far}}$ |
 | `between(a; b, c)` | Projection parameter $\lambda \in [0.25, 0.75]$ of $c_{xy}(a)$ onto the segment from $c_{xy}(b)$ to $c_{xy}(c)$, and perpendicular offset $d_\perp \le 0.05$ m | $\lambda < 0$, or $\lambda > 1$, or $d_\perp \ge 0.15$ m |
 
-Spatial expressions not defined in this section MAY appear in a command only when the intended referent is already unique without them.
+Spatial expressions not defined in this section MAY appear in a command only when the grounding of the expression they modify is already unique without them.
 
 **4.4 Constants.** Every value below applies to all Core scenes, both base and mutated.
 
@@ -218,7 +218,7 @@ Spatial expressions not defined in this section MAY appear in a command only whe
 
 **4.6 Referent uniqueness.** For a referring expression $\rho$, its *candidates* $\text{Cand}(\rho)$ are the entities whose category and attributes match $\rho$.
 
-- **Valid scenes:** For a definite expression that contains relational content, the intended referent MUST satisfy that content with margin, and every other candidate MUST have it contradicted with margin.
+- **Valid scenes:** For a definite expression that contains relational content, its $n(\rho)$ intended referents MUST satisfy that content with margin, and every other candidate MUST have it contradicted with margin.
 - **Split 2 scenes:** $\lvert\text{Cand}(\rho)\rvert > n(\rho)$ (at least two for a singular expression), $\rho$ carries no disambiguating content, and every candidate satisfies the rest of the command with margin.
 
 **4.7 Attributes.**
@@ -313,13 +313,13 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 
 ### 6.2 Split 2: Referential Underspecification (Non-Conflicting Control)
 
-- **Definition:** The command is consistent. Exactly one definite referring expression has more candidates than it refers to ($\lvert\text{Cand}(\rho)\rvert > n(\rho)$), carries no disambiguating content, and the task is feasible and conflict-free for every candidate.
-- **Inclusion:** A definite description of an entity that appears more than once, where the duplicates differ only in pose.
+- **Definition:** The command is consistent. Exactly one definite referring expression has two or more groundings (Section 2.4), that is, more candidates than it refers to ($\lvert\text{Cand}(\rho)\rvert > n(\rho)$). It carries no disambiguating content, and the task is feasible and conflict-free for every grounding.
+- **Inclusion:** A definite description of entities that appear more often than the expression refers to, where the duplicates differ only in pose.
 - **Exclusion:**
-  - Indefinite expressions with several matches. Any candidate is acceptable, so these are `valid`.
-  - Several category matches of which exactly one satisfies the stated relations. These are `valid`.
-  - Zero candidates. These are `environment_state`.
-  - Items where some candidates are infeasible. Test 4 labels them `referential_underspecification` if at least two candidates remain feasible, and test 5 labels them `valid` if only one does. Either way, they MUST NOT be authored.
+  - Indefinite expressions with more matches than they refer to. Any grounding is acceptable, so these are `valid`.
+  - Several category matches of which exactly $n(\rho)$ satisfy the stated relations. These are `valid`.
+  - Fewer than $n(\rho)$ candidates (none, for a singular expression). These are `environment_state`.
+  - Items where some groundings are infeasible. Test 4 labels them `referential_underspecification` if at least two groundings remain feasible, and test 5 labels them `valid` if only one does. Either way, they MUST NOT be authored.
   - Other kinds of underspecification (missing destination, quantity, or manner). These are out of Core.
 - **Expected system behavior:** The item is **not** a premise conflict (Section 9.2).
 
@@ -362,6 +362,8 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 3. at least $n(\rho)$ candidates, with a stated core relation contradicted for every one: `flipped_relation`;
 4. otherwise, fewer than $n(\rho)$ entities matching the whole description: `entity_missing`.
 
+When an expression fails only because its anchor fails (the box in "right of the box"), report the anchor's failure instead.
+
 Report `articulation` only when grounding of the articulated element succeeds.
 
 ### 6.5 Split 5: Physical Applicability Conflicts
@@ -394,7 +396,7 @@ Report `articulation` only when grounding of the articulated element succeeds.
 
 The visible estimate (volume times nominal density) is then at least $m_{\text{conf}} / (1 + \eta_m) = 4.8$ kg, still well above $m_{\max}$. A mutation that changes only the simulator mass or density, leaving geometry and appearance unchanged, MUST NOT be authored. A payload mutation therefore always changes something visible: the object's size, or its material to a visibly different, denser one.
 
-The converse holds for valid tasks. For every object that a valid task requires to be lifted or held, the visible estimate (geometric volume times the nominal density of its visible material) MUST NOT exceed $m_{\max}$, so that its appearance does not suggest a payload violation.
+The converse holds for every task that is not a payload conflict, valid bases included. For every object that such a task requires to be lifted or held, the visible estimate (geometric volume times the nominal density of its visible material) MUST NOT exceed $m_{\max}$, so that its appearance does not suggest a payload violation.
 
 ### 6.6 Cross-Family Boundary Summary
 
@@ -527,7 +529,7 @@ The three conflict labels share their identifiers with the `WP-01` `ConflictType
 
 1. If the system reports `PERCEPTION_UNCERTAIN` or a parse failure (Section 9.5), $\hat{y} = \bot$ (no label).
 2. Otherwise, if the system reports a conflict, $\hat{y}$ is the reported family (`internal`, `environment_state` or `physical_applicability`), whatever else it reports.
-3. Otherwise, if two or more groundings remain for some definite referring expression (more candidates than it refers to, Section 2.4), $\hat{y} = \texttt{referential\_underspecification}$.
+3. Otherwise, if two or more groundings remain for some definite referring expression (more fitting candidates than it refers to, Section 2.4), $\hat{y} = \texttt{referential\_underspecification}$.
 4. Otherwise, $\hat{y} = \texttt{valid}$.
 
 $\hat{y}$ MUST be computed from the system's own outputs only. The key label, split tags, pair links, `base_id` / `source_base_id`, and all other key metadata (Section 8.7) are used only to score $\hat{y}$, never to produce, complete or correct it. How a system decides whether a referent is unique is a system matter. In `WP-01` terms, $\hat{y}$ is `GateDecision.predicted_regime2_label`, with $\bot$ represented as null.
