@@ -33,7 +33,7 @@
 - **E1 (internal conflict):** *"Pick up the black cup and throw it on the floor without picking it up."*
 - **E2 (environment state conflict):** *"the black bowl right of the box"* when the bowl sits to the left of the box, or the box is missing.
 
-**0.6 Status of constants.** Every numeric constant here (Sections 4 and 7) defines ground truth for authoring and annotation. None is a verifier parameter, and none implies how a verifier should set its own tolerances.
+**0.6 Status of constants.** Every numeric constant here (Sections 4, 7 and 9) defines ground truth for authoring and annotation, or a scoring rule. None is a verifier parameter, and none implies how a verifier should set its own tolerances.
 
 ---
 
@@ -471,7 +471,9 @@ The five rows correspond one-to-one to the five `TemporalScope` values of `WP-01
 - mutation axis $\in \{\text{none}, \text{text}, \text{scene}\}$;
 - the mutated entity and property, with before and after values in SI units;
 - for internal items, the conflicting character spans and their scopes;
-- the target entity, and, for conflict episodes, the conflict entity set $K(C)$ of Section 9.6, with the character span of each absent referent;
+- the target entity;
+- for every referring expression in the command, its head span and its grounding $G(\rho)$ (Section 9.6);
+- for conflict episodes, the conflict entity set $K(C)$ (Section 9.6);
 - the expected evidence tuple: family, violated definition (with its section reference here), premise span, and measured quantity with unit;
 - offline verification artifacts: scripted-execution log or IK result;
 - the scene seed.
@@ -551,25 +553,47 @@ A *parse failure* is an episode for which the system produces no usable structur
 
 Pair Flip Accuracy = (correct pairs) / 60.
 
-**Conflict entity set $K(C)$.** $K(C)$ is the set of entities that the violated definition is about. It is recorded in the private key (Section 8.7) and is never empty.
+**Referring expressions and their grounding.** For every referring expression $\rho$ in $x$, the private key records (Section 8.7):
+
+- its *head span*: the determiner, attributes and noun, without any attached relational description (which contains its own referring expression). In E2, the head spans are "the black bowl" and "the box".
+- its *grounding* $G(\rho)$ in $s_0$:
+  - the candidates of $\rho$ (Section 4.6) that satisfy its relational content with margin, if there are any;
+  - otherwise, all candidates of $\rho$;
+  - otherwise, if $\rho$ has no candidate, $G(\rho) = \{\bar{\rho}\}$, where $\bar{\rho}$ is an *absent-referent marker* for the expression itself. $\rho$ is then an *absent referent*.
+
+A pronoun takes the grounding of its antecedent.
+
+**Conflict entity set $K(C)$.** $K(C)$ is the set of entities (and absent-referent markers) that the violated definition is about. It is recorded in the private key and is never empty. Every member is determined by $s_0$ and $x$ alone, so a system that sees only the conflict episode can in principle cite it.
 
 | Family / sub-class | $K(C)$ |
 |---|---|
-| `internal` (all sub-classes) | The entities the clashing requirements refer to, grounded in $s_0$. A requirement about a set refers to every entity of $s_0$ that matches its description. |
-| `environment_state` / `entity_missing` | The referent whose presupposition fails. In the "box is missing" variant of E2, this is the box, not the bowl. |
-| `environment_state` / `wrong_attribute` | The entity of the described category whose attribute was changed by the mutation. |
-| `environment_state` / `flipped_relation` | Both arguments of the contradicted relation. In E2, these are the bowl and the box. |
+| `internal` (all sub-classes) | The union of $G(\rho)$ over the referring expressions in the clashing requirements |
+| `environment_state` / `entity_missing` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose presupposition fails. In the "box is missing" variant of E2, this is the marker for "the box", not the bowl. |
+| `environment_state` / `wrong_attribute` | $G(\rho) = \{\bar{\rho}\}$ for the expression whose attributes fit no entity. The entity whose attribute was changed is not cited, because telling it apart from other entities of the same category would require the base scene. |
+| `environment_state` / `flipped_relation` | $G(\rho_a) \cup G(\rho_b)$ for both arguments of the contradicted relation. In E2, these are the bowl and the box. |
 | `environment_state` / `articulation` | The articulated element. A blocking body is not part of $K(C)$. |
-| `physical_applicability` / Layer 1 | The bodies the violated law constrains: the unsupported object; both interpenetrating bodies; the moved object. |
-| `physical_applicability` / Layer 2 | The target entity whose reach, grasp width or mass violates the limit. |
+| `physical_applicability` / Layer 1 | The bodies the violated law constrains: the unsupported object; both interpenetrating bodies; the moved object |
+| `physical_applicability` / Layer 2 | The target entity whose reach, grasp width or mass violates the limit |
 
-**Matching rules.**
+**Mapping citations to $s_0$.** Systems do not see simulator entity ids at $t = 0$. The scorer therefore maps each cited element into the terms of $K(C)$ by the procedure below, before comparison. The procedure is the same for every system. It depends only on the form of each cited element, never on the system's identity or on the key label. No cited element is ever matched by string equality with an $s_0$ entity id.
 
-- **Set equality.** Rule 4 holds iff the cited set and $K(C)$ are equal as sets: same members, order ignored, no extra and no missing members.
-- **Present entities** are matched by their scene entity id in $s_0$.
-- **Absent referents.** A referent that does not exist in $s_0$, such as the missing box of E2, has no scene id. The key records it by the character span of its referring expression in $x$. A citation matches it iff it identifies that referring expression: either as a span of $x$ whose whitespace-token intersection-over-union with the key's span is at least 0.5, or as the verbatim text of that span. Citing the category, a base-scene id, or an id from another episode does not match.
+- **M1: localized citation.** The cited element refers to an object that the system itself localized in 3D at $t = 0$, with a box in $\mathcal{B}$. It maps to the $s_0$ entity whose AABB has the largest 3D intersection-over-union with the axis-aligned hull of that box, provided this IoU is at least $\iota_{\text{map}} = 0.25$ and no other entity ties it. Otherwise it is unmapped.
+- **M2: textual citation.** Any other cited element is read as text. Both the cited text and each recorded head span are normalized:
+  1. lowercase the text;
+  2. split it on whitespace;
+  3. strip punctuation from the edges of each token;
+  4. drop a leading article (*the*, *a*, *an*).
 
-In `WP-01` terms, the cited set is `ExplanationOutput.cited_entities`.
+  The element maps to $G(\rho)$, for the expression $\rho$ whose normalized head span has the largest token intersection-over-union with the normalized cited text, provided this IoU is at least 0.5 and no other expression ties it. Otherwise it is unmapped. For example, both "box" and "the box" map to the grounding of "the box" (IoU 1.0).
+
+  An absent referent can only be cited this way.
+- **Unmapped elements** stay in the cited set as members that belong to no $K(C)$.
+
+**Rule 4.** Rule 4 holds iff the union of the mapped cited elements equals $K(C)$ as a set: same members, order ignored, no extra and no missing members.
+
+The scorer reports, per system, how many cited elements were mapped by M1, by M2, and not mapped.
+
+In `WP-01` terms, the cited elements are `ExplanationOutput.cited_entities`. An element that names a `SceneObject` of the system's own scene graph with a `bbox_3d` is mapped by M1; any other element is mapped by M2.
 
 ---
 
