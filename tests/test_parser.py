@@ -10,7 +10,7 @@ import pytest
 
 from solveflict.config import load_config
 from solveflict.parser.premise_parser import PremiseParser, QwenRunner
-from solveflict.schemas import PremiseFrame, TemporalScope
+from solveflict.schemas import TemporalScope
 
 CONFIG = Path(__file__).resolve().parents[1] / "configs/default.yaml"
 
@@ -27,7 +27,7 @@ def test_preserves_action_order_and_simultaneity(joiner, second):
             step_index=second,
         ),
     ]
-    runner = Mock(return_value=json.dumps(dict(instruction=text, assertions=actions)))
+    runner = Mock(return_value=json.dumps(dict(underspecified=False, assertions=actions)))
     parser = PremiseParser.from_config(CONFIG, runner=runner)
     frame = parser.parse(text)
     runner.assert_called_once_with(parser.prompt, text)
@@ -61,10 +61,8 @@ def test_initial_goal_prefix_and_constraints():
     runner = Mock(
         return_value=json.dumps(
             dict(
-                instruction=text,
                 assertions=assertions,
                 underspecified=True,
-                parser_latency_ms=999999,
             )
         )
     )
@@ -91,7 +89,7 @@ def test_initial_goal_prefix_and_constraints():
 )
 def test_invalid_frame_discards_every_assertion(patch):
     payload = {
-        "instruction": "lift A",
+        "underspecified": False,
         "assertions": [
             {
                 "action": "lift",
@@ -125,7 +123,9 @@ def test_pinned_runner_uses_one_greedy_generation(monkeypatch):
     tokenizer = Mock()
     tokenizer.apply_chat_template.return_value = "formatted"
     model = Mock()
-    transformers = SimpleNamespace(AutoTokenizer=Mock(), AutoModelForCausalLM=Mock())
+    transformers = SimpleNamespace(
+        GenerationConfig=Mock(), AutoTokenizer=Mock(), AutoModelForCausalLM=Mock()
+    )
     transformers.AutoTokenizer.from_pretrained.return_value = tokenizer
     transformers.AutoModelForCausalLM.from_pretrained.return_value = model
     outlines = Mock()
@@ -134,7 +134,14 @@ def test_pinned_runner_uses_one_greedy_generation(monkeypatch):
     runner = QwenRunner(slot)
     runner("prompt", "lift A")
 
-    outlines.Generator.assert_called_once_with(runner.model, PremiseFrame)
+    schema = outlines.Generator.call_args.args[1]
+    assert set(schema.model_fields) == {"assertions", "underspecified"}
+    assert runner.slot is slot and runner.hf_model is model.eval.return_value
+    assert runner.hf_model.generation_config is transformers.GenerationConfig.return_value
+    assert transformers.GenerationConfig.call_args.kwargs["do_sample"] is False
+    transformers.AutoTokenizer.from_pretrained.assert_called_once_with(
+        slot.model_id, revision=slot.revision
+    )
     runner.generate.assert_called_once_with(
         "formatted", do_sample=False, max_new_tokens=slot.max_new_tokens
     )
@@ -145,3 +152,71 @@ def test_pinned_runner_uses_one_greedy_generation(monkeypatch):
     assert tokenizer.apply_chat_template.call_args.kwargs["enable_thinking"] is False
     with pytest.raises(ValueError, match="pinned"):
         QwenRunner(slot.model_copy(update={"revision": "main"}))
+
+
+@pytest.mark.parametrize(
+    ("scope", "start", "end", "expected"),
+    [
+        ("initial", 1, None, "schema"),
+        ("final", 1, 2, "schema"),
+        ("throughout", 1, None, "schema"),
+        ("throughout", None, None, "ok"),
+        ("step_prefix", None, None, "schema"),
+        ("step_prefix", 1, 1, "schema"),
+        ("intermediate", None, None, "schema"),
+        ("intermediate", 2, 1, "schema"),
+        ("intermediate", 1, 2, "ok"),
+        ("initial", None, 1, "schema"),
+    ],
+)
+def test_step_contract(scope, start, end, expected):
+    a = dict(
+        action="hold",
+        source_phrase="hold",
+        temporal_scope=scope,
+        step_index=start,
+        step_end_index=end,
+    )
+    raw = json.dumps(dict(assertions=[a], underspecified=False))
+    frame, status = PremiseParser(Mock(return_value=raw), "prompt").parse_with_status("hold A")
+    assert status == expected
+    assert bool(frame.assertions) == frame.parse_success == (expected == "ok")
+    assert frame.instruction == "hold A"
+
+
+@pytest.mark.parametrize("bad", [{"temperature": 0.1}, {"max_new_tokens": None}])
+def test_reject_sampling_before_loading(bad):
+    with pytest.raises(ValueError, match="temperature"):
+        QwenRunner(load_config(CONFIG).models.premise_parser.model_copy(update=bad))
+
+
+@pytest.mark.parametrize("reply", [None, KeyError("backend"), b"{}"])
+def test_unexpected_response(reply):
+    runner = Mock(side_effect=[reply])
+    frame, status = PremiseParser(runner, "prompt").parse_with_status("lift A")
+    assert not frame.parse_success and status == "generation"
+    runner.assert_called_once()
+
+
+def test_recalibrated_config(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = tmp_path / "calibrated.yaml"
+    path.write_bytes(CONFIG.read_bytes())
+    assert (
+        PremiseParser.from_config(path, runner=Mock()).prompt
+        == PremiseParser.from_config(CONFIG, runner=Mock()).prompt
+    )
+    prompt = tmp_path / "other.txt"
+    prompt.write_text("custom")
+    assert PremiseParser.from_config(path, runner=Mock(), prompt_path=prompt).prompt == "custom"
+
+
+@pytest.mark.parametrize("backend", ["cuda", "mps"])
+def test_sync(monkeypatch, backend):
+    torch = Mock()
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    runner = QwenRunner.__new__(QwenRunner)
+    runner.hf_model = Mock()
+    runner.hf_model.device.type = backend
+    runner.synchronize()
+    getattr(torch, backend).synchronize.assert_called_once()

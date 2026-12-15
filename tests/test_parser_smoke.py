@@ -2,6 +2,7 @@
 
 import json
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -28,7 +29,7 @@ def test_rejects_unusable_inputs(manifest):
 
 def test_counts_errors_without_dropping_attempts(monkeypatch):
     good = {
-        "instruction": "lift A",
+        "underspecified": False,
         "assertions": [dict(action="lift", source_phrase="lift", temporal_scope="initial")],
     }
     runner = Mock(
@@ -39,7 +40,7 @@ def test_counts_errors_without_dropping_attempts(monkeypatch):
             json.dumps(good),
             "{}",
             RuntimeError(),
-            json.dumps({"instruction": "lift A"}),
+            json.dumps({"assertions": [], "underspecified": False}),
         ]
     )
     ticks = iter(range(14))
@@ -60,11 +61,12 @@ def test_smoke_cli(tmp_path, monkeypatch, success):
         json.dumps({"dev": [{"instruction": "lift A"}], "cal": [{"instruction": "unused"}]})
     )
     output = tmp_path / "report.json"
-    argv = ["smoke", "--manifest", str(source), "--output", str(output)]
+    config = Path(__file__).resolve().parents[1] / "configs/default.yaml"
+    argv = ["smoke", "--config", str(config), "--manifest", str(source), "--output", str(output)]
     monkeypatch.setattr(sys, "argv", argv + ["--check-input"])
     valid = json.dumps(
         {
-            "instruction": "lift A",
+            "underspecified": False,
             "assertions": [
                 {
                     "action": "lift",
@@ -76,7 +78,8 @@ def test_smoke_cli(tmp_path, monkeypatch, success):
         }
     )
     runner = Mock(return_value=valid if success else "{")
-    runner.model.model.device = "cpu"
+    runner.hf_model.device.type = "cpu"
+    runner.generator_setup_ms = 1.5
     factory = Mock(return_value=runner)
     monkeypatch.setattr(smoke, "QwenRunner", factory)
     assert smoke.main() == 0
@@ -98,3 +101,31 @@ def test_smoke_cli(tmp_path, monkeypatch, success):
     with pytest.raises(SystemExit):
         smoke.main()
     factory.assert_called_once()
+
+
+def test_no_commands():
+    with pytest.raises(ValueError, match="at least one"):
+        smoke.measure(Mock(), [])
+
+
+@pytest.mark.parametrize("fault", ["yaml", "slot", "prompt"])
+def test_check_input_errors(monkeypatch, tmp_path, fault):
+    config = tmp_path / "config.yaml"
+    source = Path(__file__).resolve().parents[1] / "configs/default.yaml"
+    text = source.read_text(encoding="utf-8")
+    if fault == "slot":
+        text = text.replace("temperature: 0.0", "temperature: 0.5")
+    config.write_text("bad: [" if fault == "yaml" else text, encoding="utf-8")
+    manifest = tmp_path / "input.json"
+    manifest.write_text(json.dumps({"dev": [{"instruction": "lift"}]}))
+    args = ["smoke", "--manifest", str(manifest), "--config", str(config)]
+    if fault == "prompt":
+        args += ["--prompt-path", str(tmp_path / "missing.txt")]
+    factory = Mock()
+    monkeypatch.setattr(smoke, "QwenRunner", factory)
+    for options in ([], ["--check-input"]):
+        monkeypatch.setattr(sys, "argv", args + options)
+        with pytest.raises(SystemExit) as e:
+            smoke.main()
+        assert e.value.code == 2
+    factory.assert_not_called()

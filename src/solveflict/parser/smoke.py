@@ -5,11 +5,14 @@ import hashlib
 import json
 from collections import Counter
 from importlib.metadata import version
+from importlib.util import find_spec
 from pathlib import Path
 from statistics import median
 
+import yaml
+
 from solveflict.config import load_config
-from solveflict.parser.premise_parser import PremiseParser, QwenRunner
+from solveflict.parser.premise_parser import PremiseParser, QwenRunner, read_prompt, validate_slot
 
 
 def development_commands(manifest: dict) -> list[str]:
@@ -34,6 +37,8 @@ def development_commands(manifest: dict) -> list[str]:
 
 def measure(parser: PremiseParser, commands: list[str]) -> dict:
     """Include failed attempts in the denominator and wall-clock summary."""
+    if not commands:
+        raise ValueError("Expected at least one command")
     counts = Counter()
     rows = []
     for index, command in enumerate(commands):
@@ -59,6 +64,7 @@ def main() -> int:
     cli.add_argument(
         "--check-input", action="store_true", help="Validate input without loading weights"
     )
+    cli.add_argument("--prompt-path", type=Path)
     args = cli.parse_args()
     try:
         data = args.manifest.read_bytes()
@@ -67,7 +73,10 @@ def main() -> int:
             raise ValueError("Expected a WP-04 JSON object")
         commands = development_commands(manifest)
         config = load_config(args.config)
-    except (OSError, ValueError) as exc:
+        slot = config.models.premise_parser
+        validate_slot(slot)
+        prompt = read_prompt(args.config, config.paths.prompts_dir, args.prompt_path)
+    except (OSError, ValueError, yaml.YAMLError) as exc:
         cli.error(str(exc))
     if args.check_input:
         print(f"Validated {len(commands)} development commands")
@@ -78,13 +87,19 @@ def main() -> int:
 
     seed = config.seeds.torch_seed
     torch.manual_seed(seed)
-    slot = config.models.premise_parser
     runner = QwenRunner(slot)
-    parser = PremiseParser.from_config(args.config, runner=runner)
+    parser = PremiseParser(runner, prompt)
     report = measure(parser, commands)
     report.update(
         model=slot.model_dump(),
-        device=str(runner.model.model.device),
+        device=str(runner.hf_model.device),
+        gpu_name=torch.cuda.get_device_name(runner.hf_model.device)
+        if runner.hf_model.device.type == "cuda"
+        else None,
+        generator_setup_ms=runner.generator_setup_ms,
+        kernel_modules_available={
+            name: find_spec(name) is not None for name in ("causal_conv1d", "fla")
+        },
         torch_seed=seed,
         cuda=torch.version.cuda,
         versions={pkg: version(pkg) for pkg in ("torch", "transformers", "outlines", "pydantic")},

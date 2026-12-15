@@ -6,34 +6,87 @@ from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from solveflict.config import ModelSlotConfig, load_config
-from solveflict.schemas import PremiseFrame
+from solveflict.schemas import PremiseAssertion, PremiseFrame, TemporalScope
 
 logger = logging.getLogger(__name__)
 Runner = Callable[[str, str], str]
 
 
+class _Extraction(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    assertions: list[PremiseAssertion]
+    underspecified: bool
+
+
+def validate_slot(slot: ModelSlotConfig) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", slot.revision):
+        raise ValueError("The premise parser requires a pinned model revision.")
+    if slot.temperature != 0 or slot.max_new_tokens is None:
+        raise ValueError("Set temperature to zero and provide a fixed max_new_tokens.")
+
+
+def read_prompt(path: str | Path, directory: str, prompt_path: str | Path | None) -> str:
+    if prompt_path is not None:
+        file = Path(prompt_path)
+    else:
+        relative = Path(directory) / "parser_v1.txt"
+        parent = Path(path).resolve().parent
+        roots = [parent, parent.parent, Path(__file__).resolve().parents[3]]
+        file = next((root / relative for root in roots if (root / relative).is_file()), None)
+        if file is None:
+            raise FileNotFoundError(f"Cannot locate {relative}. Specify prompt_path.")
+    prompt = file.read_text(encoding="utf-8")
+    if not prompt.strip():
+        raise ValueError(f"Empty parser prompt: {file}")
+    return prompt
+
+
+def _valid_scope(a: PremiseAssertion) -> bool:
+    if a.temporal_scope == TemporalScope.INTERMEDIATE:
+        return a.step_index is not None
+    if a.temporal_scope == TemporalScope.STEP_PREFIX:
+        return a.step_index is not None and a.step_end_index is None
+    return a.step_index is None and a.step_end_index is None
+
+
 class QwenRunner:
-    """Load once and share the Outlines model and tokenizer with downstream generators."""
+    """Share the text backbone. WP-07 vision inputs need Qwen3_5ForConditionalGeneration."""
 
     def __init__(self, slot: ModelSlotConfig) -> None:
-        if not re.fullmatch(r"[0-9a-f]{40}", slot.revision):
-            raise ValueError("The premise parser requires a pinned model revision.")
-        if slot.temperature != 0 or slot.max_new_tokens is None:
-            raise ValueError("Set temperature to zero and provide a fixed max_new_tokens.")
-
+        validate_slot(slot)
+        self.slot = slot
         import outlines
-        from transformers import AutoModelForCausalLM, AutoTokenizer
+        from transformers import AutoModelForCausalLM, AutoTokenizer, GenerationConfig
 
         self.tokenizer = AutoTokenizer.from_pretrained(slot.model_id, revision=slot.revision)
         model = AutoModelForCausalLM.from_pretrained(
             slot.model_id, revision=slot.revision, dtype=slot.dtype, device_map=slot.device
         ).eval()
+        self.hf_model = model
+        original = model.generation_config
+        model.generation_config = GenerationConfig(
+            do_sample=False,
+            bos_token_id=original.bos_token_id,
+            eos_token_id=original.eos_token_id,
+            pad_token_id=original.pad_token_id,
+        )
         self.model = outlines.from_transformers(model, self.tokenizer)
-        self.generate = outlines.Generator(self.model, PremiseFrame)
+        start = perf_counter()
+        self.generate = outlines.Generator(self.model, _Extraction)
+        self.generator_setup_ms = (perf_counter() - start) * 1000
         self.max_new_tokens = slot.max_new_tokens
+
+    def synchronize(self) -> None:
+        import torch
+
+        device = self.hf_model.device
+        if device.type == "cuda":
+            torch.cuda.synchronize(device)
+        elif device.type == "mps":
+            torch.mps.synchronize()
 
     def __call__(self, prompt: str, instruction: str) -> str:
         text = self.tokenizer.apply_chat_template(
@@ -54,11 +107,14 @@ class PremiseParser:
 
     @classmethod
     def from_config(
-        cls, path: str | Path = "configs/default.yaml", *, runner: Runner | None = None
+        cls,
+        path: str | Path = "configs/default.yaml",
+        *,
+        runner: Runner | None = None,
+        prompt_path: str | Path | None = None,
     ) -> "PremiseParser":
         config = load_config(path)
-        root = Path(path).resolve().parent.parent
-        prompt = (root / config.paths.prompts_dir / "parser_v1.txt").read_text(encoding="utf-8")
+        prompt = read_prompt(path, config.paths.prompts_dir, prompt_path)
         if runner is None:
             runner = QwenRunner(config.models.premise_parser)
         return cls(runner, prompt)
@@ -71,27 +127,41 @@ class PremiseParser:
         """Expose the failure category without storing model output or retrying."""
         if not instruction.strip():
             raise ValueError("An instruction must contain non-whitespace text.")
-        start = perf_counter()
         status = "ok"
+        start = None
         try:
+            if isinstance(self.runner, QwenRunner):
+                self.runner.synchronize()
+            start = perf_counter()
             raw = self.runner(self.prompt, instruction)
-            frame = PremiseFrame.model_validate_json(raw)
-            if not frame.parse_success or not frame.assertions:
+            if isinstance(self.runner, QwenRunner):
+                self.runner.synchronize()
+            if not isinstance(raw, str):
+                raise TypeError("Expected JSON text from the parser backend")
+            result = _Extraction.model_validate_json(raw)
+            if not result.assertions:
                 status = "incomplete"
-            elif frame.instruction != instruction or any(
-                a.source_phrase not in instruction for a in frame.assertions
-            ):
+            elif not all(_valid_scope(a) for a in result.assertions):
+                status = "schema"
+            elif any(a.source_phrase not in instruction for a in result.assertions):
                 status = "grounding"
+            else:
+                frame = PremiseFrame(
+                    instruction=instruction,
+                    assertions=result.assertions,
+                    underspecified=result.underspecified,
+                )
         except ValidationError as exc:
             status = (
                 "json" if exc.errors(include_input=False)[0]["type"] == "json_invalid" else "schema"
             )
-        except (ValueError, RuntimeError):
+        except Exception as exc:
+            logger.warning("Parser backend failure: %s", type(exc).__name__)
             status = "generation"
         if status != "ok":
             logger.warning("Premise extraction failed (%s)", status)
             frame = PremiseFrame(instruction=instruction, parse_success=False)
-        frame.parser_latency_ms = (perf_counter() - start) * 1000
+        frame.parser_latency_ms = (perf_counter() - start) * 1000 if start is not None else 0.0
         logger.info(
             "Premise parser success=%s latency_ms=%.2f",
             frame.parse_success,
