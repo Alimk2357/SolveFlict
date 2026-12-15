@@ -1,0 +1,25 @@
+{
+  "robot_name": "MountedPanda",
+  "base_frame": "robot0_base",
+  "dof": 7,
+  "reach_radius_m": 0.9410646699150335,
+  "shoulder_origin_m": [
+    0.0,
+    0.0,
+    0.3330000000000001
+  ],
+  "gripper_span_max_m": 0.08,
+  "payload_mass_max_kg": 3.0,
+  "payload_torque_nm": null,
+  "joint_torque_limits_nm": [
+    80.0,
+    80.0,
+    80.0,
+    80.0,
+    80.0,
+    12.0,
+    12.0
+  ],
+  "role_name": null,
+  "role_action_set": []
+}

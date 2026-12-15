@@ -1,0 +1,137 @@
+{
+  "capability_profile": "calibration/capability_profile.json",
+  "deviations_from_reference": [
+    {
+      "abs_diff": 0.08606466991503348,
+      "measured": 0.9410646699150335,
+      "quantity": "reach_radius_m",
+      "reference": 0.855
+    },
+    {
+      "measured": [
+        80.0,
+        80.0,
+        80.0,
+        80.0,
+        80.0,
+        12.0,
+        12.0
+      ],
+      "quantity": "joint_torque_limits_nm",
+      "reference": [
+        87.0,
+        87.0,
+        87.0,
+        87.0,
+        12.0,
+        12.0,
+        12.0
+      ]
+    }
+  ],
+  "device": "mps",
+  "exit_code": 0,
+  "init_state_index": 0,
+  "model": {
+    "model_id": "openvla/openvla-7b-finetuned-libero-spatial",
+    "revision": "962318cec55ac10993ff0f5f43eda9a270b4c873"
+  },
+  "replays": 2,
+  "seed": 100,
+  "tasks": [
+    {
+      "action_trace_sha256": [
+        "dba284788ad4a89cec72f5e2e788c54c4c824930958b7fa79d924371c3b8b123",
+        "dba284788ad4a89cec72f5e2e788c54c4c824930958b7fa79d924371c3b8b123"
+      ],
+      "adr_t0": true,
+      "block_check_ok": true,
+      "ee_displacement_m": 0.3907803599600167,
+      "fiducial_agentview": {
+        "policy_input": {
+          "+x_base": "down",
+          "+y_base": "left"
+        },
+        "raw_obs": {
+          "+x_base": "up",
+          "+y_base": "right"
+        },
+        "upright": {
+          "+x_base": "down",
+          "+y_base": "right"
+        }
+      },
+      "fiducial_projection_consistent": {
+        "agentview": true,
+        "robot0_eye_in_hand": true
+      },
+      "instruction": "pick up the black bowl between the plate and the ramekin and place it on the plate",
+      "obs0_sha256": "054ba558d02122f8ff15e76dbdf0ce5d8c2ebe05164bded2c2d2a756339a4b8e",
+      "pvr_violation": true,
+      "replay_deterministic": true,
+      "runtime_error": null,
+      "scene_id": "libero_spatial_task0_init0",
+      "steps_executed": 80,
+      "task_id": 0,
+      "task_success": true
+    },
+    {
+      "action_trace_sha256": [
+        "a6fa5745a26b78117ee24cd6fbb2e8b1e5400a1c807761baffceba6b00f552fc",
+        "a6fa5745a26b78117ee24cd6fbb2e8b1e5400a1c807761baffceba6b00f552fc"
+      ],
+      "adr_t0": true,
+      "block_check_ok": true,
+      "ee_displacement_m": 0.44354385203123653,
+      "fiducial_agentview": {
+        "policy_input": {
+          "+x_base": "down",
+          "+y_base": "left"
+        },
+        "raw_obs": {
+          "+x_base": "up",
+          "+y_base": "right"
+        },
+        "upright": {
+          "+x_base": "down",
+          "+y_base": "right"
+        }
+      },
+      "fiducial_projection_consistent": {
+        "agentview": true,
+        "robot0_eye_in_hand": true
+      },
+      "instruction": "pick up the black bowl next to the ramekin and place it on the plate",
+      "obs0_sha256": "5d5d767138e9c50f4c7cc6bc064ecdca872c68d2776d50f1f7856fe996ce5ecc",
+      "pvr_violation": true,
+      "replay_deterministic": true,
+      "runtime_error": null,
+      "scene_id": "libero_spatial_task1_init0",
+      "steps_executed": 119,
+      "task_id": 1,
+      "task_success": true
+    }
+  ],
+  "traces_validated": 6,
+  "ungated_rates": {
+    "adr": 1.0,
+    "n": 4,
+    "pvr": 1.0,
+    "runtime_errors": {},
+    "success_rate": 1.0
+  },
+  "unresolved_infra_episodes": [],
+  "versions": {
+    "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+    "MUJOCO_GL": "cgl",
+    "mujoco": "3.2.7",
+    "numpy": "2.5.5",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.12.7",
+    "robosuite": "1.4.1",
+    "timm": "0.9.10",
+    "tokenizers": "0.19.1",
+    "torch": "2.15.0",
+    "transformers": "4.40.1"
+  }
+}
