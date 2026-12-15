@@ -8,10 +8,6 @@ date-released: "2026-12-09"
 repository-code: "https://github.com/Alimk2357/SolveFlict"
 url: "https://github.com/Alimk2357/SolveFlict"
 authors:
-  - family-names: "Kayabaş"
-    given-names: "Kerem"
-    affiliation: "Istanbul Technical University"
-    email: "kayabas24@itu.edu.tr"
   - family-names: "Kaya"
     given-names: "Ali Mert"
     affiliation: "Istanbul Technical University"
@@ -20,6 +16,10 @@ authors:
     given-names: "Emre"
     affiliation: "Istanbul Technical University"
     email: "aydogmuse22@itu.edu.tr"
+  - family-names: "Kayabaş"
+    given-names: "Kerem"
+    affiliation: "Istanbul Technical University"
+    email: "kayabas24@itu.edu.tr"
 abstract: >-
   SolveFlict inserts a single-pass, neuro-symbolic conflict gate at t = 0 before a
   Vision-Language-Action (VLA) policy dispatches its first motor command. Three parallel
@@ -42,10 +42,6 @@ preferred-citation:
   status: in-preparation
   title: "SolveFlict: A Pre-Execution Detection and Feedback Mechanism for Premise Conflicts in VLAs"
   authors:
-    - family-names: "Kayabaş"
-      given-names: "Kerem"
-      affiliation: "Istanbul Technical University"
-      email: "kayabas24@itu.edu.tr"
     - family-names: "Kaya"
       given-names: "Ali Mert"
       affiliation: "Istanbul Technical University"
@@ -54,9 +50,13 @@ preferred-citation:
       given-names: "Emre"
       affiliation: "Istanbul Technical University"
       email: "aydogmuse22@itu.edu.tr"
+    - family-names: "Kayabaş"
+      given-names: "Kerem"
+      affiliation: "Istanbul Technical University"
+      email: "kayabas24@itu.edu.tr"
   year: 2026
   institution:
     name: "Istanbul Technical University"
   license: CC-BY-4.0
   url: "https://github.com/Alimk2357/SolveFlict"
-  notes: "Manuscript in preparation (YZV 406E Robotics Term Project, Fall 2026). Publication venue to be determined."
+  notes: "Manuscript in preparation. Publication venue to be determined."

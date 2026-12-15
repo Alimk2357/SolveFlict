@@ -1,0 +1,91 @@
+# Default SolveFlict configuration contract (pre-freeze scaffold).
+# Externalized parameters allow users to recalibrate tolerances and q_hat on
+# custom robots or tasks without modifying Python source code.
+
+config_version: "0.1.0-pre-freeze"
+
+seeds:
+  global_seed: 42
+  numpy_seed: 42
+  torch_seed: 42
+  sagc_split_seed: 2026
+  libero_reset_seed: 100
+
+models:
+  premise_parser:
+    model_id: "Qwen/Qwen3.5-4B"
+    revision: "UNPINNED_PRE_FREEZE"
+    dtype: "bfloat16"
+    device: "auto"
+    temperature: 0.0
+    max_new_tokens: 512
+  explainer:
+    model_id: "Qwen/Qwen3.5-4B"
+    revision: "UNPINNED_PRE_FREEZE"
+    dtype: "bfloat16"
+    device: "auto"
+    temperature: 0.0
+    max_new_tokens: 256
+  detector:
+    model_id: "google/owlv2-base-patch16-ensemble"
+    revision: "UNPINNED_PRE_FREEZE"
+    dtype: "float16"
+    device: "auto"
+    temperature: null
+    max_new_tokens: null
+  nli:
+    model_id: "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
+    revision: "UNPINNED_PRE_FREEZE"
+    dtype: "float32"
+    device: "auto"
+    temperature: null
+    max_new_tokens: null
+  vla_policy:
+    model_id: "openvla/openvla-7b-finetuned-libero-spatial"
+    revision: "UNPINNED_PRE_FREEZE"
+    dtype: "bfloat16"
+    device: "auto"
+    temperature: 0.0
+    max_new_tokens: null
+
+branches:
+  branch_a:
+    # Temperature scaling T_A > 0 for DeBERTaV3 NLI contradiction probability (tuned on D_val)
+    temperature_t_a: 1.0
+    enable_nli: true
+    symbolic_only: false
+  branch_b:
+    # Half-width delta_B > 0 (meters) for continuous 3D base-frame relation margins
+    margin_delta_b_m: 0.05
+    # Detector uncertainty band [tau_low, tau_high] separating PERCEPTION_UNCERTAIN from conflicts
+    tau_low: 0.20
+    tau_high: 0.45
+    min_visible_pixels: 32
+    enable_uncertainty_band: true
+  branch_c:
+    # Exceedance tolerances delta_{C,j} > 0 around URDF/MJCF limits (tuned on D_val)
+    tolerance_reach_m: 0.05
+    tolerance_gripper_m: 0.005
+    tolerance_torque_nm: 1.0
+    # Universal physical speed bound placeholder (m/s)
+    impossible_speed_mps: 10.0
+
+conformal:
+  target_alphas: [0.05, 0.10]
+  default_alpha: 0.05
+  min_calibration_samples: 40
+  # Populated once during WP-10 calibration on D_cal
+  calibrated_q_hat:
+    "0.05": null
+    "0.10": null
+
+telemetry:
+  # End-effector displacement threshold separating t=0 ADR from physical motion PVR (> 2 cm)
+  pvr_displacement_threshold_m: 0.02
+  enforce_zero_action_on_block: true
+
+paths:
+  prompts_dir: "configs/prompts"
+  specs_dir: "specs"
+  results_dir: "results"
+  freeze_manifest_path: "configs/freeze_manifest.json"
