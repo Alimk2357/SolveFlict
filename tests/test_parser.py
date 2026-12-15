@@ -220,3 +220,50 @@ def test_sync(monkeypatch, backend):
     runner.hf_model.device.type = backend
     runner.synchronize()
     getattr(torch, backend).synchronize.assert_called_once()
+
+
+def test_decoder_requires_step_before_closing_assertion():
+    """Exercise the actual Outlines compiler when the model extra is installed."""
+    import re
+
+    from solveflict.parser.premise_parser import _Extraction
+
+    compiler = pytest.importorskip("outlines_core.json_schema")
+    grammar = re.compile(
+        compiler.build_regex_from_schema(json.dumps(_Extraction.model_json_schema()))
+    )
+
+    def accepts(scope, **indices):
+        assertion = dict(action="move", temporal_scope=scope, **indices, source_phrase="move")
+        return grammar.fullmatch(json.dumps(dict(assertions=[assertion], underspecified=False)))
+
+    for scope in ("intermediate", "step_prefix"):
+        assert not accepts(scope)
+        assert not accepts(scope, step_index=None)
+        assert accepts(scope, step_index=1)
+    assert accepts("intermediate", step_index=1, step_end_index=2)
+    assert not accepts("step_prefix", step_index=1, step_end_index=2)
+    for scope in ("initial", "final", "throughout"):
+        assert accepts(scope)
+        assert not accepts(scope, step_index=1)
+
+
+def test_mixed_scope_response_never_repairs_missing_step():
+    from solveflict.schemas import PremiseAssertion
+
+    rows = [
+        dict(action="move", temporal_scope=s, source_phrase="move")
+        for s in ("initial", "intermediate", "final")
+    ]
+
+    def parse():
+        raw = json.dumps(dict(assertions=rows, underspecified=False))
+        return PremiseParser(Mock(return_value=raw), "prompt").parse_with_status("move A")
+
+    failed, status = parse()
+    assert status == "schema" and not failed.assertions
+    rows[1]["step_index"] = 1
+    frame, status = parse()
+    assert status == "ok"
+    assert all(type(a) is PremiseAssertion for a in frame.assertions)
+    assert [a.step_index for a in frame.assertions] == [None, 1, None]

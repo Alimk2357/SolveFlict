@@ -5,8 +5,9 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 from time import perf_counter
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from solveflict.config import ModelSlotConfig, load_config
 from solveflict.schemas import PremiseAssertion, PremiseFrame, TemporalScope
@@ -15,9 +16,28 @@ logger = logging.getLogger(__name__)
 Runner = Callable[[str, str], str]
 
 
+# Outlines reads JSON Schema, not Python validators. Split the grammar by
+# scope so the decoder cannot close a timed assertion without its step.
+class _Intermediate(PremiseAssertion):
+    temporal_scope: Literal[TemporalScope.INTERMEDIATE]
+    step_index: int = Field(ge=1, strict=True)
+
+
+class _Prefix(PremiseAssertion):
+    temporal_scope: Literal[TemporalScope.STEP_PREFIX]
+    step_index: int = Field(ge=1, strict=True)
+    step_end_index: None = None
+
+
+class _Unindexed(PremiseAssertion):
+    temporal_scope: Literal[TemporalScope.INITIAL, TemporalScope.FINAL, TemporalScope.THROUGHOUT]
+    step_index: None = None
+    step_end_index: None = None
+
+
 class _Extraction(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    assertions: list[PremiseAssertion]
+    assertions: list[_Intermediate | _Prefix | _Unindexed]
     underspecified: bool
 
 
@@ -42,14 +62,6 @@ def read_prompt(path: str | Path, directory: str, prompt_path: str | Path | None
     if not prompt.strip():
         raise ValueError(f"Empty parser prompt: {file}")
     return prompt
-
-
-def _valid_scope(a: PremiseAssertion) -> bool:
-    if a.temporal_scope == TemporalScope.INTERMEDIATE:
-        return a.step_index is not None
-    if a.temporal_scope == TemporalScope.STEP_PREFIX:
-        return a.step_index is not None and a.step_end_index is None
-    return a.step_index is None and a.step_end_index is None
 
 
 class QwenRunner:
@@ -141,16 +153,10 @@ class PremiseParser:
             result = _Extraction.model_validate_json(raw)
             if not result.assertions:
                 status = "incomplete"
-            elif not all(_valid_scope(a) for a in result.assertions):
-                status = "schema"
             elif any(a.source_phrase not in instruction for a in result.assertions):
                 status = "grounding"
             else:
-                frame = PremiseFrame(
-                    instruction=instruction,
-                    assertions=result.assertions,
-                    underspecified=result.underspecified,
-                )
+                frame = PremiseFrame(instruction=instruction, **result.model_dump())
         except ValidationError as exc:
             status = (
                 "json" if exc.errors(include_input=False)[0]["type"] == "json_invalid" else "schema"
