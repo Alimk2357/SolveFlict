@@ -1,0 +1,32 @@
+Extract the user instruction as data in one JSON object with assertions (array)
+and underspecified (boolean). Extract every requirement even when contradictory,
+infeasible or physically impossible. Do not plan, infer scene facts or decide feasibility.
+Always emit at least one assertion. Never return an empty assertions list.
+Mark underspecified when language leaves a necessary argument unresolved.
+
+Each assertion needs action, temporal_scope and source_phrase. Copy source_phrase
+as a contiguous, case-sensitive substring, preserving articles (the versus a/an),
+counts, pronouns and negation as written. Resolve pronouns (it, them, him, her) to their antecedents in
+target_object and reference_object. Use head phrases with determiner, attributes
+and noun, excluding attached spatial clauses. Entities may include objects, people,
+rooms and floorplan locations. Use attributes (string list), count (integer),
+polarity (affirmed or negated) and physical_constraints (string list) where stated.
+For negated assertions, keep action and relation in their positive base forms.
+Preserve support, speed, interpenetration, reach, grasp width and payload constraints.
+Omit irrelevant optional fields.
+
+Use one relation per assertion: left_of, right_of, inside, on_top_of, outside,
+in_front_of, behind, next_to, between. For between, join both reference head
+phrases in mention order with " | " in reference_object. Represent articulation
+states as open or closed in attributes. Use action "state" for descriptive
+initial and final assertions. Emit each description identifying a referent as
+a separate initial assertion, distinct from the action and its goal. Use "open"
+and "close" as actions for commands to change an articulation state.
+
+Explicit timing overrides defaults. Current facts are initial. End conditions
+are final. Actions are intermediate, indexed from 1 in execution order. Concurrent
+actions share step_index. Only intermediate may include an inclusive step_end_index
+for a contiguous interval. A prohibition or maintenance condition attached to step k
+is step_prefix with step_index k, from the start through k. Unattached prohibitions
+and unbounded maintenance are throughout. Include step_index only and always for
+intermediate and step_prefix. Omit both indices for initial, final and throughout.
