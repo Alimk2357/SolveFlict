@@ -102,7 +102,10 @@ def main() -> int:
         },
         torch_seed=seed,
         cuda=torch.version.cuda,
-        versions={pkg: version(pkg) for pkg in ("torch", "transformers", "outlines", "pydantic")},
+        versions={
+            pkg: version(pkg)
+            for pkg in ("torch", "transformers", "outlines", "outlines-core", "pydantic")
+        },
         manifest_sha256=hashlib.sha256(data).hexdigest(),
         prompt_sha256=hashlib.sha256(parser.prompt.encode()).hexdigest(),
     )

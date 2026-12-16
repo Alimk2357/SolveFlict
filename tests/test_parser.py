@@ -40,17 +40,33 @@ def test_initial_goal_prefix_and_constraints():
     text = "Move two red objects left of B onto C without dropping them"
     assertions = [
         dict(
-            action="locate",
+            action="state",
+            target_object="two red objects",
             source_phrase="two red objects left of B",
             temporal_scope="initial",
             count=2,
             attributes=["red"],
-            relation="left of",
+            relation="left_of",
             reference_object="B",
         ),
-        dict(action="place", source_phrase="onto C", temporal_scope="final", reference_object="C"),
+        dict(
+            action="move",
+            target_object="two red objects",
+            source_phrase="Move",
+            temporal_scope="intermediate",
+            step_index=1,
+        ),
+        dict(
+            action="state",
+            target_object="two red objects",
+            source_phrase="onto C",
+            temporal_scope="final",
+            relation="on_top_of",
+            reference_object="C",
+        ),
         dict(
             action="drop",
+            target_object="two red objects",
             source_phrase="without dropping them",
             temporal_scope="step_prefix",
             step_index=1,
@@ -67,10 +83,12 @@ def test_initial_goal_prefix_and_constraints():
         )
     )
     result = PremiseParser(runner, "extract").parse(text)
-    initial, goal, prefix = result.assertions
-    assert result.underspecified and result.parser_latency_ms != 999999
+    initial, move, goal, prefix = result.assertions
+    assert result.underspecified and result.parser_latency_ms >= 0
     assert initial.temporal_scope == TemporalScope.INITIAL and initial.count == 2
     assert initial.reference_object == "B" and initial.attributes == ["red"]
+    assert move.temporal_scope == TemporalScope.INTERMEDIATE and move.step_index == 1
+    assert goal.relation == "on_top_of"
     assert goal.temporal_scope == TemporalScope.FINAL and goal.reference_object == "C"
     assert prefix.temporal_scope == TemporalScope.STEP_PREFIX and prefix.step_index == 1
     assert prefix.polarity == "negated" and prefix.physical_constraints == ["support"]
@@ -165,6 +183,8 @@ def test_pinned_runner_uses_one_greedy_generation(monkeypatch):
         ("step_prefix", 1, 1, "schema"),
         ("intermediate", None, None, "schema"),
         ("intermediate", 2, 1, "schema"),
+        ("intermediate", 0, None, "schema"),
+        ("intermediate", 1, 0, "schema"),
         ("intermediate", 1, 2, "ok"),
         ("initial", None, 1, "schema"),
     ],
