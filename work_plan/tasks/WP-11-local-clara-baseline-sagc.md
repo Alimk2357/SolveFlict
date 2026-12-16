@@ -47,6 +47,7 @@ Implement a faithful local-backbone reproduction of Park et al.'s **CLARA** two-
 
 ### Post-WP-06 Integration Notes
 - **Explicit Sampling Kwargs on Shared `QwenRunner`:** `QwenRunner.__init__` replaces `hf_model.generation_config` with deterministic greedy defaults (`do_sample=False`). When sharing `runner.hf_model` and `runner.tokenizer` for CLARA's $\mathbb{H}=15$ stochastic contexts, always pass explicit sampling parameters (`do_sample=True`, `temperature=...`) per generation call.
+- **Equal Data-Budget $\epsilon$ Calibration Protocol (`dev ∪ cal` vs. `dev` / `cal` Sensitivity):** Because `WP-04`'s `data/sagc/splits_manifest.json` divides the 4 non-test canonical SaGC scenes (`5` exact scene signatures) into `2` `dev` scenes (`135` balanced dev items; `dev_clear_pool` of `390` `clear` items) and `2` disjoint `cal` scenes (`60` `clear` items for `SolveFlict-Text` split conformal prediction), compute CLARA's primary native 80th-percentile $\epsilon$ threshold over the combined 4-scene non-test `dev ∪ cal` `clear` budget (or balanced `dev_clear ∪ cal` set) so both baselines share the exact same non-test scene/data budget without asymmetry. From the cached Stage-1 $\sigma$ scores (zero extra LLM calls), also log sensitivity $\epsilon_{80\%}$ values computed on `dev`-only `clear` and `cal`-only (`60` `clear`) subsets—never touching the 6 held-out `test` scenes (`150` test pairs).
 
 ---
 
