@@ -47,6 +47,10 @@ Execute **Core Regime 1 (Matched Text-Mode SaGC Comparison, `RQ1`)** on identica
 1. **Fair Timing Protocol:** Match checkpoint (`Qwen/Qwen3.5-4B`), quantization/precision, prompt warm-up, alternating order, and batch size 1 across all 3 devices; record both Stage-1 CLARA time and full 2-stage CLARA time transparently.
 2. **Exact Counts & Seed Transparency:** Publish sampled 150 SaGC IDs, seed, confusion matrices (3-class and binary), and exact per-role denominators (`50/50/50`) in `sagc_summary.json`.
 
+### Post-WP-06 Integration Notes
+- **Synchronized Timing & Kernel Parity:** Pass the `QwenRunner` instance directly (or synchronize explicitly around custom callables) so `parse_with_status` aligns GPU device barriers cleanly, and log `causal-conv1d` / `flash-linear-attention` availability plus exact GPU model/driver telemetry in `device_{1,2,3}_timing.json`.
+- **Precision Parity on Turing / Pre-Ampere GPUs:** Avoid software-emulated `bfloat16` on GPUs without native BF16 tensor cores (e.g., Tesla T4, where `WP-06` smoke observed ~40 s/query fallback latency). Execute matched timing comparisons on native BF16 GPUs or use identical `float16` precision across all compared methods (`SolveFlict-Text`, `CLARA H=15`, `Direct-Prompting`) on non-BF16 devices.
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules

@@ -45,6 +45,9 @@ Implement a faithful local-backbone reproduction of Park et al.'s **CLARA** two-
 2. **Word2Vec & Warm-Up Separation:** Pin the Word2Vec embedding artifact cleanly (`gensim` / local slimmed vocabulary cache) and exclude one-time model/Word2Vec disk load from per-query wall-clock timing after warm-up passes.
 3. **Cross-Role & Binary Projection Compatibility:** Output CLARA's native 3-class labels (`clear`, `ambiguous`, `infeasible`) plus binary decision (`execute` iff `clear`; `withhold` iff `ambiguous` or `infeasible`) for exact metric alignment in `WP-16`.
 
+### Post-WP-06 Integration Notes
+- **Explicit Sampling Kwargs on Shared `QwenRunner`:** `QwenRunner.__init__` replaces `hf_model.generation_config` with deterministic greedy defaults (`do_sample=False`). When sharing `runner.hf_model` and `runner.tokenizer` for CLARA's $\mathbb{H}=15$ stochastic contexts, always pass explicit sampling parameters (`do_sample=True`, `temperature=...`) per generation call.
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules

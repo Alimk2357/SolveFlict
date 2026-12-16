@@ -46,6 +46,10 @@ Create strictly disjoint development/validation ($\mathcal{D}_{\text{val}}$), co
 2. **Calibration Sample Size Guard:** Both SaGC valid $\mathcal{D}_{\text{cal}}$ and LIBERO valid $\mathcal{D}_{\text{cal}}$ satisfy $n_{\text{cal}} \ge 40$ so empirical quantiles $\hat{q}_{1-\alpha}$ for $\alpha \in \{0.05, 0.10\}$ have finite-sample non-trivial resolution ($\frac{\lceil (n_{\text{cal}}+1)(1-\alpha) \rceil}{n_{\text{cal}}}$).
 3. **Published Manifest Transparency:** `data/sagc/splits_manifest.json` logs exact repo commit/file hash of source SaGC JSON, dropped `label == 3` counts, per-(role, label) sample counts (`50/role`, ~16–17/label/role), and seed.
 
+### Post-WP-06 Integration Notes
+- **`WP-06` Smoke Schema Alignment (`solveflict.parser.smoke`):** Structure `data/libero/dev_cal_manifest.json` with top-level `"dev"` and `"cal"` arrays (omitting duplicate `"D_val"`/`"validation"` keys) and per-row `"split"` + `"instruction"` fields so `python -m solveflict.parser.smoke --check-input` validates directly without adapter changes.
+- **`CLARA-Dataset` Canonical Scene Grouping:** Document transparently in `data/sagc/splits_manifest.json` that released `CLARA-Dataset/data/agument.json` collapses `12` sample templates into `16` exact `(floorplan, objects, people)` signatures and `10` canonical `(floorplan, people)` scene families, partitioning strictly by canonical scene group so object-pruned infeasible tails (`5129..5218`) never leak across `dev`/`cal`/`test`.
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules

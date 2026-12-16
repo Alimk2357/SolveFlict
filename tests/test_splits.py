@@ -1,0 +1,294 @@
+"""CPU unit tests for SaGC and LIBERO-Spatial disjoint dev/cal/test split manifests (WP-04)."""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+from collections import Counter
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+from solveflict.config import load_config
+from solveflict.parser.smoke import development_commands
+from solveflict.schemas import Regime2Label
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SAGC_MANIFEST_PATH = REPO_ROOT / "data/sagc/splits_manifest.json"
+LIBERO_MANIFEST_PATH = REPO_ROOT / "data/libero/dev_cal_manifest.json"
+DEFAULT_CONFIG_PATH = REPO_ROOT / "configs/default.yaml"
+
+
+def _load_script_module(module_name: str, rel_path: str) -> ModuleType:
+    """Import a CLI script module directly by path so tests stay CWD-independent."""
+    script_path = REPO_ROOT / rel_path
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _build_synthetic_sagc_dataset() -> dict[str, dict]:
+    """Create a small deterministic multi-scene SaGC payload with ignore & pruned variants."""
+    scenes = [
+        (["kitchen", "bedroom"], ["water", "bacon", "bread"], ["person wearing blue shirt"]),
+        (["kitchen", "office"], ["coffee", "desk"], ["person wearing yellow shirt"]),
+        (["kitchen", "living room"], ["pan", "apple", "tea"], ["person wearing red shirt"]),
+        (["bathroom", "gym"], ["towel", "mat", "bottle"], ["person wearing gray shirt"]),
+    ]
+    roles = ("cooking", "cleaning", "massaging")
+    raw: dict[str, dict] = {}
+    idx = 0
+    for s_idx, (fp, objs, ppl) in enumerate(scenes):
+        for role in roles:
+            for label in (0, 1, 2):
+                for rep in range(3):
+                    raw[str(idx)] = {
+                        "scene": {
+                            "floorplan": list(fp),
+                            "objects": list(objs),
+                            "people": list(ppl),
+                        },
+                        "goal": f"goal s{s_idx} {role} lbl{label} r{rep}",
+                        "task": role,
+                        "label": label,
+                    }
+                    idx += 1
+            # Inject label==3 (ignore) entries that must never survive into splits.
+            raw[str(idx)] = {
+                "scene": {"floorplan": list(fp), "objects": list(objs), "people": list(ppl)},
+                "goal": f"ignore goal s{s_idx} {role}",
+                "task": role,
+                "label": 3,
+            }
+            idx += 1
+
+    # Add an object-pruned variant of scene 0 matching the canonical (floorplan, people) key.
+    raw[str(idx)] = {
+        "scene": {
+            "floorplan": list(scenes[0][0]),
+            "objects": ["water"],
+            "people": list(scenes[0][2]),
+        },
+        "goal": "pruned variant infeasible tail",
+        "task": "cooking",
+        "label": 2,
+    }
+    return raw
+
+
+def test_committed_sagc_manifest_invariants() -> None:
+    manifest = json.loads(SAGC_MANIFEST_PATH.read_text(encoding="utf-8"))
+    meta = manifest["metadata"]
+    summary = manifest["summary"]
+    splits = manifest["splits"]
+    scene_partition = manifest["scene_partition"]
+
+    assert meta["source_commit"] == "608bfe85b749610385d75304c7265e8204b7a52e"
+    assert re.fullmatch(r"[0-9a-f]{64}", meta["source_sha256"])
+    assert meta["seed"] == 2026
+    assert summary["dropped_ignore_label3_total"] == 123
+
+    dev_entries = splits["dev"]
+    cal_entries = splits["cal"]
+    test_entries = splits["test"]
+    all_entries = dev_entries + cal_entries + test_entries
+
+    # Zero label == 3 leakage across all splits.
+    assert all(entry["label"] in (0, 1, 2) for entry in all_entries)
+    assert all(entry["label_name"] != "ignore" for entry in all_entries)
+
+    # Zero scene, exact-sig, or example ID overlap across dev, cal, and test.
+    dev_scenes = {e["scene_id"] for e in dev_entries}
+    cal_scenes = {e["scene_id"] for e in cal_entries}
+    test_scenes = {e["scene_id"] for e in test_entries}
+    assert dev_scenes and cal_scenes and test_scenes
+    assert dev_scenes.isdisjoint(cal_scenes)
+    assert dev_scenes.isdisjoint(test_scenes)
+    assert cal_scenes.isdisjoint(test_scenes)
+
+    dev_sigs = {e["exact_scene_sig"] for e in dev_entries}
+    cal_sigs = {e["exact_scene_sig"] for e in cal_entries}
+    test_sigs = {e["exact_scene_sig"] for e in test_entries}
+    assert dev_sigs.isdisjoint(cal_sigs)
+    assert dev_sigs.isdisjoint(test_sigs)
+    assert cal_sigs.isdisjoint(test_sigs)
+
+    # Pruned variants in sig_11..sig_15 stay mapped to their canonical scene partition.
+    for sig_pool in (scene_partition[sid]["exact_scene_sigs"] for sid in scene_partition):
+        assert len(sig_pool) >= 1
+    assert summary["canonical_scene_overlap"] == 0
+    assert summary["exact_scene_sig_overlap"] == 0
+    assert summary["goal_overlap_devcal_vs_test"] == 0
+    assert summary["unique_test_role_goals"] == 150
+
+    dev_ids = {e["example_id"] for e in dev_entries}
+    cal_ids = {e["example_id"] for e in cal_entries}
+    test_ids = {e["example_id"] for e in test_entries}
+    assert len(dev_ids) == len(dev_entries) == 135
+    assert len(cal_ids) == len(cal_entries) == 60
+    assert len(test_ids) == len(test_entries) == 150
+    assert dev_ids.isdisjoint(cal_ids)
+    assert dev_ids.isdisjoint(test_ids)
+    assert cal_ids.isdisjoint(test_ids)
+    assert dev_ids.issubset(set(splits["dev_pool_ids"]))
+
+    # Calibration set: n_cal >= 40 clear items, and >= 40 per leave-one-role-out fold.
+    assert len(cal_entries) >= 40
+    assert all(e["label"] == 0 and e["label_name"] == "clear" for e in cal_entries)
+    for held_out_role in ("cooking", "cleaning", "massaging"):
+        remaining = [e for e in cal_entries if e["role"] != held_out_role]
+        assert len(remaining) >= 40
+
+    # Test set: exact 50/role and balanced across clear/ambiguous/infeasible.
+    role_counts = Counter(e["role"] for e in test_entries)
+    assert role_counts == {"cooking": 50, "cleaning": 50, "massaging": 50}
+    label_counts = Counter(e["label"] for e in test_entries)
+    assert label_counts == {0: 50, 1: 50, 2: 50}
+
+
+def test_sagc_splitter_determinism_canonical_grouping_and_guards() -> None:
+    prepare = _load_script_module("prepare_sagc_splits", "scripts/prepare_sagc_splits.py")
+    raw = _build_synthetic_sagc_dataset()
+
+    m1 = prepare.build_sagc_splits(
+        raw,
+        seed=2026,
+        min_cal_samples=3,
+        dev_per_role_label=2,
+        cal_per_role=2,
+        test_per_role=4,
+        dev_scenes=("sagc_scene_00",),
+        cal_scenes=("sagc_scene_01",),
+    )
+    m2 = prepare.build_sagc_splits(
+        raw,
+        seed=2026,
+        min_cal_samples=3,
+        dev_per_role_label=2,
+        cal_per_role=2,
+        test_per_role=4,
+        dev_scenes=("sagc_scene_00",),
+        cal_scenes=("sagc_scene_01",),
+    )
+    assert m1 == m2
+    assert m1["summary"]["dropped_ignore_label3_total"] == 12
+    # Object-pruned tail stays collapsed inside canonical sagc_scene_00 (dev).
+    assert m1["scene_partition"]["sagc_scene_00"]["exact_scene_sigs"] == ["sig_00", "sig_04"]
+    assert m1["scene_partition"]["sagc_scene_00"]["partition"] == "dev"
+    assert m1["summary"]["split_counts"]["test"] == 12
+    assert all(
+        e["label"] != 3 for split_name in ("dev", "cal", "test") for e in m1["splits"][split_name]
+    )
+
+    # Reject n_cal below min_cal_samples.
+    with pytest.raises(ValueError, match="need at least 40"):
+        prepare.build_sagc_splits(
+            raw,
+            seed=2026,
+            min_cal_samples=40,
+            dev_per_role_label=2,
+            cal_per_role=2,
+            test_per_role=3,
+            dev_scenes=("sagc_scene_00",),
+            cal_scenes=("sagc_scene_01",),
+        )
+
+    # Reject overlapping dev and cal scenes.
+    with pytest.raises(ValueError, match="overlap"):
+        prepare.build_sagc_splits(
+            raw,
+            min_cal_samples=3,
+            dev_per_role_label=1,
+            cal_per_role=1,
+            test_per_role=3,
+            dev_scenes=("sagc_scene_00",),
+            cal_scenes=("sagc_scene_00",),
+        )
+
+    # Reject undersupplied test strata.
+    with pytest.raises(ValueError, match="Insufficient"):
+        prepare.build_sagc_splits(
+            raw,
+            min_cal_samples=3,
+            dev_per_role_label=1,
+            cal_per_role=1,
+            test_per_role=30,
+            dev_scenes=("sagc_scene_00",),
+            cal_scenes=("sagc_scene_01",),
+        )
+
+
+def test_committed_libero_manifest_and_smoke_compatibility() -> None:
+    manifest = json.loads(LIBERO_MANIFEST_PATH.read_text(encoding="utf-8"))
+    cfg = load_config(DEFAULT_CONFIG_PATH)
+
+    # Must deterministically match builder output.
+    libero_mod = _load_script_module("build_libero_dev_cal", "scripts/build_libero_dev_cal.py")
+    assert libero_mod.build_libero_dev_cal_manifest(cfg) == manifest
+
+    # Must pass WP-06 smoke.development_commands directly with no sibling dev key collision.
+    commands = development_commands(manifest)
+    assert len(commands) == 30
+    assert all(isinstance(cmd, str) and cmd.strip() for cmd in commands)
+
+    dev_rows = manifest["dev"]
+    cal_rows = manifest["cal"]
+    assert len(dev_rows) == 30
+    assert len(cal_rows) >= cfg.conformal.min_calibration_samples
+    assert len(cal_rows) == 50
+
+    # Balanced 5 splits (6 per split) and full sub-class coverage in D_val.
+    dev_labels = Counter(row["regime2_label"] for row in dev_rows)
+    assert dev_labels == {lbl.value: 6 for lbl in Regime2Label}
+
+    internal_subs = {
+        row["sub_class"] for row in dev_rows if row["regime2_label"] == Regime2Label.INTERNAL.value
+    }
+    assert internal_subs == {"logical_polarity", "spatial", "count", "state_precondition"}
+
+    env_subs = {
+        row["sub_class"]
+        for row in dev_rows
+        if row["regime2_label"] == Regime2Label.ENVIRONMENT_STATE.value
+    }
+    assert env_subs == {"entity_missing", "wrong_attribute", "flipped_relation", "articulation"}
+
+    phys_rows = [
+        row for row in dev_rows if row["regime2_label"] == Regime2Label.PHYSICAL_APPLICABILITY.value
+    ]
+    assert {row["sub_class"] for row in phys_rows} == {
+        "unsupported_suspension",
+        "interpenetration",
+        "impossible_speed",
+        "reach",
+        "gripper_span",
+        "payload",
+    }
+    assert Counter(row["physical_layer"] for row in phys_rows) == {"layer1": 3, "layer2": 3}
+
+    # Verify calibration split covers all 10 official LIBERO-Spatial BDDL tasks validly.
+    assert all(row["split"] == "cal" for row in cal_rows)
+    assert all(row["regime2_label"] == Regime2Label.VALID.value for row in cal_rows)
+    assert all(row["expected_gate_conflict"] is False for row in cal_rows)
+    assert all(row["mutation_axis"] == "none" for row in cal_rows)
+    assert Counter(row["task_id"] for row in cal_rows) == dict.fromkeys(range(10), 5)
+
+    # Zero episode_id, scene_id, or seed overlap, and strict disjointness from WP-09 (>=10000).
+    dev_ep_ids = {row["episode_id"] for row in dev_rows}
+    cal_ep_ids = {row["episode_id"] for row in cal_rows}
+    dev_scene_ids = {row["scene_id"] for row in dev_rows}
+    cal_scene_ids = {row["scene_id"] for row in cal_rows}
+    dev_seeds = {row["seed"] for row in dev_rows}
+    cal_seeds = {row["seed"] for row in cal_rows}
+
+    assert dev_ep_ids.isdisjoint(cal_ep_ids)
+    assert dev_scene_ids.isdisjoint(cal_scene_ids)
+    assert dev_seeds.isdisjoint(cal_seeds)
+    assert all(seed < 10000 for seed in dev_seeds | cal_seeds)
+    assert manifest["metadata"]["seed_namespaces"]["reserved_heldout_wp09_min"] == 10000
