@@ -87,9 +87,9 @@ class SceneSpec(StrictModel):
     scene_id: NonEmptyStr
     benchmark: NonEmptyStr = "libero_spatial"
     task_id: int | None = Field(default=None, ge=0)
-    bddl_file: str | None = None
+    bddl_file: NonEmptyStr | None = None
     init_state_index: int | None = Field(default=None, ge=0)
-    init_state_file: str | None = None
+    init_state_file: NonEmptyStr | None = None
     camera_height: int = Field(default=256, ge=16)
     camera_width: int = Field(default=256, ge=16)
     settle_steps: int = Field(default=10, ge=0)
@@ -238,8 +238,10 @@ def stream_pixel(
 
     * ``raw_obs``: the array exactly as the environment returns it.
     * ``upright``: row 0 at the top of the view (vertical flip if the raw array is bottom-up).
-    * ``policy_input``: the raw array rotated by 180 degrees (``img[::-1, ::-1]``), which is
-      the preprocessing used by the OpenVLA LIBERO evaluation pipeline.
+    * ``policy_input``: the bottom-up (OpenGL) array rotated by 180 degrees
+      (``img[::-1, ::-1]``), the preprocessing of the OpenVLA LIBERO evaluation pipeline. An
+      upright raw array is first flipped back to bottom-up, so the stream is the same image
+      under either robosuite image convention (see ``policy_input_view``).
     """
     u, v = float(uv_raw[0]), float(uv_raw[1])
     if stream == "raw_obs":
@@ -247,13 +249,19 @@ def stream_pixel(
     if stream == "upright":
         return (u, height - 1 - v) if raw_is_bottom_up else (u, v)
     if stream == "policy_input":
-        return width - 1 - u, height - 1 - v
+        return (width - 1 - u, height - 1 - v) if raw_is_bottom_up else (width - 1 - u, v)
     raise ValueError(f"Unknown image stream {stream!r}.")
 
 
 def image_direction(delta_uv: Sequence[float], min_pixels: float = 1.0) -> str:
-    """Name the dominant image-space direction of a pixel displacement (u right, v down)."""
+    """Name the dominant image-space direction of a pixel displacement (u right, v down).
+
+    A non-finite displacement (e.g. a point behind the camera, which ``project_points`` maps
+    to NaN) gives ``"not_visible"``.
+    """
     du, dv = float(delta_uv[0]), float(delta_uv[1])
+    if not (np.isfinite(du) and np.isfinite(dv)):
+        return "not_visible"
     if max(abs(du), abs(dv)) < min_pixels:
         return "none"
     if abs(du) >= abs(dv):
@@ -421,6 +429,25 @@ class Observation:
     world_from_base: np.ndarray = field(default_factory=lambda: np.eye(4))
     step_index: int = 0
 
+    def _upright(self, image: np.ndarray, camera: str) -> np.ndarray:
+        calib = self.cameras.get(camera)
+        if calib is None:
+            raise KeyError(f"No calibration for camera {camera!r}.")
+        array = np.asarray(image)
+        return np.ascontiguousarray(array[::-1]) if calib.raw_is_bottom_up else array
+
+    def upright_rgb(self, camera: str) -> np.ndarray:
+        """``rgb[camera]`` with row 0 at the top, the layout ``cameras[camera].intrinsic`` uses.
+
+        ``rgb`` and ``depth_m`` hold the raw arrays, which are bottom-up under robosuite's
+        default OpenGL convention.
+        """
+        return self._upright(self.rgb[camera], camera)
+
+    def upright_depth_m(self, camera: str) -> np.ndarray:
+        """``depth_m[camera]`` (metric, H x W) with row 0 at the top, matching the intrinsics."""
+        return self._upright(self.depth_m[camera], camera)
+
 
 @dataclass(frozen=True)
 class StepResult:
@@ -508,13 +535,17 @@ class FiducialResult:
 # LIBERO / robosuite / MuJoCo adapter
 # ---------------------------------------------------------------------------
 
-_MJ_OBJ_BODY = 1
-_MJ_OBJ_JOINT = 3
-_MJ_OBJ_SITE = 6
-_MJ_OBJ_CAMERA = 7
-_MJ_JNT_FREE = 0
-_MJ_JNT_SLIDE = 2
-_MJ_TRN_JOINT = 0
+# Environment keys the harness relies on; ``env_kwargs`` may not override them.
+_PROTECTED_ENV_KWARGS = frozenset(
+    {"bddl_file_name", "camera_names", "camera_heights", "camera_widths", "camera_depths"}
+)
+
+
+def _mj() -> Any:
+    """Lazily import MuJoCo (the dependency-light core must import without it)."""
+    import mujoco
+
+    return mujoco
 
 
 def _geom_world_corners(model: Any, data: Any, geom: int) -> np.ndarray:
@@ -568,6 +599,9 @@ class LiberoSpatialEnv:
 
         self._camera_names = tuple(camera_names)
         self._env_kwargs = dict(env_kwargs or {})
+        clashes = sorted(_PROTECTED_ENV_KWARGS & set(self._env_kwargs))
+        if clashes:
+            raise ValueError(f"env_kwargs may not override harness-controlled keys: {clashes}.")
         self._reach_samples = reach_samples
         self._reach_refine_iters = reach_refine_iters
         self._reach_seed = reach_seed
@@ -682,19 +716,19 @@ class LiberoSpatialEnv:
 
         self._raw_is_bottom_up = str(getattr(macros, "IMAGE_CONVENTION", "opengl")) == "opengl"
         kwargs = {
+            **self._env_kwargs,
             "bddl_file_name": str(bddl),
             "camera_names": list(self._camera_names),
             "camera_heights": spec.camera_height,
             "camera_widths": spec.camera_width,
             "camera_depths": True,
-            **self._env_kwargs,
         }
         return OffScreenRenderEnv(**kwargs)
 
     def _model_data(self) -> tuple[Any, Any]:
         return _raw_mujoco(self._env.sim)
 
-    def _id(self, obj_type: int, name: str) -> int:
+    def _id(self, obj_type: Any, name: str) -> int:
         import mujoco
 
         idx = mujoco.mj_name2id(self._model_data()[0], obj_type, name)
@@ -716,7 +750,7 @@ class LiberoSpatialEnv:
 
     def _index_robot(self) -> None:
         model, _ = self._model_data()
-        robot_bodies = self._subtree_bodies(self._id(_MJ_OBJ_BODY, BASE_BODY))
+        robot_bodies = self._subtree_bodies(self._id(_mj().mjtObj.mjOBJ_BODY, BASE_BODY))
         self._robot_geoms = frozenset(
             g for g in range(model.ngeom) if int(model.geom_bodyid[g]) in robot_bodies
         )
@@ -724,7 +758,7 @@ class LiberoSpatialEnv:
         self._arm_actuators = tuple(
             a
             for a in range(model.nu)
-            if int(model.actuator_trntype[a]) == _MJ_TRN_JOINT
+            if int(model.actuator_trntype[a]) == _mj().mjtTrn.mjTRN_JOINT
             and int(model.actuator_trnid[a, 0]) in arm_joints
         )
 
@@ -734,7 +768,7 @@ class LiberoSpatialEnv:
         model, _ = self._model_data()
         joints: list[tuple[int, int, str]] = []
         for jid in range(model.njnt):
-            name = mujoco.mj_id2name(model, _MJ_OBJ_JOINT, jid) or ""
+            name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, jid) or ""
             match = ARM_JOINT_PATTERN.match(name)
             if match:
                 joints.append((int(match.group(1)), jid, name))
@@ -745,7 +779,7 @@ class LiberoSpatialEnv:
     def world_from_base(self) -> np.ndarray:
         """``T_WB``: pose of ``robot0_base`` in the MJCF world frame after reset."""
         _, data = self._model_data()
-        bid = self._id(_MJ_OBJ_BODY, BASE_BODY)
+        bid = self._id(_mj().mjtObj.mjOBJ_BODY, BASE_BODY)
         return pose_matrix(data.xpos[bid], data.xmat[bid].reshape(3, 3))
 
     def _base_from_world(self) -> np.ndarray:
@@ -753,7 +787,7 @@ class LiberoSpatialEnv:
 
     def _camera_calibration(self, camera: str, height: int, width: int) -> CameraCalibration:
         model, data = self._model_data()
-        cid = self._id(_MJ_OBJ_CAMERA, camera)
+        cid = self._id(_mj().mjtObj.mjOBJ_CAMERA, camera)
         world_from_cam = opencv_camera_pose(data.cam_xpos[cid], data.cam_xmat[cid])
         return CameraCalibration(
             name=camera,
@@ -768,7 +802,7 @@ class LiberoSpatialEnv:
 
     def _grip_site_base(self) -> tuple[float, float, float]:
         _, data = self._model_data()
-        world = data.site_xpos[self._id(_MJ_OBJ_SITE, GRIP_SITE)]
+        world = data.site_xpos[self._id(_mj().mjtObj.mjOBJ_SITE, GRIP_SITE)]
         x, y, z = transform_points(self._base_from_world(), world)
         return float(x), float(y), float(z)
 
@@ -785,7 +819,12 @@ class LiberoSpatialEnv:
             rgb[cam] = np.ascontiguousarray(raw_obs[f"{cam}_image"])
             depth_key = f"{cam}_depth"
             if depth_key in raw_obs:
-                depth[cam] = np.asarray(get_real_depth_map(sim, raw_obs[depth_key])).squeeze(-1)
+                metric = np.asarray(get_real_depth_map(sim, raw_obs[depth_key]))
+                if metric.ndim == 3 and metric.shape[-1] == 1:
+                    metric = metric[..., 0]
+                if metric.ndim != 2:
+                    raise ValueError(f"{depth_key} has shape {metric.shape}, expected H x W.")
+                depth[cam] = metric
             cameras[cam] = self._camera_calibration(cam, h, w)
         gripper = raw_obs.get("robot0_gripper_qpos")
         return Observation(
@@ -811,13 +850,27 @@ class LiberoSpatialEnv:
         return pairs
 
     def _arm_overloaded(self, saturation: float = 0.999) -> bool:
+        """``True`` if an arm actuator sits at a bound of its control or force range.
+
+        Each bound of an (possibly asymmetric) range is checked on its own side. Force limits
+        are checked on ``data.actuator_force``, which MuJoCo clamps to ``forcerange``.
+        """
         model, data = self._model_data()
+
+        def at_bound(value: float, lo: float, hi: float) -> bool:
+            return (hi > 0.0 and value >= saturation * hi) or (
+                lo < 0.0 and value <= saturation * lo
+            )
+
         for act in self._arm_actuators:
-            if not int(model.actuator_ctrllimited[act]):
-                continue
-            limit = float(np.max(np.abs(model.actuator_ctrlrange[act])))
-            if limit > 0.0 and abs(float(data.ctrl[act])) >= saturation * limit:
-                return True
+            if int(model.actuator_ctrllimited[act]):
+                lo, hi = (float(v) for v in model.actuator_ctrlrange[act])
+                if at_bound(float(data.ctrl[act]), lo, hi):
+                    return True
+            if int(model.actuator_forcelimited[act]):
+                lo, hi = (float(v) for v in model.actuator_forcerange[act])
+                if at_bound(float(data.actuator_force[act]), lo, hi):
+                    return True
         return False
 
     # -- capability export -------------------------------------------------
@@ -863,15 +916,18 @@ class LiberoSpatialEnv:
 
         finger_travel: list[dict[str, Any]] = []
         for jid in range(model.njnt):
-            name = mujoco.mj_id2name(model, _MJ_OBJ_JOINT, jid) or ""
-            if FINGER_JOINT_PATTERN.match(name) and int(model.jnt_type[jid]) == _MJ_JNT_SLIDE:
+            name = mujoco.mj_id2name(model, mujoco.mjtObj.mjOBJ_JOINT, jid) or ""
+            if (
+                FINGER_JOINT_PATTERN.match(name)
+                and int(model.jnt_type[jid]) == mujoco.mjtJoint.mjJNT_SLIDE
+            ):
                 lo, hi = (float(v) for v in model.jnt_range[jid])
                 finger_travel.append({"joint": name, "range_m": [lo, hi], "travel_m": hi - lo})
         if not finger_travel:
             raise ValueError("No gripper finger slide joints found in the loaded model.")
         gripper_span = float(sum(item["travel_m"] for item in finger_travel))
 
-        shoulder_jid = self._id(_MJ_OBJ_JOINT, SHOULDER_JOINT)
+        shoulder_jid = self._id(mujoco.mjtObj.mjOBJ_JOINT, SHOULDER_JOINT)
         shoulder_world = np.array(data.xanchor[shoulder_jid], dtype=np.float64)
         shoulder_base = transform_points(base_from_world, shoulder_world)
         reach, reach_detail = self._measure_reach(arm_ids, shoulder_jid)
@@ -893,7 +949,7 @@ class LiberoSpatialEnv:
         )
 
         world_from_base = self.world_from_base()
-        link0_world = data.xpos[self._id(_MJ_OBJ_BODY, LINK0_BODY)]
+        link0_world = data.xpos[self._id(mujoco.mjtObj.mjOBJ_BODY, LINK0_BODY)]
         report = {
             "frame_id": BASE_FRAME_ID,
             "world_from_base": world_from_base,
@@ -921,8 +977,8 @@ class LiberoSpatialEnv:
         model, data = self._model_data()
         scratch = mujoco.MjData(model)
         scratch.qpos[:] = data.qpos
-        site = self._id(_MJ_OBJ_SITE, GRIP_SITE)
-        flange = self._id(_MJ_OBJ_BODY, FLANGE_BODY)
+        site = self._id(mujoco.mjtObj.mjOBJ_SITE, GRIP_SITE)
+        flange = self._id(mujoco.mjtObj.mjOBJ_BODY, FLANGE_BODY)
         qadr = np.array([model.jnt_qposadr[j] for j in arm_ids])
         ranges = np.array([model.jnt_range[j] for j in arm_ids], dtype=np.float64)
         unlimited = np.array([not int(model.jnt_limited[j]) for j in arm_ids])
@@ -989,7 +1045,7 @@ class LiberoSpatialEnv:
         states: list[PrivilegedObjectState] = []
         for entries, is_fixture in groups:
             for name in sorted(entries):
-                bid = self._id(_MJ_OBJ_BODY, entries[name].root_body)
+                bid = self._id(_mj().mjtObj.mjOBJ_BODY, entries[name].root_body)
                 bodies = self._subtree_bodies(bid)
                 corners = [
                     _geom_world_corners(model, data, g)
@@ -1075,9 +1131,9 @@ class LiberoSpatialEnv:
         probe_name, qadr, dadr = None, None, None
         objects = getattr(inner, "objects_dict", {}) or {}
         for name in sorted(objects):
-            bid = self._id(_MJ_OBJ_BODY, objects[name].root_body)
+            bid = self._id(mujoco.mjtObj.mjOBJ_BODY, objects[name].root_body)
             jnt = int(model.body_jntadr[bid])
-            if jnt >= 0 and int(model.jnt_type[jnt]) == _MJ_JNT_FREE:
+            if jnt >= 0 and int(model.jnt_type[jnt]) == mujoco.mjtJoint.mjJNT_FREE:
                 probe_name, qadr, dadr = (
                     name,
                     int(model.jnt_qposadr[jnt]),
@@ -1087,7 +1143,10 @@ class LiberoSpatialEnv:
         if probe_name is None:
             raise ValueError("No free-jointed object available as a fiducial marker.")
 
-        saved = (data.qpos.copy(), data.qvel.copy(), data.act.copy(), float(data.time))
+        state_spec = mujoco.mjtState.mjSTATE_FULLPHYSICS
+        saved_state = np.empty(mujoco.mj_stateSize(model, state_spec))
+        mujoco.mj_getState(model, data, saved_state, state_spec)
+        saved_warmstart = data.qacc_warmstart.copy()
         hidden_world = calib.world_from_camera[:3, 3] - 2.0 * calib.world_from_camera[:3, 2]
 
         def render_with_marker_at(point_world: np.ndarray) -> np.ndarray:
@@ -1113,8 +1172,8 @@ class LiberoSpatialEnv:
                     rows, cols = np.nonzero(mask)
                     pixels[key] = (float(cols.mean()), float(rows.mean()))
         finally:
-            data.qpos[:], data.qvel[:], data.act[:] = saved[0], saved[1], saved[2]
-            data.time = saved[3]
+            mujoco.mj_setState(model, data, saved_state, state_spec)
+            data.qacc_warmstart[:] = saved_warmstart
             mujoco.mj_forward(model, data)
 
         directions = fiducial_directions(pixels, h, w, self._raw_is_bottom_up)

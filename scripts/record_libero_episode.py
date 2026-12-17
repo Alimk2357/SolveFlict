@@ -40,7 +40,11 @@ from solveflict.sim.libero_wrapper import (  # noqa: E402
     transform_points,
 )
 from solveflict.sim.metrics_logger import StepPhysics  # noqa: E402
-from solveflict.sim.openvla_policy import ClosedLoopHarness, OpenVLAPolicy  # noqa: E402
+from solveflict.sim.openvla_policy import (  # noqa: E402
+    ClosedLoopHarness,
+    OpenVLAPolicy,
+    enable_torch_determinism,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 AXIS_LENGTH_M = 0.10
@@ -74,20 +78,15 @@ class RecordingEnv:
         self._env.close()  # type: ignore[attr-defined]
 
 
-def _upright(obs: Observation, camera: str) -> np.ndarray:
-    image = np.asarray(obs.rgb[camera])
-    return image[::-1] if obs.cameras[camera].raw_is_bottom_up else image
-
-
 def _draw_axes(
-    image: Image.Image, obs: Observation, anchor_base_m: np.ndarray, scale: float
+    image: Image.Image, obs: Observation, anchor_base_m: np.ndarray, scale_uv: np.ndarray
 ) -> None:
     calib = obs.cameras["agentview"]
     points_base = np.vstack(
         [anchor_base_m] + [anchor_base_m + AXIS_LENGTH_M * np.array(a) for _, a, _ in AXES]
     )
     points_world = transform_points(obs.world_from_base, points_base)
-    uv = project_points(calib.intrinsic, calib.world_from_camera, points_world) * scale
+    uv = project_points(calib.intrinsic, calib.world_from_camera, points_world) * scale_uv
     if not np.all(np.isfinite(uv)):
         return
     draw = ImageDraw.Draw(image)
@@ -109,11 +108,12 @@ def compose_frame(
 ) -> np.ndarray:
     panels = []
     for camera in CAMERA_NAMES:
-        base = Image.fromarray(_upright(obs, camera)).convert("RGB")
-        scale = panel_px / base.width
+        base = Image.fromarray(obs.upright_rgb(camera)).convert("RGB")
+        # Panels are square, so u and v scale independently for non-square cameras.
+        scale_uv = np.array([panel_px / base.width, panel_px / base.height])
         panel = base.resize((panel_px, panel_px), Image.Resampling.BILINEAR)
         if camera == "agentview":
-            _draw_axes(panel, obs, anchor_base_m, scale)
+            _draw_axes(panel, obs, anchor_base_m, scale_uv)
         panels.append(np.asarray(panel))
     body = np.concatenate(panels, axis=1)
     bar = Image.new("RGB", (body.shape[1], 28), (20, 20, 20))
@@ -132,22 +132,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--camera-size", type=int, default=256)
     parser.add_argument("--panel-px", type=int, default=384)
     parser.add_argument("--fps", type=int, default=20)
-    parser.add_argument("--device", default="auto", help="auto | cuda:N | mps | cpu")
+    parser.add_argument(
+        "--device", default=None, help="auto | cuda:N | mps | cpu (default: config value)"
+    )
     parser.add_argument("--config", type=Path, default=REPO_ROOT / "configs" / "default.yaml")
     parser.add_argument(
         "--out", type=Path, default=REPO_ROOT / "results" / "smoke" / "wp03" / "videos"
     )
     return parser.parse_args(argv)
-
-
-def _resolve_device(device: str) -> str:
-    if device != "auto":
-        return device
-    import torch
-
-    if torch.cuda.is_available():
-        return "cuda:0"
-    return "mps" if torch.backends.mps.is_available() else "cpu"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -173,26 +165,29 @@ def main(argv: list[str] | None = None) -> int:
 
     frames: list[np.ndarray] = []
     anchor: list[np.ndarray] = []
-    counter = {"step": 0}
 
     def on_obs(obs: Observation, physics: StepPhysics | None) -> None:
         if not anchor:
             anchor.append(np.asarray(obs.ee_pos_base_m, dtype=np.float64))
-        step = counter["step"]
         flags = ""
         if physics is not None:
-            counter["step"] += 1
             flags = "  CONTACT" if physics.new_robot_contacts else ""
             flags += "  SUCCESS" if physics.success else ""
-        caption = f"task {args.task_id} | seed {seed} | step {step:3d}{flags} | {instruction}"
+        # obs.step_index is 0 for the t = 0 frame and k after the k-th controller step.
+        caption = (
+            f"task {args.task_id} | seed {seed} | step {obs.step_index:3d}{flags} | {instruction}"
+        )
         frames.append(compose_frame(obs, anchor[0], caption, args.panel_px))
 
-    policy = OpenVLAPolicy(
-        vla.model_id, vla.revision, device=_resolve_device(args.device), dtype=vla.dtype
-    )
-    harness = ClosedLoopHarness(RecordingEnv(env, on_obs), policy, telemetry=cfg.telemetry)
-    result = harness.run_episode(spec, instruction, None, seed=seed, episode_id="video")
-    env.close()
+    enable_torch_determinism()
+    try:
+        policy = OpenVLAPolicy(
+            vla.model_id, vla.revision, device=args.device or vla.device, dtype=vla.dtype
+        )
+        harness = ClosedLoopHarness(RecordingEnv(env, on_obs), policy, telemetry=cfg.telemetry)
+        result = harness.run_episode(spec, instruction, None, seed=seed, episode_id="video")
+    finally:
+        env.close()
 
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"{spec.scene_id}_seed{seed}.mp4"

@@ -58,7 +58,7 @@ models = [
 # remote code targets transformers 4.40.x, which conflicts with the Qwen3.5 `models` extra.
 # LIBERO itself is installed from https://github.com/Lifelong-Robot-Learning/LIBERO.
 libero-openvla = [
-  "numpy>=1.26,<2",
+  "numpy>=1.26,<3",  # WP-03 smoke pilot ran on numpy 2.5.5 + torch 2.15.0 (smoke_summary.json)
   "mujoco>=3.0,<3.3",  # robosuite 1.4.x breaks on MuJoCo 4 (joint-type enum asserts)
   "robosuite==1.4.1",
   "bddl>=1.0.1",
@@ -70,7 +70,9 @@ libero-openvla = [
   "accelerate>=0.30",
   "tokenizers==0.19.1",
   "timm==0.9.10",
-  "Pillow>=10.0",
+  "Pillow>=10.1",  # ImageFont.load_default(size=...) in record_libero_episode.py
+  "imageio>=2.31",  # MP4 writer for record_libero_episode.py
+  "imageio-ffmpeg>=0.4.9",
 ]
 eval = [
   "numpy>=1.26,<3",

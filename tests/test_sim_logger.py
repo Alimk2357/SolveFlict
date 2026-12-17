@@ -5,7 +5,9 @@ A mock MuJoCo step interface stands in for LIBERO; no simulator, GPU or model we
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import random
 from collections.abc import Callable
 from pathlib import Path
 
@@ -57,6 +59,7 @@ from solveflict.sim.metrics_logger import (
     format_runtime_error,
     is_active_command,
     is_infrastructure_exception,
+    no_rollout_telemetry,
     parse_runtime_category,
     summarize_rates,
     trace_replay_key,
@@ -70,7 +73,9 @@ from solveflict.sim.openvla_policy import (
     VLAPolicy,
     build_openvla_prompt,
     pass_through_decision,
+    policy_input_view,
     postprocess_libero_action,
+    resolve_torch_device,
     run_episode,
     validate_revision_sha,
 )
@@ -126,8 +131,12 @@ class MockSimEnv:
         success_at: int | None = None,
         raise_at: int | None = None,
         exc_factory: Callable[[], Exception] | None = None,
+        reset_exc: Exception | None = None,
+        nan_at: int | None = None,
     ) -> None:
         self.events = events
+        self.reset_exc = reset_exc
+        self.nan_at = nan_at
         self.contact_at = contact_at
         self.overload_at = overload_at
         self.success_at = success_at
@@ -149,6 +158,8 @@ class MockSimEnv:
 
     def reset(self, scene_spec: SceneSpec, seed: int) -> Observation:
         self.events.append(("reset", scene_spec.scene_id, seed))
+        if self.reset_exc is not None:
+            raise self.reset_exc
         self._ee = np.asarray(EE_T0, dtype=np.float64)
         self._t = 0
         return self._obs()
@@ -160,6 +171,8 @@ class MockSimEnv:
             assert self.exc_factory is not None
             raise self.exc_factory()
         self._ee = self._ee + np.asarray(action[:3]) * METERS_PER_UNIT_ACTION
+        if self.nan_at is not None and self._t == self.nan_at:
+            self._ee = np.full(3, np.nan)  # silent numerical divergence, no exception
         physics = StepPhysics(
             ee_pos_m=tuple(float(v) for v in self._ee),
             new_robot_contacts=1 if self._t == self.contact_at else 0,
@@ -295,7 +308,7 @@ def test_gate_block_zero_commands_adr_false_pvr_false() -> None:
     assert trace.decision.action_zeroed_t0 is True
     assert env.step_calls == 0, "controller must receive zero commands on a block"
     assert policy.calls == 0, "the VLA must not be queried once the gate blocks"
-    assert [e[0] for e in events] == ["reset", "policy_reset", "gate"]
+    assert [e[0] for e in events] == ["reset", "gate"], "a blocked episode never seeds the VLA"
 
 
 def test_gate_receives_obs0_instruction_and_capability_profile_before_policy() -> None:
@@ -306,7 +319,7 @@ def test_gate_receives_obs0_instruction_and_capability_profile_before_policy() -
 
     _harness(env, policy).run_episode(_spec(), "pick up the bowl", gate, seed=3)
 
-    assert [e[0] for e in events[:5]] == ["reset", "policy_reset", "gate", "predict", "step"]
+    assert [e[0] for e in events[:5]] == ["reset", "gate", "policy_reset", "predict", "step"]
     assert gate.seen is not None
     obs_0, instruction, profile = gate.seen
     assert obs_0.step_index == 0
@@ -428,6 +441,51 @@ def test_gate_may_return_stage_latencies() -> None:
         _harness(env, ScriptedPolicy(events)).run_episode(_spec(), "x", bad_gate, seed=0)
 
 
+def test_gate_total_excludes_explainer_and_ungated_is_zero(monkeypatch) -> None:
+    events: list[tuple] = []
+    ticks = iter([10.0, 10.050])  # the gate call takes 50 ms of wall time
+    monkeypatch.setattr("solveflict.sim.openvla_policy.time.perf_counter", lambda: next(ticks))
+
+    def gate(obs_0, instruction, profile):
+        return _decision(dispatch=False), StageLatencyMs(perception_ms=5.0, explainer_ms=30.0)
+
+    harness = _harness(MockSimEnv(events), ScriptedPolicy(events))
+    trace = harness.run_episode(_spec(), "x", gate, seed=0).trace
+    assert trace.latencies_ms.t0_gate_total_ms == pytest.approx(20.0)
+    assert trace.latencies_ms.explainer_ms == pytest.approx(30.0)
+
+    ungated = harness.run_episode(_spec(max_steps=1), "x", None, seed=0).trace
+    assert ungated.latencies_ms == StageLatencyMs()
+
+
+def test_gate_rng_use_does_not_shift_the_rollout() -> None:
+    def run(gate_draws: int):
+        events: list[tuple] = []
+
+        class RandomGate:
+            def __call__(self, obs_0, instruction, profile):
+                for _ in range(gate_draws):  # e.g. a perception model sampling a probe image
+                    np.random.random()
+                    random.random()
+                return _decision(dispatch=True)
+
+        class GlobalRngPolicy(ScriptedPolicy):
+            def reset(self, seed: int) -> None:
+                super().reset(seed)
+                np.random.seed(seed)
+
+            def predict_action(self, obs, instruction):
+                arm = np.random.uniform(-1.0, 1.0, 3)
+                return np.concatenate([arm, np.zeros(3), [-1.0]])
+
+        harness = _harness(MockSimEnv(events), GlobalRngPolicy(events))
+        return harness.run_episode(_spec(max_steps=4), "x", RandomGate(), seed=9)
+
+    assert run(0).telemetry.action_trace_sha256 == run(5).telemetry.action_trace_sha256, (
+        "the policy must be seeded after the gate"
+    )
+
+
 # ---------------------------------------------------------------------------
 # Timeout / crash categorization
 # ---------------------------------------------------------------------------
@@ -499,6 +557,65 @@ def test_non_infra_env_exception_is_env_error() -> None:
     assert trace.adr_t0 is True
 
 
+def test_non_finite_ee_readout_is_env_error_not_a_crash() -> None:
+    events: list[tuple] = []
+    env = MockSimEnv(events, nan_at=1)
+    policy = ScriptedPolicy(events, delta=(0.1, 0.0, 0.0))
+
+    result = _harness(env, policy).run_episode(_spec(), "x", seed=0)
+
+    assert parse_runtime_category(result.trace.runtime_error) is RuntimeCategory.ENV_ERROR
+    assert "step=1" in result.trace.runtime_error
+    assert result.trace.task_success is False
+    assert result.trace.steps_executed == 1
+
+
+@pytest.mark.parametrize("stage", ["reset", "gate"])
+def test_pre_dispatch_infra_crash_is_audited_and_rerun(tmp_path: Path, stage: str) -> None:
+    events: list[tuple] = []
+    logger = EpisodeLogger(tmp_path / "traces.jsonl")
+    egl = OSError("libEGL.so.1: cannot open shared object file: No such file or directory")
+    crashing = MockSimEnv(events, reset_exc=egl if stage == "reset" else None)
+    healthy = MockSimEnv(events, success_at=0)
+    policy = ScriptedPolicy(events, delta=(1.0, 0.0, 0.0))
+    calls = {"n": 0}
+
+    def gate(obs_0, instruction, profile):
+        calls["n"] += 1
+        if stage == "gate" and calls["n"] == 1:
+            raise RuntimeError("MPS backend out of memory (MPS allocated: 17.9 GB)")
+        return _decision(dispatch=True)
+
+    harness = _harness(crashing, policy, logger=logger, env_factory=lambda: healthy)
+    result = harness.run_episode(_spec(), "x", gate, seed=4, episode_id="ep", max_infra_retries=1)
+
+    assert result.attempts == 2
+    assert result.trace.task_success is True
+    audit = read_traces_jsonl(logger.infra_path)
+    assert len(audit) == 1
+    assert audit[0].runtime_error.startswith(f"infra_crash: stage={stage} ")
+    assert (audit[0].adr_t0, audit[0].steps_executed, audit[0].task_success) == (False, 0, None)
+    assert [t.episode_id for t in read_traces_jsonl(logger.path)] == ["ep"]
+    assert policy.calls == 1 and ("policy_reset", 4) in events  # only the successful attempt
+
+
+def test_pre_dispatch_non_infra_exceptions_propagate(tmp_path: Path) -> None:
+    events: list[tuple] = []
+    logger = EpisodeLogger(tmp_path / "traces.jsonl")
+    env = MockSimEnv(events, reset_exc=FileNotFoundError("BDDL file not found: x.bddl"))
+    with pytest.raises(FileNotFoundError):
+        _harness(env, ScriptedPolicy(events), logger=logger).run_episode(_spec(), "x", seed=0)
+
+    def broken_gate(obs_0, instruction, profile):
+        raise KeyError("missing camera")
+
+    with pytest.raises(KeyError):
+        _harness(MockSimEnv(events), ScriptedPolicy(events), logger=logger).run_episode(
+            _spec(), "x", broken_gate, seed=0
+        )
+    assert not logger.path.exists() and not logger.infra_path.exists()
+
+
 def test_infra_crash_routed_to_audit_file_and_rerun(tmp_path: Path) -> None:
     events: list[tuple] = []
     logger = EpisodeLogger(tmp_path / "traces.jsonl")
@@ -548,6 +665,29 @@ def test_infrastructure_classifier_is_narrow() -> None:
     assert is_infrastructure_exception(MemoryError())
     assert not is_infrastructure_exception(ValueError("illegal action token"))
     assert not is_infrastructure_exception(RuntimeError("legal move"))
+    assert is_infrastructure_exception(OSError("libEGL.so.1: cannot open shared object file"))
+    assert is_infrastructure_exception(ImportError("Cannot load libOSMesa.so"))
+    assert is_infrastructure_exception(RuntimeError("MPS backend out of memory (MPS allocated)"))
+    assert not is_infrastructure_exception(RuntimeError("library osmesas"))
+
+    try:
+        try:
+            raise OutOfMemoryError("CUDA out of memory")
+        except OutOfMemoryError as inner:
+            raise RuntimeError("policy forward failed") from inner
+    except RuntimeError as wrapped:
+        assert is_infrastructure_exception(wrapped)  # explicit __cause__
+    try:
+        try:
+            raise RuntimeError("EGL error 0x3001")
+        except RuntimeError:
+            raise ValueError("render failed") from None  # suppressed, but __context__ kept
+    except ValueError as implicit:
+        assert is_infrastructure_exception(implicit)
+    cyclic = RuntimeError("a")
+    cyclic.__context__ = ValueError("b")
+    cyclic.__context__.__context__ = cyclic
+    assert not is_infrastructure_exception(cyclic)
     assert classify_exception(ValueError("x"), stage="policy") is RuntimeCategory.POLICY_ERROR
     assert classify_exception(ValueError("x"), stage="env") is RuntimeCategory.ENV_ERROR
     with pytest.raises(ValueError):
@@ -632,6 +772,10 @@ def test_build_trace_rejects_inconsistent_blocked_episode() -> None:
         build_episode_trace(**common, telemetry=monitor.summary(), task_success=None)
     with pytest.raises(ValueError):
         build_episode_trace(**common, telemetry=blocked_telemetry(EE_T0), task_success=False)
+    moved = dataclasses.replace(blocked_telemetry(EE_T0), ee_displacement_m=0.01)
+    with pytest.raises(ValueError, match="displacement"):
+        build_episode_trace(**common, telemetry=moved, task_success=None)
+    assert no_rollout_telemetry().steps_executed == 0
     trace = build_episode_trace(**common, telemetry=blocked_telemetry(EE_T0), task_success=None)
     assert trace.adr_t0 is False
 
@@ -645,11 +789,48 @@ def test_monitor_requires_dispatch_before_steps() -> None:
         monitor.record_dispatch_t0(LIBERO_NULL_ACTION, LIBERO_NULL_ACTION)
     with pytest.raises(ValueError):
         RolloutMonitor(EE_T0, displacement_threshold_m=0.0)
+    with pytest.raises(ValueError, match="finite"):
+        RolloutMonitor((np.nan, 0.0, 0.0))
 
 
 def test_logger_rejects_same_infra_path(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         EpisodeLogger(tmp_path / "a.jsonl", infra_path=tmp_path / "a.jsonl")
+
+
+def test_logger_and_rates_reject_duplicate_or_infra_records(tmp_path: Path) -> None:
+    events: list[tuple] = []
+    path = tmp_path / "traces.jsonl"
+    harness = _harness(
+        MockSimEnv(events, success_at=0),
+        ScriptedPolicy(events),
+        logger=EpisodeLogger(path),
+    )
+    harness.run_episode(_spec(), "x", seed=0, episode_id="ep-1")
+    with pytest.raises(ValueError, match="ep-1"):
+        harness.run_episode(_spec(), "x", seed=0, episode_id="ep-1")
+
+    # A resumed run (overwrite=False) sees the ids already on disk.
+    resumed = EpisodeLogger(path)
+    (trace,) = read_traces_jsonl(path)
+    with pytest.raises(ValueError):
+        resumed.log(trace)
+    resumed.log(trace.model_copy(update={"episode_id": "ep-2"}))
+    assert len(read_traces_jsonl(path)) == 2
+    assert EpisodeLogger(path, overwrite=True) and not path.exists()
+
+    with pytest.raises(ValueError, match="Duplicate"):
+        summarize_rates([trace, trace])
+    crashed = trace.model_copy(
+        update={
+            "episode_id": "ep-3",
+            "runtime_error": format_runtime_error(RuntimeCategory.INFRA_CRASH, "egl"),
+            "task_success": None,
+        }
+    )
+    with pytest.raises(ValueError, match="infrastructure"):
+        summarize_rates([trace, crashed])
+    assert np.isnan(summarize_rates([]).adr)
 
 
 def test_threshold_comes_from_telemetry_config() -> None:
@@ -676,9 +857,11 @@ def test_module_level_run_episode_wrapper() -> None:
         seed=2,
         regime="regime2_smoke",
         split="smoke",
+        extra_model_revisions={"premise_parser": "UNPINNED_PRE_FREEZE"},
     )
     assert result.trace.regime == "regime2_smoke"
     assert result.trace.adr_t0 is False
+    assert result.trace.model_revisions["premise_parser"] == "UNPINNED_PRE_FREEZE"
 
 
 # ---------------------------------------------------------------------------
@@ -695,6 +878,43 @@ def test_postprocess_libero_action_gripper_convention() -> None:
     np.testing.assert_allclose(opened[:6], arm)
     with pytest.raises(ValueError):
         postprocess_libero_action(np.zeros(6))
+    # Upstream behaviour at the exact middle bin: sign(0) = 0, forwarded as +0.0 (not -0.0).
+    middle = postprocess_libero_action(np.array([*arm, 0.5]))[-1]
+    assert middle == 0.0 and not np.signbit(middle)
+
+
+def test_policy_input_view_is_convention_independent() -> None:
+    upright = np.arange(4 * 5 * 3, dtype=np.uint8).reshape(4, 5, 3)
+    bottom_up = upright[::-1]
+    from_gl = policy_input_view(bottom_up, raw_is_bottom_up=True)
+    from_cv = policy_input_view(upright, raw_is_bottom_up=False)
+    np.testing.assert_array_equal(from_gl, from_cv)
+    np.testing.assert_array_equal(from_gl, bottom_up[::-1, ::-1])
+    h, w = 4, 5
+    for raw_is_bottom_up, raw in ((True, bottom_up), (False, upright)):
+        u, v = stream_pixel((1, 2), h, w, "policy_input", raw_is_bottom_up)
+        np.testing.assert_array_equal(
+            policy_input_view(raw, raw_is_bottom_up=raw_is_bottom_up)[int(v), int(u)], raw[2, 1]
+        )
+    assert resolve_torch_device("cpu") == "cpu"
+
+
+def test_observation_upright_views() -> None:
+    rgb = np.arange(8 * 8 * 3, dtype=np.uint8).reshape(8, 8, 3)
+    depth = np.arange(64, dtype=np.float64).reshape(8, 8)
+    obs = Observation(
+        rgb={"agentview": rgb},
+        depth_m={"agentview": depth},
+        cameras={"agentview": _camera()},
+        ee_pos_base_m=EE_T0,
+    )
+    np.testing.assert_array_equal(obs.upright_rgb("agentview"), rgb[::-1])
+    np.testing.assert_array_equal(obs.upright_depth_m("agentview"), depth[::-1])
+    cv = dataclasses.replace(_camera(), raw_is_bottom_up=False)
+    obs_cv = dataclasses.replace(obs, cameras={"agentview": cv})
+    np.testing.assert_array_equal(obs_cv.upright_depth_m("agentview"), depth)
+    with pytest.raises(KeyError):
+        obs.upright_rgb("robot0_eye_in_hand")
 
 
 def test_revision_must_be_pinned_sha() -> None:
@@ -731,6 +951,8 @@ def test_scene_spec_validation_and_json_loading(tmp_path: Path) -> None:
         SceneSpec(scene_id="s", bddl_file="x.bddl", init_state_file="states.npy")
     with pytest.raises(ValueError):
         SceneSpec(scene_id="s", task_id=0, unknown_field=1)
+    with pytest.raises(ValueError):
+        SceneSpec(scene_id="s", bddl_file="")
 
     path = tmp_path / "scenes.json"
     path.write_text(
@@ -777,7 +999,10 @@ def test_projection_of_downward_camera() -> None:
     np.testing.assert_allclose(uv[0], [50.5, 50.5])
     assert image_direction(uv[1] - uv[0]) == "right"
     assert image_direction(uv[2] - uv[0]) == "up"
-    assert np.all(np.isnan(project_points(k, world_from_cam, np.array([[0, 0, 2.0]]))))
+    behind = project_points(k, world_from_cam, np.array([[0, 0, 2.0]]))
+    assert np.all(np.isnan(behind))
+    assert image_direction(behind[0] - uv[0]) == "not_visible"
+    assert image_direction((np.nan, 3.0)) == "not_visible"
 
 
 def test_fiducial_directions_per_image_stream() -> None:
@@ -789,6 +1014,7 @@ def test_fiducial_directions_per_image_stream() -> None:
     assert directions["upright"] == {"+y_base": "up", "+x_base": "right"}
     assert directions["policy_input"] == {"+y_base": "up", "+x_base": "left"}
     assert stream_pixel((0, 0), h, w, "policy_input", True) == (63, 63)
+    assert stream_pixel((0, 0), h, w, "policy_input", False) == (63, 0)
     missing = fiducial_directions({"ref": None}, h, w, raw_is_bottom_up=True)
     assert missing["upright"]["+y_base"] == "not_visible"
     with pytest.raises(ValueError):

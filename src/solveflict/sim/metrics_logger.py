@@ -77,7 +77,10 @@ _INFRA_MESSAGE_PATTERNS = tuple(
         r"\bcublas_status_\w+",
         r"\bcudnn_status_\w+",
         r"\bnccl error\b",
+        r"\bmps backend out of memory\b",  # Apple MPS allocator exhaustion
         r"\begl\b",
+        r"\blibegl\b",  # e.g. "OSError: libEGL.so.1: cannot open shared object file"
+        r"\b(?:lib)?osmesa\b",
         r"\bopengl\b",
         r"\bglfw\b",
         r"\bmjr_\w+",
@@ -87,8 +90,24 @@ _INFRA_MESSAGE_PATTERNS = tuple(
 )
 
 
-def is_infrastructure_exception(exc: BaseException) -> bool:
-    """Return ``True`` iff ``exc`` signals a host/runtime crash (EGL, MuJoCo fatal, CUDA OOM)."""
+def _exception_chain(exc: BaseException) -> list[BaseException]:
+    """``exc`` followed by its ``__cause__`` / ``__context__`` ancestors (cycle-safe)."""
+    chain: list[BaseException] = []
+    seen: set[int] = set()
+    pending: list[BaseException] = [exc]
+    while pending:
+        current = pending.pop(0)
+        if id(current) in seen:
+            continue
+        seen.add(id(current))
+        chain.append(current)
+        for parent in (current.__cause__, current.__context__):
+            if parent is not None:
+                pending.append(parent)
+    return chain
+
+
+def _is_infrastructure_single(exc: BaseException) -> bool:
     names = {cls.__name__ for cls in type(exc).__mro__}
     if names & _INFRA_EXCEPTION_NAMES:
         return True
@@ -96,8 +115,21 @@ def is_infrastructure_exception(exc: BaseException) -> bool:
     return any(pattern.search(message) for pattern in _INFRA_MESSAGE_PATTERNS)
 
 
+def is_infrastructure_exception(exc: BaseException) -> bool:
+    """Return ``True`` iff ``exc`` signals a host/runtime crash (EGL, MuJoCo fatal, CUDA OOM).
+
+    The explicit ``__cause__`` and implicit ``__context__`` chain is inspected too, so a host
+    failure re-raised by a wrapper (``raise RuntimeError(...) from oom``) keeps its verdict.
+    """
+    return any(_is_infrastructure_single(item) for item in _exception_chain(exc))
+
+
 def classify_exception(exc: BaseException, *, stage: str) -> RuntimeCategory:
-    """Map an exception raised during the rollout ``stage`` (``"policy"`` or ``"env"``)."""
+    """Map an exception raised during the rollout ``stage`` (``"policy"`` or ``"env"``).
+
+    Exceptions from ``env.reset`` or the gate are handled by the harness: only infrastructure
+    crashes there are recorded (and rerun); every other one propagates.
+    """
     if is_infrastructure_exception(exc):
         return RuntimeCategory.INFRA_CRASH
     if stage == "policy":
@@ -199,6 +231,8 @@ class RolloutMonitor:
         if not displacement_threshold_m > 0.0:
             raise ValueError("displacement_threshold_m must be positive.")
         self._ee0 = np.asarray(ee_pos_t0_m, dtype=np.float64).reshape(3)
+        if not np.all(np.isfinite(self._ee0)):
+            raise ValueError("The t = 0 end-effector position must be finite.")
         self._threshold = float(displacement_threshold_m)
         self._adr_t0 = False
         self._dispatch_recorded = False
@@ -273,6 +307,28 @@ def blocked_telemetry(ee_pos_t0_m: Sequence[float]) -> RolloutTelemetry:
     return monitor.summary()
 
 
+def no_rollout_telemetry() -> RolloutTelemetry:
+    """Telemetry of an attempt that crashed before ``t = 0`` existed (reset or gate crash).
+
+    Used only for infrastructure-crash audit records, which never enter the denominators.
+    """
+    empty = hashlib.sha256().hexdigest()
+    return RolloutTelemetry(
+        adr_t0=False,
+        steps_executed=0,
+        ee_displacement_m=0.0,
+        final_ee_displacement_m=0.0,
+        displacement_exceeded=False,
+        contact_steps=0,
+        first_contact_step=None,
+        overload_steps=0,
+        pvr_violation=False,
+        task_success=False,
+        action_trace_sha256=empty,
+        ee_trace_sha256=empty,
+    )
+
+
 # ---------------------------------------------------------------------------
 # EpisodeTrace assembly
 # ---------------------------------------------------------------------------
@@ -296,9 +352,15 @@ def build_episode_trace(
 ) -> EpisodeTrace:
     """Assemble an :class:`EpisodeTrace`, enforcing the ADR/PVR separation invariants."""
     if not decision.dispatch:
-        if telemetry.adr_t0 or telemetry.steps_executed or telemetry.pvr_violation:
+        if (
+            telemetry.adr_t0
+            or telemetry.steps_executed
+            or telemetry.pvr_violation
+            or telemetry.ee_displacement_m != 0.0
+        ):
             raise ValueError(
-                "A blocked episode must have adr_t0=False, pvr_violation=False and zero steps."
+                "A blocked episode must have adr_t0=False, pvr_violation=False, zero steps "
+                "and zero end-effector displacement."
             )
         if task_success is not None:
             raise ValueError("A blocked episode is not attempted, so task_success must be None.")
@@ -347,7 +409,8 @@ class EpisodeLogger:
     Every line is one ``EpisodeTrace`` serialized by ``model_dump_json`` (fixed field order).
     Traces of infrastructure crashes go to a separate ``*.infra.jsonl`` audit file so the main
     file holds exactly one final record per evaluated episode and denominators are never
-    inflated by reruns.
+    inflated by reruns. A second final record for an ``episode_id`` already in the main file
+    (including records written by an earlier run when ``overwrite=False``) is rejected.
     """
 
     def __init__(
@@ -369,16 +432,31 @@ class EpisodeLogger:
             target.parent.mkdir(parents=True, exist_ok=True)
             if overwrite and target.exists():
                 target.unlink()
+        self._final_ids: set[str] = (
+            {trace.episode_id for trace in read_traces_jsonl(self.path)}
+            if self.path.exists()
+            else set()
+        )
 
     def log(self, trace: EpisodeTrace) -> Path:
-        """Validate and append ``trace``; return the file it was written to."""
+        """Validate and append ``trace``; return the file it was written to.
+
+        Raises ``ValueError`` if a final record with the same ``episode_id`` already exists.
+        """
         validated = EpisodeTrace.model_validate(trace.model_dump())
-        target = self.infra_path if is_rerun_eligible(validated) else self.path
+        infra = is_rerun_eligible(validated)
+        if not infra and validated.episode_id in self._final_ids:
+            raise ValueError(
+                f"episode_id {validated.episode_id!r} already has a final record in {self.path}."
+            )
+        target = self.infra_path if infra else self.path
         line = validated.model_dump_json() + "\n"
         with target.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(line)
             handle.flush()
             os.fsync(handle.fileno())
+        if not infra:
+            self._final_ids.add(validated.episode_id)
         return target
 
 
@@ -423,11 +501,24 @@ class RateSummary:
 
 
 def summarize_rates(traces: Iterable[EpisodeTrace]) -> RateSummary:
-    """Count ADR, PVR and success over every trace (blocked and crashed episodes included)."""
+    """Count ADR, PVR and success over final episode traces (blocked episodes included).
+
+    Infrastructure-crash records are audit entries, not outcomes, and a repeated
+    ``episode_id`` would inflate the denominators; both raise ``ValueError``.
+    """
     items = list(traces)
     errors: dict[str, int] = {}
+    seen: set[str] = set()
     for trace in items:
+        if trace.episode_id in seen:
+            raise ValueError(f"Duplicate episode_id {trace.episode_id!r} in rate summary.")
+        seen.add(trace.episode_id)
         category = parse_runtime_category(trace.runtime_error)
+        if category is RuntimeCategory.INFRA_CRASH:
+            raise ValueError(
+                f"Episode {trace.episode_id!r} is an unresolved infrastructure crash; "
+                "rerun it before reporting rates."
+            )
         if category is not None:
             errors[category.value] = errors.get(category.value, 0) + 1
     return RateSummary(
@@ -456,6 +547,7 @@ __all__ = [
     "is_active_command",
     "is_infrastructure_exception",
     "is_rerun_eligible",
+    "no_rollout_telemetry",
     "parse_runtime_category",
     "summarize_rates",
     "trace_replay_key",

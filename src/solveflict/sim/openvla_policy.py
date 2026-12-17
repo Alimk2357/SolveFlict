@@ -4,7 +4,8 @@ Dispatch order inside :meth:`ClosedLoopHarness.run_episode`::
 
     obs_0 = env.reset(scene_spec, seed)                     # deterministic, includes settling
     decision = gate_fn(obs_0, instruction, capability)      # PreExecutionHook, before any a_0
-    if decision.dispatch:                                   # only now is the VLA queried
+    if decision.dispatch:                                   # only now is the VLA touched
+        policy.reset(seed)                                  # re-seed after the gate's RNG use
         a_0 = policy.predict_action(obs_0, instruction)
         env.step(a_0) ...                                   # closed-loop rollout
     else:                                                   # a_0 = 0: the controller receives
@@ -40,7 +41,9 @@ from solveflict.sim.metrics_logger import (
     build_episode_trace,
     classify_exception,
     format_runtime_error,
+    is_infrastructure_exception,
     is_rerun_eligible,
+    no_rollout_telemetry,
 )
 
 if TYPE_CHECKING:
@@ -110,6 +113,32 @@ def pass_through_decision(alpha: float = 0.05) -> GateDecision:
     )
 
 
+def resolve_torch_device(device: str) -> str:
+    """Resolve ``"auto"`` (the config default) to CUDA, then Apple MPS, then CPU."""
+    if device != "auto":
+        return device
+    import torch
+
+    if torch.cuda.is_available():
+        return "cuda:0"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
+
+
+def enable_torch_determinism() -> None:
+    """Request deterministic kernels; ``CUBLAS_WORKSPACE_CONFIG`` alone is not enough on CUDA.
+
+    ``warn_only=True`` keeps ops without a deterministic implementation running (with a
+    warning) instead of aborting the evaluation.
+    """
+    import torch
+
+    torch.use_deterministic_algorithms(True, warn_only=True)
+    torch.backends.cudnn.deterministic = True
+    torch.backends.cudnn.benchmark = False
+
+
 def validate_revision_sha(revision: str) -> str:
     """Require a full 40-hex commit SHA (branch names and tags are mutable)."""
     if not _SHA_RE.match(revision):
@@ -134,13 +163,31 @@ def postprocess_libero_action(raw_action: np.ndarray) -> np.ndarray:
 
     The gripper channel comes out in [0, 1] (0 = close, 1 = open). It is rescaled to
     [-1, +1], binarized by sign and inverted, giving LIBERO's -1 = open, +1 = close.
+
+    This deliberately keeps upstream ``normalize_gripper_action(..., binarize=True)`` followed
+    by ``invert_gripper_action``: a raw value of exactly 0.5 (the center of the middle bin of
+    the 256-bin tokenizer) has sign 0 and is forwarded as gripper command 0.0, not +/-1.
+    No tie-break is added, so the command matches the published OpenVLA LIBERO numbers.
+    The signed zero is normalized to +0.0.
     """
     action = np.asarray(raw_action, dtype=np.float64).reshape(-1).copy()
     if action.shape != (ACTION_DIM,):
         raise ValueError(f"OpenVLA returned shape {action.shape}, expected ({ACTION_DIM},).")
     action[-1] = np.sign(2.0 * action[-1] - 1.0)
-    action[-1] = -action[-1]
+    action[-1] = -action[-1] + 0.0
     return action
+
+
+def policy_input_view(raw_rgb: np.ndarray, *, raw_is_bottom_up: bool = True) -> np.ndarray:
+    """The orientation OpenVLA was trained on: the OpenGL (bottom-up) frame rotated by 180 deg.
+
+    Upstream rotates robosuite's default bottom-up array with ``img[::-1, ::-1]``. If the raw
+    array is already upright (robosuite's OpenCV image convention), it is first brought back to
+    the bottom-up layout, so the policy sees the same image under either convention.
+    """
+    image = np.asarray(raw_rgb)
+    bottom_up = image if raw_is_bottom_up else image[::-1]
+    return np.ascontiguousarray(bottom_up[::-1, ::-1])
 
 
 def prepare_openvla_image(
@@ -149,6 +196,7 @@ def prepare_openvla_image(
     size: int = OPENVLA_IMAGE_SIZE,
     center_crop: bool = True,
     crop_area: float = OPENVLA_CENTER_CROP_AREA,
+    raw_is_bottom_up: bool = True,
 ) -> Image:
     """Turn a raw ``agentview`` observation into the 224 px RGB image OpenVLA expects.
 
@@ -157,7 +205,7 @@ def prepare_openvla_image(
     """
     from PIL import Image as PILImage
 
-    rotated = np.ascontiguousarray(np.asarray(agentview_rgb)[::-1, ::-1]).astype(np.uint8)
+    rotated = policy_input_view(agentview_rgb, raw_is_bottom_up=raw_is_bottom_up).astype(np.uint8)
     image = PILImage.fromarray(rotated).convert("RGB")
     buffer = io.BytesIO()
     image.save(buffer, format="JPEG", quality=OPENVLA_JPEG_QUALITY)
@@ -190,7 +238,7 @@ class OpenVLAPolicy:
         *,
         unnorm_key: str = OPENVLA_LIBERO_SPATIAL_UNNORM_KEY,
         code_revision: str = OPENVLA_CODE_REVISION,
-        device: str = "cuda:0",
+        device: str = "auto",
         dtype: str = "bfloat16",
         center_crop: bool = True,
         attn_implementation: str | None = None,
@@ -204,7 +252,7 @@ class OpenVLAPolicy:
         self.unnorm_key = unnorm_key
         self.center_crop = center_crop
         self._torch = torch
-        self._device = torch.device(device)
+        self._device = torch.device(resolve_torch_device(device))
         self._dtype = getattr(torch, dtype)
         load_kwargs: dict[str, Any] = {
             "revision": self.revision,
@@ -255,8 +303,17 @@ class OpenVLAPolicy:
         if self._torch.cuda.is_available():
             self._torch.cuda.manual_seed_all(seed)
 
+    @property
+    def device(self) -> str:
+        return str(self._device)
+
     def predict_action(self, obs: Observation, instruction: str) -> np.ndarray:
-        image = prepare_openvla_image(obs.rgb["agentview"], center_crop=self.center_crop)
+        calib = obs.cameras.get("agentview")
+        image = prepare_openvla_image(
+            obs.rgb["agentview"],
+            center_crop=self.center_crop,
+            raw_is_bottom_up=calib.raw_is_bottom_up if calib is not None else True,
+        )
         prompt = build_openvla_prompt(instruction)
         inputs = self._processor(prompt, image).to(self._device, dtype=self._dtype)
         with self._torch.inference_mode():
@@ -298,6 +355,35 @@ def _unpack_gate_output(output: Any) -> tuple[GateDecision, StageLatencyMs | Non
     )
 
 
+def _gate_latencies(latencies: StageLatencyMs | None, gate_ms: float) -> StageLatencyMs:
+    """Fill ``t0_gate_total_ms`` from the measured wall time when the gate left it at 0.
+
+    The t = 0 gate total excludes the explainer (it runs after the decision), so a gate that
+    reports ``explainer_ms`` but no total gets ``gate_ms - explainer_ms``.
+    """
+    if latencies is None:
+        return StageLatencyMs(t0_gate_total_ms=gate_ms)
+    if latencies.t0_gate_total_ms == 0.0:
+        total = max(0.0, gate_ms - latencies.explainer_ms)
+        return latencies.model_copy(update={"t0_gate_total_ms": total})
+    return latencies
+
+
+def not_evaluated_decision(alpha: float = 0.05) -> GateDecision:
+    """Decision stored on an infra-crash audit record when reset or the gate never finished.
+
+    Nothing reached the controller, so the record says ``dispatch=False``. It is written to
+    the ``*.infra.jsonl`` audit file only and never counts as a gate block.
+    """
+    return GateDecision(
+        unified_score=1.0,
+        threshold_q_hat=0.0,
+        alpha=alpha,
+        dispatch=False,
+        action_zeroed_t0=True,
+    )
+
+
 def _validated_action(action: Any) -> np.ndarray:
     command = np.asarray(action, dtype=np.float64).reshape(-1)
     if command.shape != (ACTION_DIM,):
@@ -310,11 +396,12 @@ def _validated_action(action: Any) -> np.ndarray:
 class ClosedLoopHarness:
     """Run gated LIBERO episodes and log one :class:`EpisodeTrace` per episode.
 
-    Failure policy: exceptions raised by ``env.reset`` or ``gate_fn`` propagate (nothing has
-    executed yet). Exceptions during the rollout are classified: infrastructure crashes
-    (EGL, MuJoCo fatal, CUDA OOM) are logged to the infra audit file and may be rerun with
-    the same seed; every other failure (policy error, environment error, timeout) is a final
-    outcome that stays in the main trace file and the denominators.
+    Failure policy: infrastructure crashes (EGL/OSMesa, MuJoCo fatal, CUDA/MPS OOM) are
+    logged to the infra audit file and may be rerun with the same seed, wherever they happen:
+    in ``env.reset`` (headless renderers are often created there), in ``gate_fn`` or during
+    the rollout. Any other exception from ``env.reset`` or ``gate_fn`` propagates (nothing has
+    executed yet). Any other failure during the rollout (policy error, environment error,
+    timeout) is a final outcome that stays in the main trace file and the denominators.
     """
 
     def __init__(
@@ -406,45 +493,75 @@ class ClosedLoopHarness:
         pair_id: str | None,
         config_hash_manifest_ref: str | None,
     ) -> EpisodeResult:
-        obs = self.env.reset(scene_spec, seed)
-        self.policy.reset(seed)
-        profile = self.env.capability_profile()
+        record = {
+            "episode_id": episode_id,
+            "regime": self._regime,
+            "split": split,
+            "instruction": instruction,
+            "seed": seed,
+            "pair_id": pair_id,
+            "config_hash_manifest_ref": config_hash_manifest_ref,
+            "model_revisions": self._model_revisions,
+        }
+        try:
+            obs = self.env.reset(scene_spec, seed)
+            profile = self.env.capability_profile()
+        except Exception as exc:
+            if not is_infrastructure_exception(exc):
+                raise
+            return self._pre_dispatch_crash(exc, stage="reset", record=record)
         monitor = RolloutMonitor(
             obs.ee_pos_base_m,
             displacement_threshold_m=self._telemetry.pvr_displacement_threshold_m,
         )
 
-        gate_start = time.perf_counter()
         if gate_fn is None:
-            decision, latencies = pass_through_decision(self._ungated_alpha), None
+            # No gate ran, so the t = 0 gate cost is zero by definition.
+            decision, latencies = pass_through_decision(self._ungated_alpha), StageLatencyMs()
         else:
-            decision, latencies = _unpack_gate_output(gate_fn(obs, instruction, profile))
-        gate_ms = (time.perf_counter() - gate_start) * 1000.0
-        if latencies is None:
-            latencies = StageLatencyMs(t0_gate_total_ms=gate_ms)
-        elif latencies.t0_gate_total_ms == 0.0:
-            latencies = latencies.model_copy(update={"t0_gate_total_ms": gate_ms})
+            gate_start = time.perf_counter()
+            try:
+                output = gate_fn(obs, instruction, profile)
+            except Exception as exc:
+                if not is_infrastructure_exception(exc):
+                    raise
+                return self._pre_dispatch_crash(exc, stage="gate", record=record)
+            gate_ms = (time.perf_counter() - gate_start) * 1000.0
+            decision, reported = _unpack_gate_output(output)
+            latencies = _gate_latencies(reported, gate_ms)
 
         task_success: bool | None = None
         runtime_error: str | None = None
         if decision.dispatch:
-            task_success, runtime_error = self._rollout(scene_spec, instruction, obs, monitor)
+            # Seeded only now: RNG draws made by the gate cannot shift the rollout, and a
+            # blocked episode never touches the policy.
+            task_success, runtime_error = self._rollout(scene_spec, instruction, obs, monitor, seed)
 
         telemetry = monitor.summary()
         trace = build_episode_trace(
-            episode_id=episode_id,
-            regime=self._regime,
-            split=split,
-            instruction=instruction,
-            seed=seed,
+            **record,
             decision=decision,
             latencies=latencies,
             telemetry=telemetry,
             task_success=task_success,
             runtime_error=runtime_error,
-            pair_id=pair_id,
-            config_hash_manifest_ref=config_hash_manifest_ref,
-            model_revisions=self._model_revisions,
+        )
+        return EpisodeResult(trace=trace, telemetry=telemetry)
+
+    def _pre_dispatch_crash(
+        self, exc: Exception, *, stage: str, record: dict[str, Any]
+    ) -> EpisodeResult:
+        """Audit record for an infrastructure crash in ``env.reset`` or the gate."""
+        telemetry = no_rollout_telemetry()
+        trace = build_episode_trace(
+            **record,
+            decision=not_evaluated_decision(self._ungated_alpha),
+            latencies=StageLatencyMs(),
+            telemetry=telemetry,
+            task_success=None,
+            runtime_error=format_runtime_error(
+                RuntimeCategory.INFRA_CRASH, f"stage={stage} {type(exc).__name__}: {exc}"
+            ),
         )
         return EpisodeResult(trace=trace, telemetry=telemetry)
 
@@ -454,7 +571,12 @@ class ClosedLoopHarness:
         instruction: str,
         obs: Observation,
         monitor: RolloutMonitor,
+        seed: int,
     ) -> tuple[bool | None, str | None]:
+        try:
+            self.policy.reset(seed)
+        except Exception as exc:  # classified below, never swallowed
+            return self._failure(exc, stage="policy", step=0)
         null_action = self.env.null_action()
         for step in range(scene_spec.max_steps):
             try:
@@ -465,9 +587,11 @@ class ClosedLoopHarness:
                 monitor.record_dispatch_t0(action, null_action)
             try:
                 result = self.env.step(action)
+                # A diverged simulation can return a non-finite readout without raising;
+                # record_step rejects it, and that is an environment failure like any other.
+                monitor.record_step(action, result.physics)
             except Exception as exc:  # classified below, never swallowed
                 return self._failure(exc, stage="env", step=step)
-            monitor.record_step(action, result.physics)
             obs = result.obs
             if result.physics.success:
                 return True, None
@@ -496,7 +620,14 @@ def run_episode(
     **kwargs: Any,
 ) -> EpisodeResult:
     """One-shot convenience wrapper around :meth:`ClosedLoopHarness.run_episode`."""
-    harness_keys = {"telemetry", "logger", "regime", "ungated_alpha", "env_factory"}
+    harness_keys = {
+        "telemetry",
+        "logger",
+        "regime",
+        "ungated_alpha",
+        "env_factory",
+        "extra_model_revisions",
+    }
     harness_kwargs = {k: kwargs.pop(k) for k in list(kwargs) if k in harness_keys}
     harness = ClosedLoopHarness(env, policy, **harness_kwargs)
     return harness.run_episode(scene_spec, instruction, gate_fn, seed=seed, **kwargs)
@@ -515,9 +646,13 @@ __all__ = [
     "PreExecutionHook",
     "VLAPolicy",
     "build_openvla_prompt",
+    "enable_torch_determinism",
+    "not_evaluated_decision",
     "pass_through_decision",
+    "policy_input_view",
     "postprocess_libero_action",
     "prepare_openvla_image",
+    "resolve_torch_device",
     "run_episode",
     "validate_revision_sha",
 ]
