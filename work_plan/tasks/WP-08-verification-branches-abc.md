@@ -50,6 +50,10 @@ Implement all three parallel conflict verification branches (`Branch A`, `Branch
 2. **Switchable Sub-Components (for RQ2 Ablations):** Expose explicit boolean feature flags (`enable_nli`, `enable_uncertainty_band`, `symbolic_only`) in the branch runner so `WP-15` runs clean ablations without editing branch logic after `WP-10` hash freeze!
 3. **Witness Exactness:** Every violation must populate all 4 fields of `WitnessTuple` (`conflict_type`, `violated_invariant`, `stated_premise`, `measurement`) with numerical measurements in SI units (`m`, `N*m`, probability) for downstream `Qwen3.5-4B` grounding.
 
+### Post-WP-06 Integration Notes
+- **Parser Field & Blank-String Normalization:** Normalize blank optional `PremiseAssertion` strings (`target_object`, `relation`, `reference_object`) to `None`, and consume the finalized `configs/prompts/parser_v1.txt` conventions: articulation states `"open"`/`"closed"` in `attributes`, canonical `action="state"` on descriptive `initial`/`final` assertions, `"open"`/`"close"` actions on articulation-change commands, ternary `between` joined with `" | "` in `reference_object`, and positive base `action`/`relation` on `polarity="negated"` assertions.
+- **`DeBERTa-v3` Tokenizer Dependency:** Add `sentencepiece` to `[project.optional-dependencies].models` in `pyproject.toml` if required by the pinned `DeBERTa-v3` checkpoint.
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules

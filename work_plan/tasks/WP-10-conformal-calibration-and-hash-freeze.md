@@ -49,6 +49,10 @@ Implement the **Split Conformal Arbiter**, validation-set tuning (`D_val`), per-
 2. **Binary Saturation Check:** Log the distribution of $S$ over $\mathcal{D}_{\text{cal}}$ so $\hat{q}_{0.95} < 1.0$ (if binary hits on valid $\mathcal{D}_{\text{cal}}$ exceed $\alpha$, fix parser/rules on $\mathcal{D}_{\text{val}}$ *before* freezing).
 3. **CI Enforcement After Merge:** Once `WP-10` merges (`M3`), GitHub CI (`repo-hygiene`) automatically runs `scripts/verify_freeze.py` (or inline SHA check) on every subsequent PR (`WP-12`–`WP-18`), failing immediately if any frozen module, prompt, or parameter changes!
 
+### Post-WP-06 Integration Notes
+- **Deferred Full $\mathcal{D}_{\text{val}}$ Parser Smoke & Semantic Gate:** Before locking `configs/freeze_manifest.json`, run `python -m solveflict.parser.smoke --manifest data/libero/dev_cal_manifest.json` on the merged `WP-04` development split (`30` commands) with a live GPU `[models]` environment, logging exact JSON/schema/grounding/incomplete/generation failure counts, median latency (`ms`), and semantic extraction fidelity (especially `action="state"`, `attributes=["open"/"closed"]`, `between` `" | "`, `step_prefix`, and `physical_constraints`).
+- **Required Frozen Spec Artifacts:** Include `configs/prompts/parser_v1.txt`, `specs/task_specification.md`, and `specs/annotation_rubric.md` (alongside the branch modules and calibrated configs) inside `configs/freeze_manifest.json`.
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules
