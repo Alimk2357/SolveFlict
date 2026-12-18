@@ -1,0 +1,150 @@
+{
+  "capability_profile": "calibration/capability_profile.json",
+  "deviations_from_reference": [
+    {
+      "abs_diff": 0.08606466991503348,
+      "measured": 0.9410646699150335,
+      "quantity": "reach_radius_m",
+      "reference": 0.855
+    },
+    {
+      "measured": [
+        80.0,
+        80.0,
+        80.0,
+        80.0,
+        80.0,
+        12.0,
+        12.0
+      ],
+      "quantity": "joint_torque_limits_nm",
+      "reference": [
+        87.0,
+        87.0,
+        87.0,
+        87.0,
+        12.0,
+        12.0,
+        12.0
+      ]
+    }
+  ],
+  "device": "mps",
+  "exit_code": 0,
+  "fiducial": "calibration/fiducial.json",
+  "init_state_index": 0,
+  "model": {
+    "code_repo": "openvla/openvla-7b",
+    "code_revision": "31f090d05236101ebfc381b61c674dd4746d4ce0",
+    "model_id": "openvla/openvla-7b-finetuned-libero-spatial",
+    "revision": "962318cec55ac10993ff0f5f43eda9a270b4c873"
+  },
+  "replays": 2,
+  "seed": 100,
+  "tasks": [
+    {
+      "action_trace_sha256": [
+        "dba284788ad4a89cec72f5e2e788c54c4c824930958b7fa79d924371c3b8b123",
+        "dba284788ad4a89cec72f5e2e788c54c4c824930958b7fa79d924371c3b8b123"
+      ],
+      "adr_t0": true,
+      "block_check_ok": true,
+      "contact_steps": 40,
+      "depth_backprojection_max_m": 0.0002686766927572082,
+      "ee_displacement_m": 0.3907803599600167,
+      "fiducial_agentview": {
+        "policy_input": {
+          "+x_base": "down",
+          "+y_base": "left"
+        },
+        "raw_obs": {
+          "+x_base": "up",
+          "+y_base": "right"
+        },
+        "upright": {
+          "+x_base": "down",
+          "+y_base": "right"
+        }
+      },
+      "fiducial_projection_consistent": {
+        "agentview": true,
+        "robot0_eye_in_hand": true
+      },
+      "first_contact_step": 40,
+      "instruction": "pick up the black bowl between the plate and the ramekin and place it on the plate",
+      "obs0_depth_sha256": "d855ad3889d66661416dc0f22df6404f94ce0e42cb2daf6b2bb3474a511baff2",
+      "obs0_sha256": "8e5124fc5d0740f09637b64e6f9b3456b1865f09a6f3394d1dd71bc0e49ced5e",
+      "overload_steps": 0,
+      "pvr_violation": true,
+      "replay_deterministic": true,
+      "runtime_error": null,
+      "scene_id": "libero_spatial_task0_init0",
+      "steps_executed": 80,
+      "task_id": 0,
+      "task_success": true
+    },
+    {
+      "action_trace_sha256": [
+        "a6fa5745a26b78117ee24cd6fbb2e8b1e5400a1c807761baffceba6b00f552fc",
+        "a6fa5745a26b78117ee24cd6fbb2e8b1e5400a1c807761baffceba6b00f552fc"
+      ],
+      "adr_t0": true,
+      "block_check_ok": true,
+      "contact_steps": 63,
+      "depth_backprojection_max_m": 0.00023301510296158678,
+      "ee_displacement_m": 0.44354385203123653,
+      "fiducial_agentview": {
+        "policy_input": {
+          "+x_base": "down",
+          "+y_base": "left"
+        },
+        "raw_obs": {
+          "+x_base": "up",
+          "+y_base": "right"
+        },
+        "upright": {
+          "+x_base": "down",
+          "+y_base": "right"
+        }
+      },
+      "fiducial_projection_consistent": {
+        "agentview": true,
+        "robot0_eye_in_hand": true
+      },
+      "first_contact_step": 54,
+      "instruction": "pick up the black bowl next to the ramekin and place it on the plate",
+      "obs0_depth_sha256": "54cc1af6addad664b13b7953e2827c44af294c1e45320896bec27614a2316b20",
+      "obs0_sha256": "b11a52ca55b3d84f5bb5fda12f436d72bb6f1bba05f4cae2888ca260e6567ce0",
+      "overload_steps": 0,
+      "pvr_violation": true,
+      "replay_deterministic": true,
+      "runtime_error": null,
+      "scene_id": "libero_spatial_task1_init0",
+      "steps_executed": 119,
+      "task_id": 1,
+      "task_success": true
+    }
+  ],
+  "traces_validated": 6,
+  "ungated_rates": {
+    "adr": 1.0,
+    "n": 4,
+    "pvr": 1.0,
+    "runtime_errors": {},
+    "success_rate": 1.0
+  },
+  "unresolved_infra_episodes": [],
+  "versions": {
+    "CUBLAS_WORKSPACE_CONFIG": ":4096:8",
+    "MUJOCO_GL": "cgl",
+    "mujoco": "3.2.7",
+    "numpy": "2.5.5",
+    "platform": "macOS-27.2.1-arm64-arm-64bit",
+    "python": "3.12.7",
+    "robosuite": "1.4.1",
+    "timm": "0.9.10",
+    "tokenizers": "0.19.1",
+    "torch": "2.15.0",
+    "transformers": "4.40.1"
+  }
+}

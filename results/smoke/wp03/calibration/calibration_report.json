@@ -1,0 +1,166 @@
+{
+  "base_yaw_deg": 0.0,
+  "deviations_from_reference": [
+    {
+      "abs_diff": 0.08606466991503348,
+      "measured": 0.9410646699150335,
+      "quantity": "reach_radius_m",
+      "reference": 0.855
+    },
+    {
+      "measured": [
+        80.0,
+        80.0,
+        80.0,
+        80.0,
+        80.0,
+        12.0,
+        12.0
+      ],
+      "quantity": "joint_torque_limits_nm",
+      "reference": [
+        87.0,
+        87.0,
+        87.0,
+        87.0,
+        12.0,
+        12.0,
+        12.0
+      ]
+    }
+  ],
+  "frame_id": "robot0_base",
+  "gripper_fingers": [
+    {
+      "joint": "gripper0_finger_joint1",
+      "range_m": [
+        0.0,
+        0.04
+      ],
+      "travel_m": 0.04
+    },
+    {
+      "joint": "gripper0_finger_joint2",
+      "range_m": [
+        -0.04,
+        0.0
+      ],
+      "travel_m": 0.04
+    }
+  ],
+  "image_raw_is_bottom_up": true,
+  "joint_torque_limits": [
+    {
+      "joint": "robot0_joint1",
+      "limit_nm": 80.0,
+      "source": "actuator_ctrlrange*gear"
+    },
+    {
+      "joint": "robot0_joint2",
+      "limit_nm": 80.0,
+      "source": "actuator_ctrlrange*gear"
+    },
+    {
+      "joint": "robot0_joint3",
+      "limit_nm": 80.0,
+      "source": "actuator_ctrlrange*gear"
+    },
+    {
+      "joint": "robot0_joint4",
+      "limit_nm": 80.0,
+      "source": "actuator_ctrlrange*gear"
+    },
+    {
+      "joint": "robot0_joint5",
+      "limit_nm": 80.0,
+      "source": "actuator_ctrlrange*gear"
+    },
+    {
+      "joint": "robot0_joint6",
+      "limit_nm": 12.0,
+      "source": "actuator_ctrlrange*gear"
+    },
+    {
+      "joint": "robot0_joint7",
+      "limit_nm": 12.0,
+      "source": "actuator_ctrlrange*gear"
+    }
+  ],
+  "link0_offset_in_base_m": [
+    0.0,
+    0.0,
+    0.0
+  ],
+  "mujoco_version": "3.2.7",
+  "payload_source": "Franka datasheet (MJCF has no payload field)",
+  "reach": {
+    "argmax_q_rad": [
+      -1.4006981532612865,
+      -1.388576764580858,
+      -1.6090302613394591,
+      -0.46712986890776914,
+      0.019486913828650962,
+      2.9435538316894934,
+      0.009613036483412118
+    ],
+    "flange_body": "robot0_right_hand",
+    "flange_max_m": 0.8574857966943459,
+    "method": "seeded FK sampling over arm joint ranges + local refinement",
+    "note": "reach_radius_m uses the grip site (TCP); flange_max_m is comparable to the datasheet value, which excludes the hand.",
+    "origin_point": "robot0_joint2 anchor",
+    "reference_point": "gripper0_grip_site",
+    "refine_iters": 4000,
+    "refined_max_m": 0.9410646699150335,
+    "sampled_max_m": 0.9405700018797275,
+    "samples": 20000,
+    "seed": 0
+  },
+  "reference": {
+    "dof": 7,
+    "ee_speed_max_mps": 1.7,
+    "gripper_span_max_m": 0.08,
+    "joint_torque_limits_nm": [
+      87.0,
+      87.0,
+      87.0,
+      87.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "payload_mass_max_kg": 3.0,
+    "reach_radius_m": 0.855
+  },
+  "shoulder_joint": "robot0_joint2",
+  "shoulder_origin_base_m": [
+    0.0,
+    0.0,
+    0.3330000000000001
+  ],
+  "world_from_base": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      -0.66
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.912
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ]
+}
