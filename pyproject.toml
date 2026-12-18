@@ -66,7 +66,7 @@ libero-openvla = [
   "gym>=0.25",
   "cloudpickle>=2.0",
   "torch>=2.2",
-  "transformers==4.40.1",
+  "transformers==5.10.1",
   "accelerate>=0.30",
   "tokenizers==0.19.1",
   "timm==0.9.10",
