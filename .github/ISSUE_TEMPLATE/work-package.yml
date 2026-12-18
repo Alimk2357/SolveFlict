@@ -1,6 +1,6 @@
 name: Work Package (WBS Task)
 description: Track one 1-to-1 Work Package from work_plan/tasks/ through a single dedicated branch and PR.
-title: "<type>(<scope>): [WP-XX] <imperative summary>"
+title: "[WP-XX] <type>(<scope>): <imperative summary>"
 labels: ["core"]
 body:
   - type: markdown

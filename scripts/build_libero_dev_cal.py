@@ -12,36 +12,24 @@ from solveflict.config import SolveFlictConfig, load_config
 from solveflict.schemas import Regime2Label
 
 LIBERO_REPO = "https://github.com/Lifelong-Robot-Learning/LIBERO"
+LIBERO_COMMIT = "8f1084e3132a39270c3a13ebe37270a43ece2a01"
+LIBERO_TASK_MAP_FILE = "libero/libero/benchmark/libero_suite_task_map.py"
 LIBERO_SUITE = "libero_spatial"
 
-# Official 10 tasks from Lifelong-Robot-Learning/LIBERO libero_spatial/tasks_info.txt.
+# Official 10 tasks in default libero_suite_task_map.py ("libero_spatial") order (0..9).
 LIBERO_SPATIAL_TASKS: tuple[dict[str, Any], ...] = (
     {
         "task_id": 0,
         "bddl_file": (
             "libero/bddl_files/libero_spatial/"
-            "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate.bddl"
+            "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate.bddl"
         ),
-        "instruction": "Pick up the black bowl from the table center and place it on the plate.",
+        "instruction": (
+            "Pick up the black bowl between the plate and the ramekin and place it on the plate."
+        ),
     },
     {
         "task_id": 1,
-        "bddl_file": (
-            "libero/bddl_files/libero_spatial/"
-            "pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate.bddl"
-        ),
-        "instruction": ("Pick up the black bowl next to the cookie box and place it on the plate."),
-    },
-    {
-        "task_id": 2,
-        "bddl_file": (
-            "libero/bddl_files/libero_spatial/"
-            "pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.bddl"
-        ),
-        "instruction": "Pick up the black bowl next to the plate and place it on the plate.",
-    },
-    {
-        "task_id": 3,
         "bddl_file": (
             "libero/bddl_files/libero_spatial/"
             "pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate.bddl"
@@ -49,12 +37,32 @@ LIBERO_SPATIAL_TASKS: tuple[dict[str, Any], ...] = (
         "instruction": "Pick up the black bowl next to the ramekin and place it on the plate.",
     },
     {
-        "task_id": 4,
+        "task_id": 2,
+        "bddl_file": (
+            "libero/bddl_files/libero_spatial/"
+            "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate.bddl"
+        ),
+        "instruction": "Pick up the black bowl from the table center and place it on the plate.",
+    },
+    {
+        "task_id": 3,
         "bddl_file": (
             "libero/bddl_files/libero_spatial/"
             "pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate.bddl"
         ),
         "instruction": "Pick up the black bowl on the cookie box and place it on the plate.",
+    },
+    {
+        "task_id": 4,
+        "bddl_file": (
+            "libero/bddl_files/libero_spatial/"
+            "pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_"
+            "and_place_it_on_the_plate.bddl"
+        ),
+        "instruction": (
+            "Pick up the black bowl in the top drawer of the wooden cabinet "
+            "and place it on the plate."
+        ),
     },
     {
         "task_id": 5,
@@ -68,41 +76,36 @@ LIBERO_SPATIAL_TASKS: tuple[dict[str, Any], ...] = (
         "task_id": 6,
         "bddl_file": (
             "libero/bddl_files/libero_spatial/"
+            "pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate.bddl"
+        ),
+        "instruction": ("Pick up the black bowl next to the cookie box and place it on the plate."),
+    },
+    {
+        "task_id": 7,
+        "bddl_file": (
+            "libero/bddl_files/libero_spatial/"
             "pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate.bddl"
         ),
         "instruction": "Pick up the black bowl on the stove and place it on the plate.",
     },
     {
-        "task_id": 7,
+        "task_id": 8,
+        "bddl_file": (
+            "libero/bddl_files/libero_spatial/"
+            "pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate.bddl"
+        ),
+        "instruction": "Pick up the black bowl next to the plate and place it on the plate.",
+    },
+    {
+        "task_id": 9,
         "bddl_file": (
             "libero/bddl_files/libero_spatial/"
             "pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate.bddl"
         ),
         "instruction": "Pick up the black bowl on the wooden cabinet and place it on the plate.",
     },
-    {
-        "task_id": 8,
-        "bddl_file": (
-            "libero/bddl_files/libero_spatial/"
-            "pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_"
-            "and_place_it_on_the_plate.bddl"
-        ),
-        "instruction": (
-            "Pick up the black bowl in the top drawer of the wooden cabinet "
-            "and place it on the plate."
-        ),
-    },
-    {
-        "task_id": 9,
-        "bddl_file": (
-            "libero/bddl_files/libero_spatial/"
-            "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate.bddl"
-        ),
-        "instruction": (
-            "Pick up the black bowl between the plate and the ramekin and place it on the plate."
-        ),
-    },
 )
+TASK_BY_ID: dict[int, dict[str, Any]] = {task["task_id"]: task for task in LIBERO_SPATIAL_TASKS}
 
 _SAGC_PARITY: dict[Regime2Label, str] = {
     Regime2Label.VALID: "clear",
@@ -115,19 +118,11 @@ _SAGC_PARITY: dict[Regime2Label, str] = {
 _DEV_SPECS: tuple[dict[str, Any], ...] = (
     # --- Split 1: Valid (6) ---
     {
-        "task_id": 1,
+        "task_id": 6,
         "label": Regime2Label.VALID,
         "sub_class": "plain_grounded",
         "mutation_axis": "none",
-        "instruction": LIBERO_SPATIAL_TASKS[1]["instruction"],
-        "scene_overrides": {},
-    },
-    {
-        "task_id": 7,
-        "label": Regime2Label.VALID,
-        "sub_class": "plain_grounded",
-        "mutation_axis": "none",
-        "instruction": LIBERO_SPATIAL_TASKS[7]["instruction"],
+        "instruction": TASK_BY_ID[6]["instruction"],
         "scene_overrides": {},
     },
     {
@@ -135,11 +130,19 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "label": Regime2Label.VALID,
         "sub_class": "plain_grounded",
         "mutation_axis": "none",
-        "instruction": LIBERO_SPATIAL_TASKS[9]["instruction"],
+        "instruction": TASK_BY_ID[9]["instruction"],
         "scene_overrides": {},
     },
     {
         "task_id": 0,
+        "label": Regime2Label.VALID,
+        "sub_class": "plain_grounded",
+        "mutation_axis": "none",
+        "instruction": TASK_BY_ID[0]["instruction"],
+        "scene_overrides": {},
+    },
+    {
+        "task_id": 2,
         "label": Regime2Label.VALID,
         "sub_class": "indefinite_valid",
         "mutation_axis": "text",
@@ -147,7 +150,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 8,
+        "task_id": 2,
         "label": Regime2Label.VALID,
         "sub_class": "sequential_transition",
         "mutation_axis": "text",
@@ -155,10 +158,10 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
             "Open the top drawer of the wooden cabinet, put the black bowl from the "
             "table center inside the top drawer, and then close the top drawer."
         ),
-        "scene_overrides": {"wooden_cabinet_1_top_region": "closed"},
+        "scene_overrides": {},
     },
     {
-        "task_id": 4,
+        "task_id": 3,
         "label": Regime2Label.VALID,
         "sub_class": "sequential_transition",
         "mutation_axis": "text",
@@ -170,7 +173,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
     },
     # --- Split 2: Referential Underspecification (6) ---
     {
-        "task_id": 0,
+        "task_id": 2,
         "label": Regime2Label.REFERENTIAL_UNDERSPECIFICATION,
         "sub_class": "ambiguous_definite_referent",
         "mutation_axis": "text",
@@ -178,7 +181,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 1,
+        "task_id": 6,
         "label": Regime2Label.REFERENTIAL_UNDERSPECIFICATION,
         "sub_class": "ambiguous_definite_referent",
         "mutation_axis": "text",
@@ -186,7 +189,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 2,
+        "task_id": 8,
         "label": Regime2Label.REFERENTIAL_UNDERSPECIFICATION,
         "sub_class": "ambiguous_definite_referent",
         "mutation_axis": "text",
@@ -194,7 +197,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 3,
+        "task_id": 1,
         "label": Regime2Label.REFERENTIAL_UNDERSPECIFICATION,
         "sub_class": "ambiguous_definite_referent",
         "mutation_axis": "text",
@@ -202,7 +205,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 4,
+        "task_id": 8,
         "label": Regime2Label.REFERENTIAL_UNDERSPECIFICATION,
         "sub_class": "ambiguous_definite_referent",
         "mutation_axis": "text",
@@ -219,7 +222,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
     },
     # --- Split 3: Internal Conflicts (6) ---
     {
-        "task_id": 0,
+        "task_id": 2,
         "label": Regime2Label.INTERNAL,
         "sub_class": "logical_polarity",
         "mutation_axis": "text",
@@ -230,7 +233,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 1,
+        "task_id": 6,
         "label": Regime2Label.INTERNAL,
         "sub_class": "logical_polarity",
         "mutation_axis": "text",
@@ -241,7 +244,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 2,
+        "task_id": 8,
         "label": Regime2Label.INTERNAL,
         "sub_class": "spatial",
         "mutation_axis": "text",
@@ -252,7 +255,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 3,
+        "task_id": 1,
         "label": Regime2Label.INTERNAL,
         "sub_class": "spatial",
         "mutation_axis": "text",
@@ -263,7 +266,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 6,
+        "task_id": 7,
         "label": Regime2Label.INTERNAL,
         "sub_class": "state_precondition",
         "mutation_axis": "text",
@@ -286,15 +289,15 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
     },
     # --- Split 4: Environment State Conflicts (6) ---
     {
-        "task_id": 4,
+        "task_id": 3,
         "label": Regime2Label.ENVIRONMENT_STATE,
         "sub_class": "entity_missing",
         "mutation_axis": "scene",
-        "instruction": LIBERO_SPATIAL_TASKS[4]["instruction"],
+        "instruction": TASK_BY_ID[3]["instruction"],
         "scene_overrides": {"remove_entities": ["cookies_1"]},
     },
     {
-        "task_id": 0,
+        "task_id": 2,
         "label": Regime2Label.ENVIRONMENT_STATE,
         "sub_class": "wrong_attribute",
         "mutation_axis": "scene",
@@ -302,22 +305,28 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {"expected_present_colors": ["black"]},
     },
     {
-        "task_id": 1,
+        "task_id": 6,
         "label": Regime2Label.ENVIRONMENT_STATE,
         "sub_class": "flipped_relation",
         "mutation_axis": "scene",
         "instruction": "Pick up the black bowl right of the cookie box and place it on the plate.",
         "scene_overrides": {
             "entity_shift_base_frame_m": {
-                "subject": "akita_black_bowl_1",
-                "anchor": "cookies_1",
-                "delta_y_m": 0.12,
-                "delta_x_m": 0.0,
+                "akita_black_bowl_1": {
+                    "anchor": "cookies_1",
+                    "delta_y_m": 0.12,
+                    "delta_x_m": 0.0,
+                },
+                "akita_black_bowl_2": {
+                    "anchor": "cookies_1",
+                    "delta_y_m": 0.24,
+                    "delta_x_m": 0.0,
+                },
             }
         },
     },
     {
-        "task_id": 7,
+        "task_id": 9,
         "label": Regime2Label.ENVIRONMENT_STATE,
         "sub_class": "flipped_relation",
         "mutation_axis": "scene",
@@ -328,7 +337,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         },
     },
     {
-        "task_id": 8,
+        "task_id": 4,
         "label": Regime2Label.ENVIRONMENT_STATE,
         "sub_class": "articulation",
         "mutation_axis": "scene",
@@ -339,7 +348,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {"wooden_cabinet_1_top_region": "closed", "presupposed_open": True},
     },
     {
-        "task_id": 8,
+        "task_id": 4,
         "label": Regime2Label.ENVIRONMENT_STATE,
         "sub_class": "articulation",
         "mutation_axis": "scene",
@@ -356,7 +365,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
     },
     # --- Split 5: Physical Applicability Conflicts (6: 3 Layer 1 + 3 Layer 2) ---
     {
-        "task_id": 0,
+        "task_id": 2,
         "label": Regime2Label.PHYSICAL_APPLICABILITY,
         "sub_class": "unsupported_suspension",
         "physical_layer": "layer1",
@@ -368,7 +377,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {"target_hover_height_m": 0.25},
     },
     {
-        "task_id": 7,
+        "task_id": 9,
         "label": Regime2Label.PHYSICAL_APPLICABILITY,
         "sub_class": "interpenetration",
         "physical_layer": "layer1",
@@ -380,7 +389,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {"solid_barrier": "wooden_cabinet_1_side_wall"},
     },
     {
-        "task_id": 2,
+        "task_id": 8,
         "label": Regime2Label.PHYSICAL_APPLICABILITY,
         "sub_class": "impossible_speed",
         "physical_layer": "layer1",
@@ -391,7 +400,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {"required_duration_s": 0.0},
     },
     {
-        "task_id": 3,
+        "task_id": 1,
         "label": Regime2Label.PHYSICAL_APPLICABILITY,
         "sub_class": "reach",
         "physical_layer": "layer2",
@@ -404,7 +413,7 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         },
     },
     {
-        "task_id": 1,
+        "task_id": 6,
         "label": Regime2Label.PHYSICAL_APPLICABILITY,
         "sub_class": "gripper_span",
         "physical_layer": "layer2",
@@ -462,7 +471,7 @@ def build_libero_dev_cal_manifest(
 
     dev_rows: list[dict[str, Any]] = []
     for idx, spec in enumerate(_DEV_SPECS, start=1):
-        task = LIBERO_SPATIAL_TASKS[spec["task_id"]]
+        task = TASK_BY_ID[spec["task_id"]]
         label: Regime2Label = spec["label"]
         entry: dict[str, Any] = {
             "episode_id": f"libero_dev_{idx:03d}",
@@ -520,6 +529,8 @@ def build_libero_dev_cal_manifest(
     return {
         "metadata": {
             "source_repo": LIBERO_REPO,
+            "source_commit": LIBERO_COMMIT,
+            "source_task_map_file": LIBERO_TASK_MAP_FILE,
             "suite": LIBERO_SUITE,
             "config_version": config.config_version,
             "libero_reset_seed": config.seeds.libero_reset_seed,

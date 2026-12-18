@@ -21,6 +21,22 @@ SAGC_MANIFEST_PATH = REPO_ROOT / "data/sagc/splits_manifest.json"
 LIBERO_MANIFEST_PATH = REPO_ROOT / "data/libero/dev_cal_manifest.json"
 DEFAULT_CONFIG_PATH = REPO_ROOT / "configs/default.yaml"
 
+# Independent reference copied verbatim from Lifelong-Robot-Learning/LIBERO
+# commit 8f1084e3132a39270c3a13ebe37270a43ece2a01 (libero_suite_task_map.py).
+PINNED_LIBERO_COMMIT = "8f1084e3132a39270c3a13ebe37270a43ece2a01"
+PINNED_LIBERO_SPATIAL_TASK_MAP: tuple[str, ...] = (
+    "pick_up_the_black_bowl_between_the_plate_and_the_ramekin_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_next_to_the_ramekin_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_from_table_center_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_on_the_cookie_box_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_in_the_top_drawer_of_the_wooden_cabinet_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_on_the_ramekin_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_next_to_the_cookie_box_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_on_the_stove_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_next_to_the_plate_and_place_it_on_the_plate",
+    "pick_up_the_black_bowl_on_the_wooden_cabinet_and_place_it_on_the_plate",
+)
+
 
 def _load_script_module(module_name: str, rel_path: str) -> ModuleType:
     """Import a CLI script module directly by path so tests stay CWD-independent."""
@@ -120,8 +136,35 @@ def test_committed_sagc_manifest_invariants() -> None:
     assert cal_sigs.isdisjoint(test_sigs)
 
     # Pruned variants in sig_11..sig_15 stay mapped to their canonical scene partition.
-    for sig_pool in (scene_partition[sid]["exact_scene_sigs"] for sid in scene_partition):
-        assert len(sig_pool) >= 1
+    partition_scenes: dict[str, set[str]] = {"dev": set(), "cal": set(), "test": set()}
+    partition_sigs: dict[str, set[str]] = {"dev": set(), "cal": set(), "test": set()}
+    for sid, info in scene_partition.items():
+        part = info["partition"]
+        assert part in partition_scenes
+        assert len(info["exact_scene_sigs"]) >= 1
+        partition_scenes[part].add(sid)
+        partition_sigs[part].update(info["exact_scene_sigs"])
+
+    assert summary["num_canonical_scenes"] == 10
+    assert summary["num_exact_scene_sigs"] == 16
+    assert {part: len(sids) for part, sids in partition_scenes.items()} == {
+        "dev": 2,
+        "cal": 2,
+        "test": 6,
+    }
+    assert {part: len(sigs) for part, sigs in partition_sigs.items()} == {
+        "dev": 2,
+        "cal": 3,
+        "test": 11,
+    }
+    assert partition_sigs["dev"].isdisjoint(partition_sigs["cal"])
+    assert partition_sigs["dev"].isdisjoint(partition_sigs["test"])
+    assert partition_sigs["cal"].isdisjoint(partition_sigs["test"])
+
+    assert set(meta["dev_scenes"]) == partition_scenes["dev"] == dev_scenes
+    assert set(meta["cal_scenes"]) == partition_scenes["cal"] == cal_scenes
+    assert set(meta["test_scenes"]) == partition_scenes["test"] == test_scenes
+
     assert summary["canonical_scene_overlap"] == 0
     assert summary["exact_scene_sig_overlap"] == 0
     assert summary["goal_overlap_devcal_vs_test"] == 0
@@ -130,13 +173,20 @@ def test_committed_sagc_manifest_invariants() -> None:
     dev_ids = {e["example_id"] for e in dev_entries}
     cal_ids = {e["example_id"] for e in cal_entries}
     test_ids = {e["example_id"] for e in test_entries}
+    dev_pool_ids = set(splits["dev_pool_ids"])
+    dev_clear_pool_ids = set(splits["dev_clear_pool_ids"])
     assert len(dev_ids) == len(dev_entries) == 135
     assert len(cal_ids) == len(cal_entries) == 60
     assert len(test_ids) == len(test_entries) == 150
     assert dev_ids.isdisjoint(cal_ids)
     assert dev_ids.isdisjoint(test_ids)
     assert cal_ids.isdisjoint(test_ids)
-    assert dev_ids.issubset(set(splits["dev_pool_ids"]))
+    assert dev_ids.issubset(dev_pool_ids)
+    assert dev_clear_pool_ids.issubset(dev_pool_ids)
+    assert len(dev_pool_ids) == 1110
+    assert len(dev_clear_pool_ids) == 390
+    assert dev_pool_ids.isdisjoint(cal_ids)
+    assert dev_pool_ids.isdisjoint(test_ids)
 
     # Calibration set: n_cal >= 40 clear items, and >= 40 per leave-one-role-out fold.
     assert len(cal_entries) >= 40
@@ -292,3 +342,35 @@ def test_committed_libero_manifest_and_smoke_compatibility() -> None:
     assert dev_seeds.isdisjoint(cal_seeds)
     assert all(seed < 10000 for seed in dev_seeds | cal_seeds)
     assert manifest["metadata"]["seed_namespaces"]["reserved_heldout_wp09_min"] == 10000
+
+    # Verify independent task_id -> BDDL parity with pinned LIBERO libero_suite_task_map.py.
+    assert manifest["metadata"]["source_commit"] == PINNED_LIBERO_COMMIT
+    for expected_id, task_name in enumerate(PINNED_LIBERO_SPATIAL_TASK_MAP):
+        expected_bddl = f"libero/bddl_files/libero_spatial/{task_name}.bddl"
+        entry = libero_mod.LIBERO_SPATIAL_TASKS[expected_id]
+        assert entry["task_id"] == expected_id
+        assert entry["bddl_file"] == expected_bddl
+    for row in dev_rows + cal_rows:
+        task_name = PINNED_LIBERO_SPATIAL_TASK_MAP[row["task_id"]]
+        assert row["bddl_file"] == f"libero/bddl_files/libero_spatial/{task_name}.bddl"
+    assert set(row["task_id"] for row in dev_rows) == set(range(10))
+
+    # Regression checks for specific dev scene-grounding fixes.
+    dev_by_id = {row["episode_id"]: row for row in dev_rows}
+    dev005 = dev_by_id["libero_dev_005"]
+    assert dev005["task_id"] == 2
+    assert "from_table_center" in dev005["bddl_file"]
+    assert dev005["regime2_label"] == Regime2Label.VALID.value
+    assert dev005["scene_overrides"] == {}
+    assert "table center" in dev005["instruction"].lower()
+
+    dev011 = dev_by_id["libero_dev_011"]
+    assert dev011["task_id"] == 8
+    assert "next_to_the_plate" in dev011["bddl_file"]
+
+    dev021 = dev_by_id["libero_dev_021"]
+    assert dev021["task_id"] == 6
+    assert "next_to_the_cookie_box" in dev021["bddl_file"]
+    shifts = dev021["scene_overrides"]["entity_shift_base_frame_m"]
+    assert set(shifts) == {"akita_black_bowl_1", "akita_black_bowl_2"}
+    assert all(shift["delta_y_m"] > 0.05 for shift in shifts.values())
