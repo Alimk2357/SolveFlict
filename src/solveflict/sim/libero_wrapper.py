@@ -368,7 +368,8 @@ class CapabilityExport:
         report_path = target / "calibration_report.json"
         profile_path.write_text(self.profile.model_dump_json(indent=2) + "\n", encoding="utf-8")
         report_path.write_text(
-            json.dumps(_jsonable(self.report), indent=2, sort_keys=True) + "\n", encoding="utf-8"
+            json.dumps(_jsonable(self.report), indent=2, sort_keys=True, allow_nan=False) + "\n",
+            encoding="utf-8",
         )
         return profile_path, report_path
 

@@ -668,7 +668,8 @@ def test_infrastructure_classifier_is_narrow() -> None:
     assert is_infrastructure_exception(OSError("libEGL.so.1: cannot open shared object file"))
     assert is_infrastructure_exception(ImportError("Cannot load libOSMesa.so"))
     assert is_infrastructure_exception(RuntimeError("MPS backend out of memory (MPS allocated)"))
-    assert not is_infrastructure_exception(RuntimeError("library osmesas"))
+    assert is_infrastructure_exception(RuntimeError("OSMesaCreateContext failed"))
+    assert not is_infrastructure_exception(RuntimeError("cosmesa recipe"))
 
     try:
         try:

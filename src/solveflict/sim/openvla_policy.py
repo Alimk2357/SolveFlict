@@ -83,7 +83,11 @@ class VLAPolicy(Protocol):
         ...
 
     def predict_action(self, obs: Observation, instruction: str) -> np.ndarray:
-        """Return the next 7-dim LIBERO command (6 OSC deltas + gripper in {-1, +1})."""
+        """Return the next 7-dim LIBERO command: 6 OSC deltas + gripper (-1 open, +1 close).
+
+        The gripper is binarized as in :func:`postprocess_libero_action`; following upstream
+        ``np.sign``, a raw value exactly at the middle bin center (0.5) yields 0.0.
+        """
         ...
 
 

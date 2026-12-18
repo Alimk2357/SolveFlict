@@ -32,7 +32,7 @@ then Apple MPS, then CPU. On MPS, kernels are not guaranteed to
 be bitwise deterministic, so a replay mismatch there is not by itself a harness defect.
 
 Exit codes: 0 ok; 2 replay mismatch or invalid block; 3 no task succeeded; 4 unresolved
-infrastructure crash.
+infrastructure crash (takes precedence over 2 and 3).
 """
 
 from __future__ import annotations
@@ -394,8 +394,11 @@ def _run_smoke(
                 split="smoke_block",
                 max_infra_retries=args.max_infra_retries,
             ).trace
+            # A pre-dispatch crash leaves both fingerprint lists empty; that is not a pass.
             block_ok = (
-                not blocked.adr_t0
+                blocked.runtime_error is None
+                and bool(blocker.fingerprints)
+                and not blocked.adr_t0
                 and not blocked.pvr_violation
                 and blocked.steps_executed == 0
                 and blocker.fingerprints == recorder.fingerprints[:1]
@@ -447,7 +450,9 @@ def _run_smoke(
     }
     summary["traces_validated"] = len(traces)
     summary["unresolved_infra_episodes"] = unresolved_infra_episodes(logger.path, logger.infra_path)
-    if exit_code == 0 and summary["unresolved_infra_episodes"]:
+    # An unresolved infra crash overrides every other verdict: the run is incomplete, and a
+    # pre-dispatch crash would otherwise surface only as a replay mismatch (exit 2).
+    if summary["unresolved_infra_episodes"]:
         exit_code = 4
     if exit_code == 0 and not any(t["task_success"] for t in summary["tasks"]):
         exit_code = 3

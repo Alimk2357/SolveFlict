@@ -80,7 +80,7 @@ _INFRA_MESSAGE_PATTERNS = tuple(
         r"\bmps backend out of memory\b",  # Apple MPS allocator exhaustion
         r"\begl\b",
         r"\blibegl\b",  # e.g. "OSError: libEGL.so.1: cannot open shared object file"
-        r"\b(?:lib)?osmesa\b",
+        r"\b(?:lib)?osmesa\w*",  # also bare C symbols such as OSMesaCreateContext
         r"\bopengl\b",
         r"\bglfw\b",
         r"\bmjr_\w+",
