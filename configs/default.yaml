@@ -42,7 +42,10 @@ models:
     max_new_tokens: null
   vla_policy:
     model_id: "openvla/openvla-7b-finetuned-libero-spatial"
-    revision: "UNPINNED_PRE_FREEZE"
+    # Hugging Face commit SHA of the checkpoint repo pinned by WP-03 (weights, config, norm stats).
+    # The trust_remote_code modeling/processing files live in openvla/openvla-7b and are pinned
+    # separately to 31f090d05236101ebfc381b61c674dd4746d4ce0 (OPENVLA_CODE_REVISION).
+    revision: "962318cec55ac10993ff0f5f43eda9a270b4c873"
     dtype: "bfloat16"
     device: "auto"
     temperature: 0.0

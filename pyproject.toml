@@ -39,11 +39,12 @@ dependencies = [
 ci = [
   "pytest>=8.0,<10",
   "ruff>=0.6.0",
+  "numpy>=1.26,<3",
 ]
 sim = [
   "numpy>=1.26,<3",
   "scipy>=1.12",
-  "mujoco>=3.0",
+  "mujoco>=3.0,<3.3",  # robosuite 1.4.x breaks on MuJoCo 4 (joint-type enum asserts)
 ]
 models = [
   "torch>=2.6",
@@ -52,6 +53,26 @@ models = [
   "accelerate>=0.30",
   "gensim>=4.3",
   "Pillow>=10.0",
+]
+# Frozen OpenVLA-7B on LIBERO-Spatial (WP-03). Install in its own environment: the checkpoint's
+# remote code targets transformers 4.40.x, which conflicts with the Qwen3.5 `models` extra.
+# LIBERO itself is installed from https://github.com/Lifelong-Robot-Learning/LIBERO.
+libero-openvla = [
+  "numpy>=1.26,<3",  # WP-03 smoke pilot ran on numpy 2.5.5 + torch 2.15.0 (smoke_summary.json)
+  "mujoco>=3.0,<3.3",  # robosuite 1.4.x breaks on MuJoCo 4 (joint-type enum asserts)
+  "robosuite==1.4.1",
+  "bddl>=1.0.1",
+  "easydict>=1.10",
+  "gym>=0.25",
+  "cloudpickle>=2.0",
+  "torch>=2.2",
+  "transformers==4.40.1",
+  "accelerate>=0.30",
+  "tokenizers==0.19.1",
+  "timm==0.9.10",
+  "Pillow>=10.1",  # ImageFont.load_default(size=...) in record_libero_episode.py
+  "imageio>=2.31",  # MP4 writer for record_libero_episode.py
+  "imageio-ffmpeg>=0.4.9",
 ]
 eval = [
   "numpy>=1.26,<3",

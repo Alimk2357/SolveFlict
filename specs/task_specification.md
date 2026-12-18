@@ -3,7 +3,7 @@
 | Field | Value |
 |---|---|
 | **Document** | `specs/task_specification.md` |
-| **Version** | `v1.0` (`WP-02`, milestone `M1`) |
+| **Version** | `v1.1` |
 | **Owner** | Kerem Kayabaş |
 | **Reviewers** | Ali Mert Kaya, Emre Aydoğmuş |
 | **Normative for** | `WP-03`, `WP-04`, `WP-05`, `WP-06`, `WP-08`, `WP-09`, `WP-10`, `WP-13`, `WP-14` |
@@ -645,6 +645,7 @@ In `WP-01` terms, the cited elements are `ExplanationOutput.cited_entities`. An 
 | Version | Date | Change | Approved by |
 |---|---|---|---|
 | `v1.0` | 2026-12-10 | Initial public specification (`WP-02`) | Pending (approval of Ali Mert Kaya and Emre Aydoğmuş on the `WP-02` PR) |
+| `v1.1` | 2026-12-18 | `WP-03` records the loaded-MJCF deviations required by Section 7.2; the Section 7.1 reference column is unchanged. (a) $R_{\text{reach}}$ = 0.941 m (0.941065 m): upper bound of the distance from the shoulder (Joint-2) origin to the `gripper0_grip_site` TCP over the joint ranges. The flange alone reaches 0.8575 m, against the 0.855 m datasheet value. Ground truth for Section 6.5.2 remains offline IK on the loaded MJCF. (b) $\tau_{\max}$ = [80, 80, 80, 80, 80, 12, 12] N·m from the loaded actuator ranges, against the [87, 87, 87, 87, 12, 12, 12] N·m reference; joint 5 is 80 N·m instead of 12 N·m. (c) Exported shoulder origin: $[0.0, 0.0, 0.333]$ m in $\mathcal{B}$ (`robot0_base`). Artifacts: `results/smoke/wp03/calibration/` (`capability_profile.json`, `calibration_report.json`, `fiducial.json`). | Pending (approval of Ali Mert Kaya and Emre Aydoğmuş on PR #11) |
 
 ---
 
