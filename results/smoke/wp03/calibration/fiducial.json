@@ -1,0 +1,214 @@
+{
+  "scenes": {
+    "libero_spatial_task0_init0": {
+      "agentview": {
+        "c_ref_base_m": [
+          0.5924553543449125,
+          0.18876281092669597,
+          0.005904666831121941
+        ],
+        "camera_name": "agentview",
+        "directions": {
+          "policy_input": {
+            "+x_base": "down",
+            "+y_base": "left"
+          },
+          "raw_obs": {
+            "+x_base": "up",
+            "+y_base": "right"
+          },
+          "upright": {
+            "+x_base": "down",
+            "+y_base": "right"
+          }
+        },
+        "height": 256,
+        "offset_m": 0.1,
+        "pixel_counts": {
+          "+x_base": 924,
+          "+y_base": 771,
+          "ref": 738
+        },
+        "pixels_raw": {
+          "+x_base": [
+            193.1125541125541,
+            88.28246753246754
+          ],
+          "+y_base": [
+            219.6407263294423,
+            111.2295719844358
+          ],
+          "ref": [
+            187.65582655826557,
+            111.25745257452574
+          ]
+        },
+        "probe_body": "akita_black_bowl_1",
+        "projected_directions_upright": {
+          "+x_base": "down",
+          "+y_base": "right"
+        },
+        "projection_consistent": true,
+        "raw_is_bottom_up": true,
+        "width": 256
+      },
+      "robot0_eye_in_hand": {
+        "c_ref_base_m": [
+          0.48781440119158154,
+          -0.011903905141751865,
+          0.08004058049704521
+        ],
+        "camera_name": "robot0_eye_in_hand",
+        "directions": {
+          "policy_input": {
+            "+x_base": "up",
+            "+y_base": "right"
+          },
+          "raw_obs": {
+            "+x_base": "down",
+            "+y_base": "left"
+          },
+          "upright": {
+            "+x_base": "up",
+            "+y_base": "left"
+          }
+        },
+        "height": 256,
+        "offset_m": 0.1,
+        "pixel_counts": {
+          "+x_base": 5678,
+          "+y_base": 5297,
+          "ref": 5152
+        },
+        "pixels_raw": {
+          "+x_base": [
+            127.81578020429728,
+            200.95878830574145
+          ],
+          "+y_base": [
+            54.20974136303568,
+            125.36983198036624
+          ],
+          "ref": [
+            127.1541149068323,
+            125.84219720496894
+          ]
+        },
+        "probe_body": "akita_black_bowl_1",
+        "projected_directions_upright": {
+          "+x_base": "up",
+          "+y_base": "left"
+        },
+        "projection_consistent": true,
+        "raw_is_bottom_up": true,
+        "width": 256
+      }
+    },
+    "libero_spatial_task1_init0": {
+      "agentview": {
+        "c_ref_base_m": [
+          0.638453385668716,
+          0.1288710124656694,
+          0.005904666831121941
+        ],
+        "camera_name": "agentview",
+        "directions": {
+          "policy_input": {
+            "+x_base": "down",
+            "+y_base": "left"
+          },
+          "raw_obs": {
+            "+x_base": "up",
+            "+y_base": "right"
+          },
+          "upright": {
+            "+x_base": "down",
+            "+y_base": "right"
+          }
+        },
+        "height": 256,
+        "offset_m": 0.1,
+        "pixel_counts": {
+          "+x_base": 1000,
+          "+y_base": 809,
+          "ref": 797
+        },
+        "pixels_raw": {
+          "+x_base": [
+            174.37,
+            76.525
+          ],
+          "+y_base": [
+            203.557478368356,
+            101.03955500618046
+          ],
+          "ref": [
+            170.4943538268507,
+            101.22835633626097
+          ]
+        },
+        "probe_body": "akita_black_bowl_1",
+        "projected_directions_upright": {
+          "+x_base": "down",
+          "+y_base": "right"
+        },
+        "projection_consistent": true,
+        "raw_is_bottom_up": true,
+        "width": 256
+      },
+      "robot0_eye_in_hand": {
+        "c_ref_base_m": [
+          0.489639416792053,
+          0.004640577519261244,
+          0.08266304479635683
+        ],
+        "camera_name": "robot0_eye_in_hand",
+        "directions": {
+          "policy_input": {
+            "+x_base": "up",
+            "+y_base": "right"
+          },
+          "raw_obs": {
+            "+x_base": "down",
+            "+y_base": "left"
+          },
+          "upright": {
+            "+x_base": "up",
+            "+y_base": "left"
+          }
+        },
+        "height": 256,
+        "offset_m": 0.1,
+        "pixel_counts": {
+          "+x_base": 5292,
+          "+y_base": 4863,
+          "ref": 4859
+        },
+        "pixels_raw": {
+          "+x_base": [
+            128.0268329554044,
+            198.42214663643236
+          ],
+          "+y_base": [
+            57.0164507505655,
+            125.6604976352046
+          ],
+          "ref": [
+            127.4704671743157,
+            125.70405433216712
+          ]
+        },
+        "probe_body": "akita_black_bowl_1",
+        "projected_directions_upright": {
+          "+x_base": "up",
+          "+y_base": "left"
+        },
+        "projection_consistent": true,
+        "raw_is_bottom_up": true,
+        "width": 256
+      }
+    }
+  },
+  "section": "task_specification 3.3",
+  "seed": 100
+}

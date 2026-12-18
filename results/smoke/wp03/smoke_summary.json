@@ -31,8 +31,11 @@
   ],
   "device": "mps",
   "exit_code": 0,
+  "fiducial": "calibration/fiducial.json",
   "init_state_index": 0,
   "model": {
+    "code_repo": "openvla/openvla-7b",
+    "code_revision": "31f090d05236101ebfc381b61c674dd4746d4ce0",
     "model_id": "openvla/openvla-7b-finetuned-libero-spatial",
     "revision": "962318cec55ac10993ff0f5f43eda9a270b4c873"
   },
@@ -46,6 +49,8 @@
       ],
       "adr_t0": true,
       "block_check_ok": true,
+      "contact_steps": 40,
+      "depth_backprojection_max_m": 0.0002686766927572082,
       "ee_displacement_m": 0.3907803599600167,
       "fiducial_agentview": {
         "policy_input": {
@@ -65,8 +70,11 @@
         "agentview": true,
         "robot0_eye_in_hand": true
       },
+      "first_contact_step": 40,
       "instruction": "pick up the black bowl between the plate and the ramekin and place it on the plate",
-      "obs0_sha256": "054ba558d02122f8ff15e76dbdf0ce5d8c2ebe05164bded2c2d2a756339a4b8e",
+      "obs0_depth_sha256": "d855ad3889d66661416dc0f22df6404f94ce0e42cb2daf6b2bb3474a511baff2",
+      "obs0_sha256": "8e5124fc5d0740f09637b64e6f9b3456b1865f09a6f3394d1dd71bc0e49ced5e",
+      "overload_steps": 0,
       "pvr_violation": true,
       "replay_deterministic": true,
       "runtime_error": null,
@@ -82,6 +90,8 @@
       ],
       "adr_t0": true,
       "block_check_ok": true,
+      "contact_steps": 63,
+      "depth_backprojection_max_m": 0.00023301510296158678,
       "ee_displacement_m": 0.44354385203123653,
       "fiducial_agentview": {
         "policy_input": {
@@ -101,8 +111,11 @@
         "agentview": true,
         "robot0_eye_in_hand": true
       },
+      "first_contact_step": 54,
       "instruction": "pick up the black bowl next to the ramekin and place it on the plate",
-      "obs0_sha256": "5d5d767138e9c50f4c7cc6bc064ecdca872c68d2776d50f1f7856fe996ce5ecc",
+      "obs0_depth_sha256": "54cc1af6addad664b13b7953e2827c44af294c1e45320896bec27614a2316b20",
+      "obs0_sha256": "b11a52ca55b3d84f5bb5fda12f436d72bb6f1bba05f4cae2888ca260e6567ce0",
+      "overload_steps": 0,
       "pvr_violation": true,
       "replay_deterministic": true,
       "runtime_error": null,
