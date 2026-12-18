@@ -48,11 +48,17 @@ def validate_slot(slot: ModelSlotConfig) -> None:
         raise ValueError("Set temperature to zero and provide a fixed max_new_tokens.")
 
 
-def read_prompt(path: str | Path, directory: str, prompt_path: str | Path | None) -> str:
+def read_prompt(
+    path: str | Path,
+    directory: str,
+    prompt_path: str | Path | None,
+    *,
+    filename: str = "parser_v1.txt",
+) -> str:
     if prompt_path is not None:
         file = Path(prompt_path)
     else:
-        relative = Path(directory) / "parser_v1.txt"
+        relative = Path(directory) / filename
         parent = Path(path).resolve().parent
         roots = [parent, parent.parent, Path(__file__).resolve().parents[3]]
         file = next((root / relative for root in roots if (root / relative).is_file()), None)
