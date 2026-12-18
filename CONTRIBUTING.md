@@ -1,6 +1,6 @@
 # Contributing to SolveFlict
 
-Welcome to the **SolveFlict** research repository (`Alimk2357/SolveFlict`), supporting the YZV 406E Fall 2026 robotics term project and accompanying manuscript:  
+Welcome to the **SolveFlict** research repository:
 *SolveFlict: A Pre-Execution Detection and Feedback Mechanism for Premise Conflicts in VLAs*.
 
 Every team member and contributor must follow these rules across **branching, commits, anti-leakage scientific controls, reproducibility hygiene, CI checks, and dual-licensing**.

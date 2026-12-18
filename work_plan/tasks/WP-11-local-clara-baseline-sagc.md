@@ -28,7 +28,7 @@ Implement a faithful local-backbone reproduction of Park et al.'s **CLARA** two-
 - `src/solveflict/baselines/clara.py`:
   - **Stage 1**: Stochastic Context Sampling (few-shot sampling + shuffled scene lists) + Uncertainty-Aware Prompting (`"Considering ambiguity of a goal..."`) generating **$\mathbb{H} = 15$** skill outputs using the shared `Qwen/Qwen3.5-4B` runner; template-stripping + pretrained **Word2Vec** pairwise Euclidean ($L_2$) dispersion $\sigma$; classification `clear` when $\sigma < \epsilon$.
   - **Stage 2** (invoked when $\sigma \ge \epsilon$): zero-shot situational feasibility query (`"I am a [robot type] robot. Considering the action set, Can I [goal]?"`) + `"yes"` substring heuristic separating `ambiguous` vs. `infeasible`.
-  - Calibrates native 80th-percentile $\epsilon$ per role / globally strictly on SaGC's 5 disjoint dev scenes (`WP-04`) `clear` samples (`label == 0`).
+  - Calibrates native 80th-percentile $\epsilon$ per role / globally strictly on SaGC's 4 non-test canonical scenes (`2 dev + 2 cal`, `5` exact signatures in `WP-04`) `clear` samples (`label == 0`), plus sensitivity checks on `dev`-only and `cal`-only subsets.
   - Instruments exact wall-clock timing breakdown (`llm_sampling_h15_ms`, `word2vec_dispersion_ms`, `stage2_feasibility_ms`, `total_ms`) under documented batching/sampling parameters (`batch_size = 1` input example, synchronized device timing).
 - `configs/prompts/clara_sagc_prompts.yaml`: Faithfully reproduces CLARA Appendix J SaGC few-shot prompts per robot role (`cooking`, `cleaning`, `massaging`).
 - `tests/test_clara_baseline.py`: CPU-only unit tests (mocked LLM returning $\mathbb{H}=15$ deterministic dummy outputs + small mock Word2Vec dict) verifying exact Eq. 1 $\sigma$ calculation, 80th-percentile $\epsilon$ calibration, $\sigma < \epsilon$ Stage-2 bypass, and `"yes"` parsing logic.
@@ -45,11 +45,15 @@ Implement a faithful local-backbone reproduction of Park et al.'s **CLARA** two-
 2. **Word2Vec & Warm-Up Separation:** Pin the Word2Vec embedding artifact cleanly (`gensim` / local slimmed vocabulary cache) and exclude one-time model/Word2Vec disk load from per-query wall-clock timing after warm-up passes.
 3. **Cross-Role & Binary Projection Compatibility:** Output CLARA's native 3-class labels (`clear`, `ambiguous`, `infeasible`) plus binary decision (`execute` iff `clear`; `withhold` iff `ambiguous` or `infeasible`) for exact metric alignment in `WP-16`.
 
+### Post-WP-06 Integration Notes
+- **Explicit Sampling Kwargs on Shared `QwenRunner`:** `QwenRunner.__init__` replaces `hf_model.generation_config` with deterministic greedy defaults (`do_sample=False`). When sharing `runner.hf_model` and `runner.tokenizer` for CLARA's $\mathbb{H}=15$ stochastic contexts, always pass explicit sampling parameters (`do_sample=True`, `temperature=...`) per generation call.
+- **Equal Data-Budget $\epsilon$ Calibration Protocol (`dev ∪ cal` vs. `dev` / `cal` Sensitivity):** Because `WP-04`'s `data/sagc/splits_manifest.json` divides the 4 non-test canonical SaGC scenes (`5` exact scene signatures) into `2` `dev` scenes (`135` balanced dev items; `dev_clear_pool` of `390` `clear` items) and `2` disjoint `cal` scenes (`60` `clear` items for `SolveFlict-Text` split conformal prediction), compute CLARA's primary native 80th-percentile $\epsilon$ threshold over the combined 4-scene non-test `dev ∪ cal` `clear` budget (or balanced `dev_clear ∪ cal` set) so both baselines share the exact same non-test scene/data budget without asymmetry. From the cached Stage-1 $\sigma$ scores (zero extra LLM calls), also log sensitivity $\epsilon_{80\%}$ values computed on `dev`-only `clear` and `cal`-only (`60` `clear`) subsets—never touching the 6 held-out `test` scenes (`150` test pairs).
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules
 
-- Tune/calibrate CLARA's native 80th-percentile $\epsilon$ **exclusively** on SaGC's 5 dev scenes (`WP-04`); never inspect or tune on the 150 held-out test pairs.
+- Tune/calibrate CLARA's native 80th-percentile $\epsilon$ **exclusively** on SaGC's 4 non-test canonical scenes (`dev ∪ cal` `clear` budget in `WP-04`, with `dev`-only and `cal`-only sensitivity logged); never inspect or tune on the 6 held-out test scenes (`150` test pairs).
 - Record all CLARA prompt hashes and calibrated $\epsilon$ values into `configs/freeze_manifest.json` during `WP-10`.
 
 ---

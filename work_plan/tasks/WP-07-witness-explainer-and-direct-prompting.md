@@ -47,6 +47,10 @@ Implement two closely linked Qwen3.5-4B components using the shared model runner
 2. **Zero-Rollout Equivalence:** Design `direct_prompting.py` to output deterministic `execute/block` decisions at $t=0$ keyed by episode ID and seed so `WP-14` inherits already-logged ungated `OpenVLA-7B` rollouts on `"execute"` without redundant MuJoCo rollouts.
 3. **Structured + Natural-Language Witness Parity:** Ensure `ExplanationOutput` retains both structured slots (for automated witness-slot causal accuracy in `WP-18`) and natural-language prose (for human readability and ROUGE-L).
 
+### Post-WP-06 Integration Notes
+- **Pin Matching `explainer` Revision:** Update `models.explainer.revision` in `configs/default.yaml` to the exact pinned `Qwen/Qwen3.5-4B` commit SHA `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a` used by `models.premise_parser`.
+- **Text vs. Multimodal Backbone Boundaries:** Reuse `QwenRunner` (`hf_model`, `tokenizer`, `model`, `slot`, `synchronize()`) from `solveflict.parser.premise_parser` for text-only `WitnessExplainer` and SaGC `Direct-Prompting`; load `Qwen3_5ForConditionalGeneration` + `AutoProcessor` separately for multimodal Regime 2 `LIBERO-Spatial` `Direct-Prompting`.
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules

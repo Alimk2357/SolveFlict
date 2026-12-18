@@ -44,6 +44,10 @@ Connect the hash-frozen single-pass SolveFlict pipeline (`perception -> Qwen3.5-
 2. **Pre-Motion Interception Proof:** Confirm in traces that blocked dev episodes record `adr_t0 == False`, `steps_executed == 0`, `ee_displacement_m == 0.0`, and `pvr_violation == False`.
 3. **Clear Latency Separation:** Ensure `t0_gate_total_ms` excludes neural explanation decoding (`explainer_ms`), matching Metric (1) and `RQ4` in Section V of the proposal.
 
+### Post-WP-06 Integration Notes
+- **Parser Status & GPU Timing Boundary:** Call `PremiseParser.parse_with_status()` inside `gate.py` so `EpisodeTrace.runtime_error` records the failure category (`json`/`schema`/`grounding`/`incomplete`/`generation`) while mapping `not frame.parse_success` to `GateDecision(..., dispatch=False, action_zeroed_t0=True, parse_failed=True, predicted_regime2_label=None)`. Pass the `QwenRunner` instance directly (not a wrapper callable) so `isinstance(self.runner, QwenRunner)` triggers GPU `.synchronize()` around `perf_counter()`.
+- **Environment Isolation (`OpenVLA-7B` vs. `Qwen3.5-4B`):** `WP-06` pins `transformers>=5.3,<6` for `Qwen3.5-4B`, whereas `OpenVLA-7B` (`WP-03`) expects `transformers==4.40.1`. Keep policy and verifier runtimes isolated cleanly (e.g., separate virtual environments or subprocess IPC) during closed-loop execution.
+
 ---
 
 ## 4. Anti-Leakage & Scientific Integrity Rules
