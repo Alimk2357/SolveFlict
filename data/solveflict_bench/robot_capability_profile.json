@@ -1,0 +1,81 @@
+{
+  "robot_name": "MountedPanda",
+  "base_frame": "robot0_base",
+  "dof": 7,
+  "T_WB": [
+    [
+      1.0,
+      0.0,
+      0.0,
+      -0.66
+    ],
+    [
+      0.0,
+      1.0,
+      0.0,
+      0.0
+    ],
+    [
+      0.0,
+      0.0,
+      1.0,
+      0.912
+    ],
+    [
+      0.0,
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "shoulder_origin_m": [
+    0.0,
+    0.0,
+    0.3330000000000001
+  ],
+  "joint_limits_rad": [
+    [
+      -2.8973,
+      2.8973
+    ],
+    [
+      -1.7628,
+      1.7628
+    ],
+    [
+      -2.8973,
+      2.8973
+    ],
+    [
+      -3.0718,
+      -0.0698
+    ],
+    [
+      -2.8973,
+      2.8973
+    ],
+    [
+      -0.0175,
+      3.7525
+    ],
+    [
+      -2.8973,
+      2.8973
+    ]
+  ],
+  "joint_torque_limits_nm": [
+    80.0,
+    80.0,
+    80.0,
+    80.0,
+    80.0,
+    12.0,
+    12.0
+  ],
+  "gripper_span_max_m": 0.08,
+  "payload_mass_max_kg": 3.0,
+  "agentview_fovy_deg": 82.0,
+  "native_template_sha256": "8f8891ab2655a86e2336c31d04859ae1a264fa2fded1da166f408610f8b6f2cf",
+  "libero_source_commit": "8f1084e3132a39270c3a13ebe37270a43ece2a01",
+  "note": "Reference payload is the public spec datasheet rating; all kinematics and actuator limits are loaded."
+}

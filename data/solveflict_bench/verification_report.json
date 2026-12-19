@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "status": "verified",
+  "schema_valid": 100,
+  "episodes": 100,
+  "paired_links": 60,
+  "sequential_controls": 5,
+  "overlap": {
+    "ids": 0,
+    "commands": 0,
+    "scenes": 0,
+    "seeds": 0
+  },
+  "errors": [],
+  "blocked": [],
+  "structural_pass": true,
+  "authoring_ready": true,
+  "release_ready": false,
+  "merge_gates": [
+    "WP-10 hash freeze",
+    "WP-13 independent blind annotation and agreement"
+  ],
+  "physics": {
+    "positive_reach_balls_certified": 20,
+    "positive_reach_parameter_cells": 1603,
+    "author_metadata_complete": 100,
+    "scene_evidence_complete": 44,
+    "deterministic_target_controls": 40,
+    "exhaustive_reach_proofs": 4,
+    "loaded_span_payload_proofs": 8,
+    "blind_items_complete": 100
+  },
+  "mode": "dry_run"
+}
