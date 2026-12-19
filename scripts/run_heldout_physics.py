@@ -233,9 +233,10 @@ def main():
                 recipe = json.loads(path.read_text())
                 if i < 5:
                     y = recipe["entities"]["block_a"]["centroid_m"][1]
+                    x = recipe["entities"]["block_a"]["centroid_m"][0]
                     destinations = [
-                        [0.67, -np.sign(y) * 0.24, 0.008],
-                        [0.67, np.sign(y) * 0.24, 0.008],
+                        [x, -np.sign(y) * 0.24, 0.008],
+                        [x, np.sign(y) * 0.24, 0.008],
                     ]
                 elif i < 15:
                     destinations = [[0.65, 0.34, 0.028]]

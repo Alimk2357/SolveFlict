@@ -1,5 +1,7 @@
 # WP-09 held-out authoring snapshot
 
+[Draft PR #27](https://github.com/Alimk2357/SolveFlict/pull/27) — review and merge held.
+
 The local authoring audit passes: **100 episodes, 20 per split, 60 counterfactual links,
 20 valid bases, five sequential B2 reversals, and 100 blind annotation items.**
 This is a pre-adjudication author key. Scientific release and merge remain gated on

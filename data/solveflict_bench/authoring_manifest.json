@@ -8,7 +8,7 @@
   "integrity_disclosure_commitment_sha256": "68d8aef243f8936ba48d394493858dfefbf9cd7d9ecabfffceccb8f7bdbb15b3",
   "integrity_review_required_before_scientific_release": true,
   "public_files": {
-    "README.md": "e9024ea3e67578f62a988c4580cf4195875d49c2198744abbe20c3a5aafafa69",
+    "README.md": "00527c0a213691b21742964f6071e0fe515ce445b781ad4fcc85bb49f6f166d2",
     "blind_scenes/00b80f756f457f9ae5fb26d823b4710e.json": "5eb52937947baec4fe9806077281b5beec775837544d77e2d008c7152b99e5ce",
     "blind_scenes/05d1df5686a9720d856d8baf4745a912.json": "06418d01c2652ba4ee391d952924c76261108fc5fb3ab94b6d07792ee4212f3a",
     "blind_scenes/08eb70a6e262e239bd93570206367c38.json": "a9976970785ab62757011b0528f364b27bccfe748c05c0ec402aeb83d7525ee0",
@@ -367,10 +367,17 @@
     "src/solveflict/benchmark/evidence.py": "fa2e3ea2e175375dd25337ece2b9db9208a1802f5352a0204fc6c28c9cd72b38",
     "src/solveflict/benchmark/validated_ik.py": "bfc716066a6bf7456efb3aa97361ff866310151033d46c7fea12722ff870cf6f",
     "scripts/verify_heldout_scenes.py": "b993142d554ff03d74609ce971b294acf65c22bb7c1d3be9f4411dc27df190c3",
-    "scripts/run_heldout_physics.py": "9d947ee746d10b6c1cd60f975438434144b788da28c15672dfcfcb3e64486ea7",
+    "scripts/run_heldout_physics.py": "95c843c89d290966886a9aee811a577ae2bc25976014b306ea7b31fbf4faadf8",
     "scripts/certify_heldout_reach.py": "56a7beb22df77791f7eecec413e80f40b4be728c658f49cb1b5641bb5e750d87",
     "scripts/fingerprint_heldout_exclusions.py": "a84dc8b1147c25c25e23991c02b71747d3c4118c3c614cf5c859d47daf553ebf",
     "scripts/package_heldout_annotation.py": "aad7c644da199a32b4433c134e9c054f16a4d21a3d1a04d5e4d0eb5348e3f303",
     "scripts/check_heldout_openvla.py": "4beb3bd9d062569e5e8f25e5b957cdc698a51320f215a03e4e903439cba68b01"
+  },
+  "draft_pr": "https://github.com/Alimk2357/SolveFlict/pull/27",
+  "protected_authoring_files": {
+    "recipe_input_equivalence.json": "e8e9a6c766dc2ca0894c350c33a3a24a1047c61567dd5d40d78afed0e55c7285",
+    "exclusion_fingerprints.json": "a9c0d5b499efaf149e2e61c501d872bc2590d66012e056ecdc43ab065f7223b2",
+    "authoring_integrity_log.json": "68d8aef243f8936ba48d394493858dfefbf9cd7d9ecabfffceccb8f7bdbb15b3",
+    "private_evidence_manifest.json": "b7e78e70b6c95da082db35a5d9ba3cdc2ae8d78c687bd5a48515e79e9ee358e3"
   }
 }
