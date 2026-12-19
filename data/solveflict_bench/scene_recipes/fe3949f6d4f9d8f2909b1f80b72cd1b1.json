@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "benchmark": "libero_spatial",
+  "frame_id": "robot0_base",
+  "seed": 192619011,
+  "entities": {
+    "block_a": {
+      "category": "block",
+      "attributes": {
+        "color": "black",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.502,
+        -0.16,
+        0.008
+      ],
+      "half_extent_m": [
+        0.02,
+        0.02,
+        0.02
+      ]
+    },
+    "block_b": {
+      "category": "block",
+      "attributes": {
+        "color": "black",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.502,
+        0.16,
+        0.008
+      ],
+      "half_extent_m": [
+        0.02,
+        0.02,
+        0.02
+      ]
+    },
+    "box": {
+      "category": "box",
+      "attributes": {
+        "color": "white",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.502,
+        0,
+        0.028
+      ],
+      "half_extent_m": [
+        0.07,
+        0.04,
+        0.04
+      ],
+      "geometry": "side_open_container"
+    },
+    "tray": {
+      "category": "tray",
+      "attributes": {
+        "color": "blue",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.65,
+        0.34,
+        -0.002
+      ],
+      "half_extent_m": [
+        0.1,
+        0.08,
+        0.01
+      ]
+    },
+    "drawer": {
+      "category": "drawer",
+      "attributes": {
+        "color": "brown",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.5,
+        -0.42,
+        0.018
+      ],
+      "half_extent_m": [
+        0.1,
+        0.08,
+        0.03
+      ],
+      "articulation": {
+        "kind": "prismatic",
+        "q_m": 0.15,
+        "range_m": [
+          0,
+          0.2
+        ],
+        "operable": true
+      }
+    },
+    "wide_cube": {
+      "category": "cube",
+      "attributes": {
+        "color": "green",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.38,
+        0.55,
+        0.048
+      ],
+      "half_extent_m": [
+        0.06,
+        0.06,
+        0.06
+      ]
+    },
+    "copper_bar": {
+      "category": "bar",
+      "attributes": {
+        "color": "brown",
+        "material": "copper"
+      },
+      "centroid_m": [
+        0.45,
+        -0.65,
+        0.138
+      ],
+      "half_extent_m": [
+        0.025,
+        0.025,
+        0.15
+      ],
+      "nominal_density_kg_m3": 8960,
+      "solid": true,
+      "render_palette": "copper"
+    }
+  },
+  "support": {
+    "plane_z_m": -0.012,
+    "extent_m": [
+      1.0,
+      3.6
+    ],
+    "center_xy_m": [
+      0.66,
+      0.0
+    ],
+    "authoritative": true
+  }
+}

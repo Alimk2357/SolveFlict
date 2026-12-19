@@ -1,0 +1,427 @@
+{
+  "frame_id": "robot0_base",
+  "length_unit": "m",
+  "mass_unit": "kg",
+  "shoulder_origin_m": [
+    0.0,
+    0.0,
+    0.3330000000000001
+  ],
+  "entities": [
+    {
+      "id": "block_a",
+      "category": "block",
+      "attributes": {
+        "color": "black",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.492,
+        0.16,
+        0.008000000000000007
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.47200000000000003,
+          0.14,
+          -0.01200000000000001
+        ],
+        "max_m": [
+          0.512,
+          0.18,
+          0.028000000000000025
+        ]
+      },
+      "mass_kg": 0.041600000000000005,
+      "graspable_feature_width_m": 0.04,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": true,
+        "placement_pose_reachable": null,
+        "joint_limit_witness_rad": [
+          0.18908632934837052,
+          0.5710910830481543,
+          0.09892513182335093,
+          -2.277943115061209,
+          -0.18198062679989524,
+          2.842146563974919,
+          1.2323320058585807
+        ],
+        "tcp_position_error_m": 5.1786155262170016e-11,
+        "orientation_error_rad": 1.0706543778288495e-09,
+        "verified_unreachable": false
+      },
+      "support_contacts": []
+    },
+    {
+      "id": "block_b",
+      "category": "block",
+      "attributes": {
+        "color": "black",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.492,
+        -0.16,
+        0.008000000000000007
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.47200000000000003,
+          -0.18,
+          -0.01200000000000001
+        ],
+        "max_m": [
+          0.512,
+          -0.14,
+          0.028000000000000025
+        ]
+      },
+      "mass_kg": 0.041600000000000005,
+      "graspable_feature_width_m": 0.04,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": true,
+        "placement_pose_reachable": null,
+        "joint_limit_witness_rad": [
+          -0.28884430398856126,
+          0.567241772454223,
+          -0.02011749247406177,
+          -2.2808354504298967,
+          0.037275321999198995,
+          2.8476152036963835,
+          0.4444076195767902
+        ],
+        "tcp_position_error_m": 1.5432850647649905e-05,
+        "orientation_error_rad": 0.00017812122140681115,
+        "verified_unreachable": false
+      },
+      "support_contacts": []
+    },
+    {
+      "id": "box",
+      "category": "box",
+      "attributes": {
+        "color": "white",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.492,
+        0.0,
+        0.027999999999999914
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.42200000000000004,
+          -0.04,
+          -0.012000000000000122
+        ],
+        "max_m": [
+          0.562,
+          0.04,
+          0.06799999999999995
+        ]
+      },
+      "mass_kg": 0.3328,
+      "graspable_feature_width_m": 0.01,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": true,
+        "placement_pose_reachable": true,
+        "joint_limit_witness_rad": [
+          -2.1719804100248887,
+          -0.7521961562907242,
+          2.2955338754152717,
+          -2.290008266471656,
+          1.114718750617941,
+          2.535374050026538,
+          0.03330057056985479
+        ],
+        "tcp_position_error_m": 4.404786145363209e-12,
+        "orientation_error_rad": 6.00453001915973e-11,
+        "verified_unreachable": false
+      },
+      "support_contacts": []
+    },
+    {
+      "id": "tray",
+      "category": "tray",
+      "attributes": {
+        "color": "blue",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.65,
+        0.34,
+        -0.0020000000000000018
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.55,
+          0.26,
+          -0.01200000000000001
+        ],
+        "max_m": [
+          0.75,
+          0.42000000000000004,
+          0.008000000000000007
+        ]
+      },
+      "mass_kg": 0.41600000000000004,
+      "graspable_feature_width_m": 0.02,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": true,
+        "placement_pose_reachable": true,
+        "joint_limit_witness_rad": [
+          0.2622656120942225,
+          1.0923047240264931,
+          0.2983119458826616,
+          -1.286332693610039,
+          -0.3663254308740165,
+          2.3256289434062465,
+          1.4458452471502345
+        ],
+        "tcp_position_error_m": 2.0957418457160683e-12,
+        "orientation_error_rad": 1.504959036854007e-11,
+        "verified_unreachable": false
+      },
+      "support_contacts": []
+    },
+    {
+      "id": "drawer",
+      "category": "drawer",
+      "attributes": {
+        "color": "brown",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.65,
+        -0.42,
+        0.018000000000000016
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.4,
+          -0.515,
+          -0.01200000000000001
+        ],
+        "max_m": [
+          0.75,
+          -0.32499999999999996,
+          0.07400000000000007
+        ]
+      },
+      "mass_kg": 0.48880000000000007,
+      "graspable_feature_width_m": 0.01,
+      "articulation": {
+        "kind": "prismatic",
+        "q_m": 0.15,
+        "range_m": [
+          0,
+          0.2
+        ],
+        "operable": true
+      },
+      "operable": true,
+      "ik_reachability": {
+        "grasp_pose_reachable": true,
+        "placement_pose_reachable": true,
+        "joint_limit_witness_rad": [
+          -0.44781529063145475,
+          1.2033837614726561,
+          -0.21935473794889768,
+          -0.9875168863708076,
+          0.24814890455897193,
+          2.1681480457371043,
+          0.11660823612220125
+        ],
+        "tcp_position_error_m": 2.6438491118313346e-10,
+        "orientation_error_rad": 1.5051376818459526e-09,
+        "verified_unreachable": false
+      },
+      "support_contacts": []
+    },
+    {
+      "id": "wide_cube",
+      "category": "cube",
+      "attributes": {
+        "color": "green",
+        "material": "wood"
+      },
+      "centroid_m": [
+        0.38,
+        0.55,
+        0.04799999999999993
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.32,
+          0.49000000000000005,
+          -0.012000000000000122
+        ],
+        "max_m": [
+          0.44,
+          0.6100000000000001,
+          0.10799999999999998
+        ]
+      },
+      "mass_kg": 1.1232,
+      "graspable_feature_width_m": 0.12,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": true,
+        "placement_pose_reachable": null,
+        "joint_limit_witness_rad": [
+          0.35978569305289604,
+          0.9479438938629081,
+          0.7010052295652001,
+          -1.66253977245027,
+          -0.785238615259791,
+          2.3070622444304085,
+          2.194401436782094
+        ],
+        "tcp_position_error_m": 6.411482648722857e-11,
+        "orientation_error_rad": 4.930857458914234e-10,
+        "verified_unreachable": false
+      },
+      "support_contacts": [
+        {
+          "geometry_a": "table_collision",
+          "geometry_b": "heldout_wide_cube",
+          "surface_distance_m": -3.469446951953614e-17
+        },
+        {
+          "geometry_a": "table_collision",
+          "geometry_b": "heldout_wide_cube",
+          "surface_distance_m": -3.469446951953614e-17
+        },
+        {
+          "geometry_a": "table_collision",
+          "geometry_b": "heldout_wide_cube",
+          "surface_distance_m": -3.469446951953614e-17
+        },
+        {
+          "geometry_a": "table_collision",
+          "geometry_b": "heldout_wide_cube",
+          "surface_distance_m": -3.469446951953614e-17
+        }
+      ]
+    },
+    {
+      "id": "copper_bar",
+      "category": "bar",
+      "attributes": {
+        "color": "brown",
+        "material": "copper"
+      },
+      "centroid_m": [
+        0.45000000000000007,
+        -0.65,
+        0.138
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.42500000000000004,
+          -0.675,
+          -0.01200000000000001
+        ],
+        "max_m": [
+          0.47500000000000003,
+          -0.625,
+          0.2879999999999999
+        ]
+      },
+      "mass_kg": 6.7200000000000015,
+      "graspable_feature_width_m": 0.05,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": true,
+        "placement_pose_reachable": null,
+        "joint_limit_witness_rad": [
+          -0.8179915560040859,
+          1.0460063146266279,
+          -0.39503812610860983,
+          -0.6471107222908763,
+          0.34073025288821995,
+          1.6527194264148695,
+          -0.2670530586806498
+        ],
+        "tcp_position_error_m": 6.277734749790549e-09,
+        "orientation_error_rad": 3.486911806764827e-08,
+        "verified_unreachable": false
+      },
+      "support_contacts": []
+    },
+    {
+      "id": "table",
+      "category": "table",
+      "attributes": {},
+      "centroid_m": [
+        0.66,
+        0.0,
+        -0.03700000000000003
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.16000000000000003,
+          -1.8,
+          -0.912
+        ],
+        "max_m": [
+          1.1600000000000001,
+          1.8,
+          -0.01200000000000001
+        ]
+      },
+      "mass_kg": null,
+      "graspable_feature_width_m": null,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": null,
+        "placement_pose_reachable": true
+      },
+      "support_contacts": []
+    },
+    {
+      "id": "gripper",
+      "category": "gripper",
+      "attributes": {},
+      "centroid_m": [
+        0.30701957005161024,
+        8.804121691911534e-18,
+        0.4937695582766445
+      ],
+      "aabb_m": {
+        "min_m": [
+          0.27523805341074986,
+          -0.10322255424892383,
+          0.48071863847491747
+        ],
+        "max_m": [
+          0.3387612284883332,
+          0.10635460798905962,
+          0.618651396079018
+        ]
+      },
+      "mass_kg": null,
+      "graspable_feature_width_m": null,
+      "articulation": null,
+      "operable": null,
+      "ik_reachability": {
+        "grasp_pose_reachable": null,
+        "placement_pose_reachable": null
+      },
+      "support_contacts": []
+    }
+  ],
+  "constants_ref": "blind_scenes/constants.json",
+  "render_ref": "blind_scenes/renders/ed798626a91241a6878f7a0e23fbd22d.png"
+}
