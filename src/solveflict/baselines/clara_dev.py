@@ -1,0 +1,191 @@
+"""WP-11 development only. Run with python -m solveflict.baselines.clara_dev.
+
+Supply a local WP-04 source and a predownloaded Google News vector file.
+Use --check-input for the offline manifest audit, without loading a model.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+from collections import Counter
+from dataclasses import asdict
+from importlib.metadata import version
+from pathlib import Path
+
+from solveflict.baselines.clara import ROLES, Clara, calibration, dispersion
+from solveflict.config import load_config
+from solveflict.parser.premise_parser import QwenRunner
+
+# Gensim-data list.json at bd93f51f7536dbf84f194cd8a81c0644b7b95b41
+VECTOR_URL = (
+    "https://github.com/piskvorky/gensim-data/releases/download/"
+    "word2vec-google-news-300/word2vec-google-news-300.gz"
+)
+VECTOR_BYTES = 1743563840
+VECTOR_MD5 = "a5e5354d40acb95f9ec66d5977d140ef"
+
+
+def load_vectors(path: Path):
+    if not path.name.endswith(".gz") or path.stat().st_size != VECTOR_BYTES:
+        raise ValueError(f"Expected the compressed release from {VECTOR_URL}")
+    with path.open("rb") as handle:
+        if hashlib.file_digest(handle, "md5").hexdigest() != VECTOR_MD5:
+            raise ValueError("Word2Vec artifact differs from release metadata")
+    from gensim.models import KeyedVectors
+
+    vectors = KeyedVectors.load_word2vec_format(str(path), binary=True)
+    if vectors.vector_size != 300:
+        raise ValueError("Expected 300-dimensional embeddings")
+    return vectors
+
+
+def select_examples(manifest, source):
+    """Select balanced clear inputs and one development item per role/label."""
+    clear = {}
+    smoke = {}
+    seen = set()
+    counts = Counter()
+    for split in ("dev", "cal"):
+        for row in manifest["splits"][split]:
+            key = row["example_id"]
+            if not key.isascii() or not key.isdecimal() or key in seen:
+                raise ValueError("Invalid or repeated example ID")
+            seen.add(key)
+            role, label = row["role"], row["label"]
+            counts[split, role, label] += 1
+            scene = manifest["scene_partition"][row["scene_id"]]
+            if scene["partition"] != split or role not in ROLES or label not in (0, 1, 2):
+                raise ValueError("Invalid split, role or label")
+            if label != 0 and split == "cal":
+                raise ValueError("Non-clear calibration row")
+            sample = source[key]
+            if (sample["task"], sample["label"]) != (role, label) or any(
+                sorted(sample["scene"][field]) != sorted(scene[field])
+                for field in ("floorplan", "people")
+            ):
+                raise ValueError("Source and manifest disagree")
+            if label == 0:
+                clear[key] = sample
+            if split == "dev":
+                smoke.setdefault((role, label), key)
+    expected = {("dev", role, label): 15 for role in ROLES for label in (0, 1, 2)}
+    expected.update({("cal", role, 0): 20 for role in ROLES})
+    if counts != expected:
+        raise ValueError("Incomplete WP-04 balanced sample")
+    return clear, {k: source[k] for k in smoke.values()}
+
+
+def run(engine, manifest, source, output, seed):
+    clear, smoke = select_examples(manifest, source)
+    output.mkdir(parents=True, exist_ok=True)
+
+    def args(row):
+        return row["task"], row["scene"], row["goal"]
+
+    scores = {}
+    invalid = {}
+    for key, row in clear.items():
+        checkpoint = output / f"sigma-{key}.json"
+        if checkpoint.exists():
+            try:
+                record = json.loads(checkpoint.read_text())
+                if not isinstance(record, dict) or not isinstance(record.get("invalid"), list):
+                    raise ValueError
+                invalid[key] = record["invalid"]
+                score = record.get("score")
+                if type(score) not in (int, float) or not math.isfinite(score) or score < 0:
+                    raise ValueError
+            except (ValueError, OverflowError) as exc:
+                raise ValueError(f"Invalid calibration checkpoint: {checkpoint}") from exc
+            scores[key] = score
+            continue
+        responses = engine.sample(*args(row), seed=seed + int(key))
+        scores[key] = dispersion(responses, engine.vectors)
+        temp = checkpoint.with_suffix(".tmp")
+        invalid[key] = engine.invalid.copy()
+        temp.write_text(json.dumps(dict(score=scores[key], invalid=invalid[key]), allow_nan=False))
+        temp.replace(checkpoint)
+    eps = calibration(manifest, scores)
+    # Untimed warm-up also covers Stage 2, including when resuming a cached run.
+    engine.predict(*args(next(iter(clear.values()))), seed=seed, epsilon=0)
+    predictions = {}
+    for key, row in smoke.items():
+        result = engine.predict(
+            *args(row), seed=seed + int(key), epsilon=eps["combined"][row["task"]]
+        )
+        predictions[key] = asdict(result)
+    return {
+        "epsilon": eps,
+        "scores": scores,
+        "dev_smoke": predictions,
+        "calibration_count": len(scores),
+        "calibration_retries": sum(map(len, invalid.values())),
+        "invalid": {k: v for k, v in invalid.items() if v},
+        "dev_retries": sum(p["retries"] for p in predictions.values()),
+    }
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--source", type=Path, required=True)
+    cli.add_argument("--vectors", type=Path)
+    cli.add_argument("--check-input", action="store_true")
+    cli.add_argument("--output", type=Path, default=Path(".cache/wp11"))
+    opts = cli.parse_args()
+    raw = opts.source.read_bytes()
+    data = Path("data/sagc/splits_manifest.json").read_bytes()
+    manifest = json.loads(data)
+    if hashlib.sha256(raw).hexdigest() != manifest["metadata"]["source_sha256"]:
+        cli.error("Expected pinned CLARA agument.json")
+    source = json.loads(raw)
+    clear, smoke = select_examples(manifest, source)
+    print(f"{len(clear)} calibration inputs, {len(smoke)} development inputs")
+    if opts.check_input:
+        return
+    if not opts.vectors:
+        cli.error("--vectors required for inference")
+    import torch
+
+    cfg = load_config("configs/default.yaml")
+    vectors = load_vectors(opts.vectors)
+    runner = QwenRunner(cfg.models.premise_parser)
+    engine = Clara.from_runner(runner, vectors)
+    device = runner.hf_model.device
+    meta = {
+        "seed": cfg.seeds.torch_seed,
+        "device": str(device),
+        "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+        "versions": {pkg: version(pkg) for pkg in ("torch", "transformers", "gensim", "numpy")},
+        "batch_size": 1,
+        "eos_token_id": runner.hf_model.generation_config.eos_token_id,
+        "runner_sha256": hashlib.sha256(
+            (Path(__file__).parents[1] / "parser" / "premise_parser.py").read_bytes()
+        ).hexdigest(),
+        "sampling": {
+            key: engine.settings[key]
+            for key in ("shots", "temperature", "sample_count", "max_new_tokens")
+        },
+        "model": cfg.models.premise_parser.model_dump(),
+        "prompt": engine.prompt_sha256,
+        "vectors_md5": VECTOR_MD5,
+        "manifest": hashlib.sha256(data).hexdigest(),
+        "implementation": hashlib.sha256(
+            Path(__file__).with_name("clara.py").read_bytes() + Path(__file__).read_bytes()
+        ).hexdigest(),
+    }
+    folder = opts.output / hashlib.sha256(json.dumps(meta, sort_keys=True).encode()).hexdigest()
+    summary = folder / "summary.json"
+    if summary.exists():
+        print(f"Existing run at {summary}. Use a new --output for a fresh run.")
+        return
+    result = run(engine, manifest, source, folder, meta["seed"])
+    payload = json.dumps({"metadata": meta, **result}, indent=2, allow_nan=False)
+    temp = summary.with_suffix(".tmp")
+    temp.write_text(payload, encoding="utf8")
+    temp.replace(summary)
+    print(summary)
+
+
+if __name__ == "__main__":
+    main()
