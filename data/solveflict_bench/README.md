@@ -61,8 +61,10 @@ left/right. Rendered +x_B/+y_B arrows are projected from this calibrated base fr
 ## Artifacts and privacy
 
 - `heldout_commands_shuffled.jsonl`: opaque IDs, verbatim commands and blind scene refs.
-- `blind_scenes/`: 100 state summaries and 100 renders, plus public constants. Summaries
+- `blind_scenes/`: 100 versioned state summaries and public constants. Generated renders
+  are excluded from Git and retained in the separate WP-13 annotation bundle. Summaries
   contain privileged annotation state; they must not be passed to compared systems.
+- `render_assets_manifest.json`: pinned SHA-256 hashes for all 100 annotation images.
 - `heldout_scenes/`: 100 executable episode envelopes with fixed seeds and recipe refs.
 - `scene_recipes/`: 44 layouts. Text-only variants share their base's exact recipe and
   seed. Support height, center and extents explicitly drive runtime compilation.
@@ -74,6 +76,11 @@ left/right. Rendered +x_B/+y_B arrows are projected from this calibrated base fr
 - `private_evidence/` and `.authoring/`: mode `0700`, ignored by Git. These hold detailed
   rollouts, interval/negative IK proofs, one-way exclusion exports, source snapshots and
   author notes. They are deliberately excluded from the shared Draft PR.
+
+A Git-only checkout does not contain the PNG files. Restore the pinned annotation
+assets at their `render_ref` paths before packaging or running the full local authoring
+audit. CI checks the complete reference/hash manifest without requiring image downloads.
+The existing local images and annotation ZIP are preserved.
 
 The blind bundle is built only from the command interface, state summaries, renders,
 public specification/rubric and license. It contains no key, seeds, pair/split links,
@@ -102,7 +109,7 @@ LIBERO must be installed at the revision recorded in the capability profile.
 ```
 
 The physics runner creates its native template from the installed LIBERO environment.
-On macOS, rendering uses `MUJOCO_GL=cgl` and needs access to OpenGL. The audit checks
+On macOS, rendering uses `MUJOCO_GL=cgl` and needs access to OpenGL. The audit requires the local annotation assets and checks
 recorded evidence; the physics runner regenerates it. Exit 0 means WP-09 authoring
 verification passed, 1 means invalid data, and 2 means incomplete evidence. Scientific
 release is a separate gate and remains false until freeze and independent annotation.
@@ -133,6 +140,10 @@ before scientific release; this snapshot does not claim an incident-free process
 2. An OpenVLA preflight was started before discovering the explicit inference embargo in
    WP-13 issue #20. It was terminated, its logs were retained privately, and no result is
    reported or used for labels, wording, filtering or validity. Future inference is gated.
+
+The local packaging command verifies every render against its pinned hash; missing or
+modified images are rejected. Merely cloning the repository does not recreate the
+frozen annotation observations.
 
 The key is author-assisted, not a substitute for Emre's independent blind pass. WP-13
 must preserve first-pass annotations, compute pre-adjudication agreement, and adjudicate

@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import runpy
+import shutil
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -89,8 +92,42 @@ def test_public_annotation_files_have_no_private_fields():
         pytest.skip("authoring artifact is not in this checkout")
     rows = [json.loads(line) for line in path.read_text().splitlines()]
     assert len(rows) == len({r["item_id"] for r in rows}) == 100
+    assets = json.loads((root / "render_assets_manifest.json").read_text())
+    refs = set()
     for row in rows:
         assert set(row) == {"item_id", "command", "scene_ref"}
         summary = json.loads((root / row["scene_ref"]).read_text())
         assert no_blind_leaks(summary)
-        assert (root / summary["render_ref"]).read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
+        ref = summary["render_ref"]
+        refs.add(ref)
+        expected = assets["files"][ref]
+        assert len(expected) == 64 and set(expected) <= set("0123456789abcdef")
+        image = root / ref
+        if image.exists():
+            payload = image.read_bytes()
+            assert payload.startswith(b"\x89PNG\r\n\x1a\n")
+            assert hashlib.sha256(payload).hexdigest() == expected
+    assert refs == set(assets["files"])
+
+
+@pytest.mark.parametrize("payload", [None, b"modified annotation image"])
+def test_packaging_requires_pinned_image_assets(tmp_path, payload):
+    source = Path("data/solveflict_bench")
+    root = tmp_path / "benchmark"
+    shutil.copytree(
+        source,
+        root,
+        ignore=shutil.ignore_patterns(
+            "renders", ".authoring", "private_evidence", "author_key_private.json"
+        ),
+    )
+    package = runpy.run_path("scripts/package_heldout_annotation.py")["package"]
+    if payload is not None:
+        first = json.loads((root / "heldout_commands_shuffled.jsonl").read_text().splitlines()[0])
+        summary = json.loads((root / first["scene_ref"]).read_text())
+        image = root / summary["render_ref"]
+        image.parent.mkdir(parents=True)
+        image.write_bytes(payload)
+    expected_error = FileNotFoundError if payload is None else ValueError
+    with pytest.raises(expected_error, match="Annotation image"):
+        package(root, tmp_path / "bundle.zip")

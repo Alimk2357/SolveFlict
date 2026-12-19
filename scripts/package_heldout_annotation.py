@@ -19,6 +19,9 @@ def package(root: Path, output: Path) -> dict:
     if len(rows) != 100 or len({x["item_id"] for x in rows}) != 100:
         raise ValueError("bundle must contain exactly 100 opaque unique item IDs")
     files = {"heldout_commands_shuffled.jsonl": command_file.read_bytes()}
+    assets_path = root / "render_assets_manifest.json"
+    assets = json.loads(assets_path.read_text())
+    files["render_assets_manifest.json"] = assets_path.read_bytes()
     for row in rows:
         if set(row) != {"item_id", "command", "scene_ref"}:
             raise ValueError("private fields in command interface")
@@ -26,6 +29,15 @@ def package(root: Path, output: Path) -> dict:
         summary = json.loads(scene_path.read_text())
         if not no_blind_leaks(summary):
             raise ValueError("private fields in scene summary")
+        render_ref = summary["render_ref"]
+        render_path = contained(root, render_ref)
+        if not render_path.is_file():
+            raise FileNotFoundError(
+                f"Annotation image missing: {render_ref}. Images are excluded from Git; "
+                "restore the pinned WP-13 annotation assets before packaging."
+            )
+        if hashlib.sha256(render_path.read_bytes()).hexdigest() != assets["files"][render_ref]:
+            raise ValueError(f"Annotation image differs from the pinned asset: {render_ref}")
         for ref in (row["scene_ref"], summary["render_ref"], summary["constants_ref"]):
             files[ref] = contained(root, ref).read_bytes()
     for name in (

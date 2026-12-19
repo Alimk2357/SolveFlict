@@ -51,3 +51,6 @@ Thumbs.db
 data/solveflict_bench/author_key_private.json
 data/solveflict_bench/.authoring/
 data/solveflict_bench/private_evidence/
+
+# Generated annotation images are stored in the pinned WP-13 data bundle.
+data/solveflict_bench/blind_scenes/renders/
