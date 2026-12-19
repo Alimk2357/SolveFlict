@@ -30,3 +30,30 @@ for a contiguous interval. A prohibition or maintenance condition attached to st
 is step_prefix with step_index k, from the start through k. Unattached prohibitions
 and unbounded maintenance are throughout. Include step_index only and always for
 intermediate and step_prefix. Omit both indices for initial, final and throughout.
+
+Output a short list of distinct predicates, not an inventory of noun phrases.
+Start with the main verb. Never repeat a predicate for the same clause.
+A bare noun is not an assertion. Include the target_object before temporal_scope.
+After covering each clause once, close the array and set underspecified.
+Example input: Lift the red cube next to the tray.
+Example output: {"assertions":[{"action":"lift","target_object":"the red cube","temporal_scope":"intermediate","step_index":1,"source_phrase":"Lift the red cube"},{"action":"state","target_object":"the red cube","relation":"next_to","reference_object":"the tray","temporal_scope":"initial","source_phrase":"the red cube next to the tray"}],"underspecified":false}
+
+For source_phrase quote only consecutive words from the original command, exactly.
+Never substitute an antecedent inside this field. For a shared subject, quote only the
+relation or verb clause as printed, omitting the implied subject. Do not add punctuation.
+Example: for 'leave it near a gate and below a shelf', quote 'below a shelf' directly.
+
+Negated verbs are separate action assertions, never a generic state. Use polarity
+"negated" and the positive action name for each prohibited verb. Keep the actual
+pronouns only in the quote. In structured slots always use resolved entities.
+Represent separate final relations with separate state assertions. Use on_top_of
+for support. Prefer a short exact quote to a paraphrase.
+Example input: Push the crate without ever tilting it.
+Example output: {"assertions":[{"action":"push","target_object":"the crate","temporal_scope":"intermediate","step_index":1,"source_phrase":"Push the crate"},{"action":"tilt","target_object":"the crate","temporal_scope":"throughout","polarity":"negated","source_phrase":"tilting it"}],"underspecified":false}
+
+Separate starting descriptions from desired results. Relations under 'finish', 'end',
+'leave' or an intended destination are final, never initial. Quote each relation
+including its reference, not just the target. Keep explicit actions even when the
+result is also represented. Never replace a pronoun within source_phrase.
+Example input: Move the cone so it ends behind the cart and near the sign.
+Example output: {"assertions":[{"action":"move","target_object":"the cone","temporal_scope":"intermediate","step_index":1,"source_phrase":"Move the cone"},{"action":"state","target_object":"the cone","relation":"behind","reference_object":"the cart","temporal_scope":"final","source_phrase":"behind the cart"},{"action":"state","target_object":"the cone","relation":"next_to","reference_object":"the sign","temporal_scope":"final","source_phrase":"near the sign"}],"underspecified":false}

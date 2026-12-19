@@ -270,3 +270,15 @@ def test_explanation_failure_preserves_gate_timing(decision):
         explain(engine, decision, timing)
     assert timing.t0_gate_total_ms == 23
     assert sync.call_count == 2
+
+
+@pytest.mark.parametrize("category", ["internal", "referential_underspecification"])
+def test_confusing_regime_and_decision_is_rejected(category):
+    generate = Mock(
+        return_value=json.dumps(
+            dict(label="libero_spatial", decision=category, explanation="Reason")
+        )
+    )
+    with pytest.raises(ValueError):
+        predict(DirectPrompting(generate, Mock()), shortcut_mode="text_only")
+    generate.assert_called_once()

@@ -70,6 +70,15 @@ def read_prompt(
     return prompt
 
 
+def generation_end_ids(model_ids: int | list[int] | None, tokenizer_id: int | None):
+    """Outlines terminates with the tokenizer EOS, which can differ from model defaults."""
+    ids = list(model_ids) if isinstance(model_ids, (list, tuple)) else [model_ids]
+    unique = list(dict.fromkeys(i for i in [*ids, tokenizer_id] if i is not None))
+    if not unique:
+        raise ValueError("No end-of-sequence token defined")
+    return unique
+
+
 class QwenRunner:
     """Share the text backbone. WP-07 vision inputs need Qwen3_5ForConditionalGeneration."""
 
@@ -88,7 +97,7 @@ class QwenRunner:
         model.generation_config = GenerationConfig(
             do_sample=False,
             bos_token_id=original.bos_token_id,
-            eos_token_id=original.eos_token_id,
+            eos_token_id=generation_end_ids(original.eos_token_id, self.tokenizer.eos_token_id),
             pad_token_id=original.pad_token_id,
         )
         self.model = outlines.from_transformers(model, self.tokenizer)

@@ -287,3 +287,25 @@ def test_mixed_scope_response_never_repairs_missing_step():
     assert status == "ok"
     assert all(type(a) is PremiseAssertion for a in frame.assertions)
     assert [a.step_index for a in frame.assertions] == [None, 1, None]
+
+
+@pytest.mark.parametrize(
+    ("original", "tokenizer", "expected"),
+    [(248044, 248046, [248044, 248046]), ([1, 2], 2, [1, 2]), (None, 7, [7]), (3, None, [3])],
+)
+def test_generation_respects_model_and_outlines_stop_ids(original, tokenizer, expected):
+    from solveflict.parser.premise_parser import generation_end_ids
+
+    assert generation_end_ids(original, tokenizer) == expected
+
+
+def test_prompt_examples_are_grounded_and_parseable():
+    from solveflict.parser.premise_parser import _Extraction
+
+    prompt = PremiseParser.from_config(CONFIG, runner=Mock()).prompt
+    examples = prompt.split("Example input: ")[1:]
+    assert examples
+    for example in examples:
+        instruction, raw = example.splitlines()[:2]
+        parsed = _Extraction.model_validate_json(raw.removeprefix("Example output: "))
+        assert all(a.source_phrase in instruction for a in parsed.assertions)
