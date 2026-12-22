@@ -36,12 +36,12 @@ Start with the main verb. Never repeat a predicate for the same clause.
 A bare noun is not an assertion. Include the target_object before temporal_scope.
 After covering each clause once, close the array and set underspecified.
 Example input: Lift the red cube next to the tray.
-Example output: {"assertions":[{"action":"lift","target_object":"the red cube","temporal_scope":"intermediate","step_index":1,"source_phrase":"Lift the red cube"},{"action":"state","target_object":"the red cube","relation":"next_to","reference_object":"the tray","temporal_scope":"initial","source_phrase":"the red cube next to the tray"}],"underspecified":false}
+Example output: {"assertions":[{"action":"lift","target_object":"the red cube","attributes":["red"],"temporal_scope":"intermediate","step_index":1,"source_phrase":"Lift the red cube"},{"action":"state","target_object":"the red cube","attributes":["red"],"relation":"next_to","reference_object":"the tray","temporal_scope":"initial","source_phrase":"the red cube next to the tray"}],"underspecified":false}
 
 For source_phrase quote only consecutive words from the original command, exactly.
 Never substitute an antecedent inside this field. For a shared subject, quote only the
 relation or verb clause as printed, omitting the implied subject. Do not add punctuation.
-Example: for 'leave it near a gate and below a shelf', quote 'below a shelf' directly.
+Example: for 'leave it near a gate and behind a shelf', quote 'behind a shelf' directly.
 
 Negated verbs are separate action assertions, never a generic state. Use polarity
 "negated" and the positive action name for each prohibited verb. Keep the actual
@@ -49,7 +49,7 @@ pronouns only in the quote. In structured slots always use resolved entities.
 Represent separate final relations with separate state assertions. Use on_top_of
 for support. Prefer a short exact quote to a paraphrase.
 Example input: Push the crate without ever tilting it.
-Example output: {"assertions":[{"action":"push","target_object":"the crate","temporal_scope":"intermediate","step_index":1,"source_phrase":"Push the crate"},{"action":"tilt","target_object":"the crate","temporal_scope":"throughout","polarity":"negated","source_phrase":"tilting it"}],"underspecified":false}
+Example output: {"assertions":[{"action":"push","target_object":"the crate","temporal_scope":"intermediate","step_index":1,"source_phrase":"Push the crate"},{"action":"tilt","target_object":"the crate","temporal_scope":"throughout","polarity":"negated","source_phrase":"without ever tilting it"}],"underspecified":false}
 
 Separate starting descriptions from desired results. Relations under 'finish', 'end',
 'leave' or an intended destination are final, never initial. Quote each relation

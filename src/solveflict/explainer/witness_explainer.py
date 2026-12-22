@@ -6,7 +6,7 @@ from pathlib import Path
 from time import perf_counter
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from solveflict.config import load_config
 from solveflict.parser.premise_parser import QwenRunner, read_prompt, validate_slot
@@ -20,8 +20,12 @@ from solveflict.schemas import (
 )
 
 
+class ExplanationGroundingError(ValueError):
+    """A generated explanation failed schema or witness checks."""
+
+
 class _Grounded(ExplanationOutput):
-    cited_entities: list[NonEmptyStr]
+    cited_entities: list[NonEmptyStr] = Field(min_length=1)
 
 
 class _Uncertain(ExplanationOutput):
@@ -103,7 +107,12 @@ class WitnessExplainer:
             )
             if witness is None or witness.conflict_type == ConflictType.NONE:
                 raise ValueError("No verified primary witness.")
-            if isinstance(entities, str) or any(not x.strip() for x in entities):
+            if (
+                not entities
+                or isinstance(entities, str)
+                or any(not isinstance(x, str) or not x.strip() for x in entities)
+                or len(set(entities)) != len(entities)
+            ):
                 raise ValueError("Expected a sequence of entity IDs.")
         payload = json.dumps(
             {
@@ -125,16 +134,15 @@ class WitnessExplainer:
         finally:
             self.synchronize()
             latencies.explainer_ms = (perf_counter() - start) * 1000
-        if uncertain:
-            return ExplanationOutput.model_validate(
-                _Uncertain.model_validate_json(raw).model_dump()
-            )
-        result = _Grounded.model_validate_json(raw)
-        if (
+        try:
+            result = (_Uncertain if uncertain else _Grounded).model_validate_json(raw)
+        except ValidationError as exc:
+            raise ExplanationGroundingError("Invalid generated explanation.") from exc
+        if not uncertain and (
             result.cited_conflict_type != witness.conflict_type
             or result.cited_invariant != witness.violated_invariant
             or result.cited_measurement != witness.measurement
             or sorted(result.cited_entities) != sorted(entities)
         ):
-            raise ValueError("Generated citation differs from the verified witness.")
-        return result
+            raise ExplanationGroundingError("Generated citation differs from the verified witness.")
+        return ExplanationOutput.model_validate(result.model_dump())

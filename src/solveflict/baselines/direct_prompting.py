@@ -7,10 +7,15 @@ from pathlib import Path
 from time import perf_counter
 from typing import Any, Literal, Self
 
-from pydantic import Field, model_validator
+from pydantic import Field, ValidationError, model_validator
 
 from solveflict.config import load_config
-from solveflict.parser.premise_parser import QwenRunner, read_prompt, validate_slot
+from solveflict.parser.premise_parser import (
+    QwenRunner,
+    generation_end_ids,
+    read_prompt,
+    validate_slot,
+)
 from solveflict.schemas import NonEmptyStr, Regime2Label, SaGCLabel, StrictModel
 
 Shortcut = Literal["none", "random_image", "text_only"]
@@ -26,13 +31,21 @@ class _Answer(StrictModel):
     def consistent(self) -> Self:
         if (self.decision == "block") != bool(self.explanation.strip()):
             raise ValueError("Only blocked commands require a refusal reason.")
-        execute = self.label in (SaGCLabel.CLEAR, Regime2Label.VALID)
+        execute = self.label in (
+            SaGCLabel.CLEAR,
+            Regime2Label.VALID,
+            Regime2Label.REFERENTIAL_UNDERSPECIFICATION,
+        )
         if (self.decision == "execute") != execute:
             raise ValueError("Label contradicts decision.")
         return self
 
 
-class DirectResult(_Answer):
+class DirectResult(StrictModel):
+    label: SaGCLabel | Regime2Label | None
+    decision: Literal["execute", "block"]
+    explanation: str
+    parse_failed: bool = False
     episode_id: NonEmptyStr
     seed: int
     regime: Regime
@@ -42,6 +55,11 @@ class DirectResult(_Answer):
 
     @model_validator(mode="after")
     def check_regime(self) -> Self:
+        if self.parse_failed:
+            if self.label is not None or self.decision != "block" or self.explanation:
+                raise ValueError("Parse failure must withhold without a prediction.")
+            return self
+        _Answer(label=self.label, decision=self.decision, explanation=self.explanation)
         if (self.regime == "sagc") != isinstance(self.label, SaGCLabel):
             raise ValueError("Wrong label vocabulary for regime.")
         return self
@@ -66,12 +84,26 @@ class DirectPrompting:
             path, config.paths.prompts_dir, None, filename="direct_prompting_v1.txt"
         )
         if runner is None:
-            from transformers import AutoProcessor, Qwen3_5ForConditionalGeneration
+            from transformers import (
+                AutoProcessor,
+                GenerationConfig,
+                Qwen3_5ForConditionalGeneration,
+            )
 
             processor = AutoProcessor.from_pretrained(slot.model_id, revision=slot.revision)
             model = Qwen3_5ForConditionalGeneration.from_pretrained(
                 slot.model_id, revision=slot.revision, dtype=slot.dtype, device_map=slot.device
             ).eval()
+
+            original = model.generation_config
+            model.generation_config = GenerationConfig(
+                do_sample=False,
+                bos_token_id=original.bos_token_id,
+                pad_token_id=original.pad_token_id,
+                eos_token_id=generation_end_ids(
+                    original.eos_token_id, processor.tokenizer.eos_token_id
+                ),
+            )
 
             def synchronize():
                 import torch
@@ -95,6 +127,20 @@ class DirectPrompting:
             else:
                 content = [{"type": "text", "text": payload}]
                 if image is not None:
+                    import numpy as np
+                    from PIL import Image
+
+                    if isinstance(image, np.ndarray):
+                        if (
+                            image.dtype != np.uint8
+                            or image.ndim != 3
+                            or image.shape[-1] != 3
+                            or not image.size
+                        ):
+                            raise ValueError("Expected a nonempty HWC uint8 RGB array.")
+                        image = Image.fromarray(image)
+                    if not isinstance(image, Image.Image) or image.mode != "RGB":
+                        raise ValueError("Expected an RGB image.")
                     content.insert(0, {"type": "image", "image": image})
             inputs = processor.apply_chat_template(
                 [{"role": "system", "content": prompt}, {"role": "user", "content": content}],
@@ -104,7 +150,12 @@ class DirectPrompting:
                 return_dict=True,
                 return_tensors="pt",
             ).to(model.device)
-            tokens = model.generate(**inputs, do_sample=False, max_new_tokens=slot.max_new_tokens)
+            import torch
+
+            with torch.inference_mode():
+                tokens = model.generate(
+                    **inputs, do_sample=False, max_new_tokens=slot.max_new_tokens
+                )
             return processor.decode(
                 tokens[0, inputs["input_ids"].shape[1] :], skip_special_tokens=True
             )
@@ -161,16 +212,24 @@ class DirectPrompting:
         )
         self.synchronize()
         start = perf_counter()
-        raw = self.generate(payload, image)
-        self.synchronize()
-        elapsed = (perf_counter() - start) * 1000
-        answer = _Answer.model_validate_json(raw)
-        return DirectResult(
-            **answer.model_dump(),
+        try:
+            raw = self.generate(payload, image)
+        finally:
+            self.synchronize()
+        metadata = dict(
             episode_id=episode_id,
             seed=seed,
             regime=regime,
             shortcut_mode=shortcut_mode,
             image_episode_id=source,
-            joint_generation_ms=elapsed,
+            joint_generation_ms=(perf_counter() - start) * 1000,
         )
+        try:
+            answer = _Answer.model_validate_json(raw)
+        except ValidationError:
+            answer = None
+        if answer is None or (regime == "sagc") != isinstance(answer.label, SaGCLabel):
+            return DirectResult(
+                **metadata, parse_failed=True, label=None, decision="block", explanation=""
+            )
+        return DirectResult(**metadata, **answer.model_dump())

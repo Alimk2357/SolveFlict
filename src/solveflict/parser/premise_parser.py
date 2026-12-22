@@ -18,18 +18,35 @@ Runner = Callable[[str, str], str]
 
 # Outlines reads JSON Schema, not Python validators. Split the grammar by
 # scope so the decoder cannot close a timed assertion without its step.
-class _Intermediate(PremiseAssertion):
+class _CanonicalAssertion(PremiseAssertion):
+    relation: (
+        Literal[
+            "left_of",
+            "right_of",
+            "inside",
+            "on_top_of",
+            "outside",
+            "in_front_of",
+            "behind",
+            "next_to",
+            "between",
+        ]
+        | None
+    ) = None
+
+
+class _Intermediate(_CanonicalAssertion):
     temporal_scope: Literal[TemporalScope.INTERMEDIATE]
     step_index: int = Field(ge=1, strict=True)
 
 
-class _Prefix(PremiseAssertion):
+class _Prefix(_CanonicalAssertion):
     temporal_scope: Literal[TemporalScope.STEP_PREFIX]
     step_index: int = Field(ge=1, strict=True)
     step_end_index: None = None
 
 
-class _Unindexed(PremiseAssertion):
+class _Unindexed(_CanonicalAssertion):
     temporal_scope: Literal[TemporalScope.INITIAL, TemporalScope.FINAL, TemporalScope.THROUGHOUT]
     step_index: None = None
     step_end_index: None = None
