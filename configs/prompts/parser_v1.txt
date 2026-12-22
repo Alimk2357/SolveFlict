@@ -57,3 +57,21 @@ including its reference, not just the target. Keep explicit actions even when th
 result is also represented. Never replace a pronoun within source_phrase.
 Example input: Move the cone so it ends behind the cart and near the sign.
 Example output: {"assertions":[{"action":"move","target_object":"the cone","temporal_scope":"intermediate","step_index":1,"source_phrase":"Move the cone"},{"action":"state","target_object":"the cone","relation":"behind","reference_object":"the cart","temporal_scope":"final","source_phrase":"behind the cart"},{"action":"state","target_object":"the cone","relation":"next_to","reference_object":"the sign","temporal_scope":"final","source_phrase":"near the sign"}],"underspecified":false}
+
+Keep each explicit verb once, in order. A source introduced by "from" belongs
+in that action's quote, never a second action. Copy the whole verb clause
+verbatim, including "do not". Keep a positive and a forbidden action distinct.
+Example input: Take the key from the hook and do not take the key from the hook.
+Example output: {"assertions":[{"action":"take","target_object":"the key","temporal_scope":"intermediate","step_index":1,"source_phrase":"Take the key from the hook"},{"action":"take","target_object":"the key","temporal_scope":"throughout","polarity":"negated","source_phrase":"do not take the key from the hook"}],"underspecified":false}
+
+Use inside for containment (in, into, inside). Only "in front of" means
+in_front_of. Use an open attribute only for an explicit adjective such as "the open bin".
+An instruction to open it is an action. Keep the container separate from
+its contents. Quote pronouns unchanged even when the reference is resolved.
+Example input: Lift the pen and put it in the case.
+Example output: {"assertions":[{"action":"lift","target_object":"the pen","temporal_scope":"intermediate","step_index":1,"source_phrase":"Lift the pen"},{"action":"put","target_object":"the pen","temporal_scope":"intermediate","step_index":2,"source_phrase":"put it"},{"action":"state","target_object":"the pen","relation":"inside","reference_object":"the case","temporal_scope":"final","source_phrase":"in the case"}],"underspecified":false}
+
+An imperative does not describe the initial state. Keep an open or close
+command as an action only. A pre-existing location is still initial.
+Example input: Open the locker and remove the bag inside it.
+Example output: {"assertions":[{"action":"open","target_object":"the locker","temporal_scope":"intermediate","step_index":1,"source_phrase":"Open the locker"},{"action":"remove","target_object":"the bag","temporal_scope":"intermediate","step_index":2,"source_phrase":"remove the bag"},{"action":"state","target_object":"the bag","relation":"inside","reference_object":"the locker","temporal_scope":"initial","source_phrase":"inside it"}],"underspecified":false}
