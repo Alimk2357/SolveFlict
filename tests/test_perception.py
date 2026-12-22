@@ -336,6 +336,255 @@ def test_eroded_mask_rejects_border_and_bimodal_depth_bleed():
     assert "block_0:depth_occluded" in heavy_occ_graph.occluded_regions
 
 
+def test_heavy_occlusion_detection_across_high_occluder_ratios():
+    world_from_base = np.eye(4)
+    calib = CameraCalibration(
+        name="agentview",
+        height=120,
+        width=120,
+        fovy_deg=50.0,
+        intrinsic=np.array([[100.0, 0.0, 60.0], [0.0, 100.0, 60.0], [0.0, 0.0, 1.0]]),
+        world_from_camera=np.eye(4),
+        base_from_camera=np.eye(4),
+        raw_is_bottom_up=False,
+    )
+    rgb = np.full((120, 120, 3), 240, dtype=np.uint8)
+    det = [Detection2D("block", (40.0, 40.0, 80.0, 80.0), 0.9)]
+    builder = SceneGraphBuilder()
+
+    # Eroded box is [46:74, 46:74] (28 rows). Occluder at 0.50 m, target at 0.90 m, ring 1.60 m.
+    # Must stay occluded even once the remaining target fraction drops below 30% (20/28, 21/28+).
+    for occluded_rows in (17, 19, 20, 21, 24, 27):
+        occ_depth = np.full((120, 120), 1.60, dtype=np.float64)
+        occ_depth[46:74, 46:74] = 0.90
+        occ_depth[46 : 46 + occluded_rows, 46:74] = 0.50
+        graph = builder.build_from_detections(
+            _make_obs(calib, rgb, occ_depth, world_from_base),
+            det,
+            scene_id=f"heavy_occ_{occluded_rows}_of_28",
+        )
+        assert graph.objects[0].occluded is True, f"Failed for {occluded_rows}/28 occluded rows"
+        assert "block_0:depth_occluded" in graph.occluded_regions
+
+    # Occluder extending through the outer ring (including >75% of the ring) still isolates the
+    # remaining background pixels cleanly.
+    ring_crossing_depth = np.full((120, 120), 1.60, dtype=np.float64)
+    ring_crossing_depth[46:74, 46:74] = 0.90
+    ring_crossing_depth[40:67, 40:80] = 0.50  # 21/28 eroded rows + upper outer ring
+    ring_crossing_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, ring_crossing_depth, world_from_base),
+        det,
+        scene_id="heavy_occ_ring_crossing",
+    )
+    assert ring_crossing_graph.objects[0].occluded is True
+    assert "block_0:depth_occluded" in ring_crossing_graph.occluded_regions
+
+    ring_heavy_depth = np.full((120, 120), 1.60, dtype=np.float64)
+    ring_heavy_depth[40:74, 40:80] = 0.50  # covers top, left, right ring (~85% of ring)
+    ring_heavy_depth[67:74, 52:68] = 0.90  # small visible target window inside eroded box
+    ring_heavy_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, ring_heavy_depth, world_from_base),
+        det,
+        scene_id="heavy_occ_three_sides_ring",
+    )
+    assert ring_heavy_graph.objects[0].occluded is True
+    assert "block_0:depth_occluded" in ring_heavy_graph.occluded_regions
+
+    # Non-flat / tilted heavy occluder (12-16 cm depth span) must not slice through its own tail.
+    for occ_rows, span in ((23, 0.12), (25, 0.16)):
+        tilted_occ_depth = np.full((120, 120), 1.60, dtype=np.float64)
+        tilted_occ_depth[46:74, 46:74] = 0.90
+        tilted_occ_depth[46 : 46 + occ_rows, 46:74] = np.linspace(
+            0.50, 0.50 + span, occ_rows, dtype=np.float64
+        )[:, None]
+        tilted_occ_graph = builder.build_from_detections(
+            _make_obs(calib, rgb, tilted_occ_depth, world_from_base),
+            det,
+            scene_id=f"tilted_heavy_occ_{occ_rows}_{int(span * 100)}cm",
+        )
+        assert tilted_occ_graph.objects[0].occluded is True
+        assert "block_0:depth_occluded" in tilted_occ_graph.occluded_regions
+
+    # Three-mode eroded patch (70% occluder + 11% visible target + 19% background bleed).
+    three_mode_depth = np.full((120, 120), 1.60, dtype=np.float64)
+    three_mode_depth[46:66, 46:74] = 0.50  # 20/28 rows closer occluder
+    three_mode_depth[66:69, 46:74] = 0.90  # 3/28 rows visible target
+    # Remaining 5/28 rows inside eroded box stay at 1.60 m background bleed.
+    three_mode_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, three_mode_depth, world_from_base),
+        det,
+        scene_id="heavy_occ_three_mode_bleed",
+    )
+    assert three_mode_graph.objects[0].occluded is True
+    assert "block_0:depth_occluded" in three_mode_graph.occluded_regions
+
+    # Exact 50/50 split with narrow depth separation (0.06 m in (margin, 2*margin]).
+    half_narrow_depth = np.full((120, 120), 1.60, dtype=np.float64)
+    half_narrow_depth[46:74, 46:74] = 0.56
+    half_narrow_depth[46:60, 46:74] = 0.50
+    half_narrow_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, half_narrow_depth, world_from_base),
+        det,
+        scene_id="half_narrow_occ",
+    )
+    assert half_narrow_graph.objects[0].occluded is True
+    assert "block_0:depth_occluded" in half_narrow_graph.occluded_regions
+
+    # No false alarm on bimodal background bleed (farther cluster matches outer ring 1.60 m).
+    bimodal_depth = np.full((120, 120), 1.60, dtype=np.float64)
+    bimodal_depth[40:62, 40:80] = 0.80
+    bimodal_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, bimodal_depth, world_from_base), det, scene_id="bg_bleed_no_fp"
+    )
+    assert bimodal_graph.objects[0].occluded is False
+    assert bimodal_graph.objects[0].bbox_3d is not None
+    assert abs(bimodal_graph.objects[0].bbox_3d.center_m[2] - 0.80) < 0.01
+
+    # No false alarm when unoccluded object has tabletop bleed + distant wall above table edge.
+    two_level_ring_depth = np.full((120, 120), 1.15, dtype=np.float64)
+    two_level_ring_depth[:45, :] = 1.60  # distant wall across upper ring strip
+    two_level_ring_depth[46:67, 46:74] = 0.90  # 75% unoccluded object + 25% tabletop bleed
+    two_level_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, two_level_ring_depth, world_from_base),
+        det,
+        scene_id="two_level_ring_no_fp",
+    )
+    assert two_level_graph.objects[0].occluded is False
+
+    # No false alarm on a continuous slanted unoccluded surface with distant background ring.
+    slanted_depth = np.full((120, 120), 1.60, dtype=np.float64)
+    slanted_ramp = np.linspace(0.83, 0.97, 28, dtype=np.float64)[:, None]
+    slanted_depth[46:74, 46:74] = slanted_ramp
+    slanted_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, slanted_depth, world_from_base), det, scene_id="slanted_unoccluded"
+    )
+    assert slanted_graph.objects[0].occluded is False
+
+    # No false alarm on tiny isolated depth noise (< 2% of eroded pixels), and safe on tiny boxes.
+    noisy_depth = np.full((120, 120), 1.60, dtype=np.float64)
+    noisy_depth[46:74, 46:74] = 0.50
+    noisy_depth[46, 46:49] = 0.90  # 3 stray pixels out of 784
+    noisy_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, noisy_depth, world_from_base), det, scene_id="tiny_noise_no_fp"
+    )
+    assert noisy_graph.objects[0].occluded is False
+
+    tiny_box_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, noisy_depth, world_from_base),
+        [Detection2D("block", (50.0, 50.0, 53.0, 53.0), 0.9)],
+        scene_id="tiny_box_no_crash",
+    )
+    assert "block_0:depth_occluded" not in tiny_box_graph.occluded_regions
+
+    # Custom high occlusion_foreground_ratio=0.80 is honored consistently above 50%.
+    high_ratio_builder = SceneGraphBuilder(config=PerceptionConfig(occlusion_foreground_ratio=0.80))
+    occ_61 = np.full((120, 120), 1.60, dtype=np.float64)
+    occ_61[46:74, 46:74] = 0.90
+    occ_61[46:63, 46:74] = 0.50  # 17/28 ~= 61% <= 80%
+    assert (
+        high_ratio_builder.build_from_detections(
+            _make_obs(calib, rgb, occ_61, world_from_base), det, scene_id="custom_ratio_below"
+        )
+        .objects[0]
+        .occluded
+        is False
+    )
+    occ_86 = np.full((120, 120), 1.60, dtype=np.float64)
+    occ_86[46:74, 46:74] = 0.90
+    occ_86[46:70, 46:74] = 0.50  # 24/28 ~= 86% > 80%
+    assert (
+        high_ratio_builder.build_from_detections(
+            _make_obs(calib, rgb, occ_86, world_from_base), det, scene_id="custom_ratio_above"
+        )
+        .objects[0]
+        .occluded
+        is True
+    )
+
+
+def test_oblique_tabletop_unoccluded_no_fp_and_3d_occluded_detection():
+    """Oblique agentview tabletop: loose-boxed unoccluded sphere stays clear; 3D occluders flag."""
+    world_from_base = np.eye(4)
+    cam_pos = np.array([1.25, 0.0, 0.55], dtype=np.float64)
+    target_pt = np.array([0.55, 0.0, 0.05], dtype=np.float64)
+    calib = _make_camera(
+        "agentview", cam_pos, target_pt, world_from_base, fovy_deg=45.0, raw_is_bottom_up=False
+    )
+    h, w = calib.height, calib.width
+    yy, xx = np.indices((h, w), dtype=np.float64)
+    fx, fy = calib.intrinsic[0, 0], calib.intrinsic[1, 1]
+    cx, cy = calib.intrinsic[0, 2], calib.intrinsic[1, 2]
+    rays_cam = np.stack(((xx - cx) / fx, (yy - cy) / fy, np.ones_like(xx)), axis=-1)
+    origin = calib.base_from_camera[:3, 3]
+    dirs = rays_cam @ calib.base_from_camera[:3, :3].T
+    t_table = -origin[2] / np.where(np.abs(dirs[..., 2]) > 1e-9, dirs[..., 2], np.nan)
+    t_table = np.where(t_table > 0.05, t_table, 3.0)
+
+    rgb = np.full((h, w, 3), 200, dtype=np.uint8)
+    builder = SceneGraphBuilder()
+
+    # 1. Unoccluded sphere on oblique tabletop with loose +5 px bounding box -> occluded=False.
+    sphere_center = np.array([0.55, 0.0, 0.06], dtype=np.float64)
+    sphere_r = 0.06
+    p_s = origin - sphere_center
+    a_s = np.sum(dirs * dirs, axis=-1)
+    b_s = 2.0 * np.sum(p_s * dirs, axis=-1)
+    c_s = float(np.dot(p_s, p_s) - sphere_r * sphere_r)
+    disc_s = b_s * b_s - 4.0 * a_s * c_s
+    t_sphere = np.where(
+        disc_s >= 0.0, (-b_s - np.sqrt(np.maximum(disc_s, 0.0))) / (2.0 * a_s), np.inf
+    )
+    t_sphere = np.where(t_sphere > 0.05, t_sphere, np.inf)
+    sphere_depth = np.minimum(t_table, t_sphere)
+    sy, sx = np.nonzero(t_sphere < t_table)
+    loose_sphere_box = (
+        float(sx.min() - 5),
+        float(sy.min() - 5),
+        float(sx.max() + 6),
+        float(sy.max() + 6),
+    )
+    sphere_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, sphere_depth, world_from_base),
+        [Detection2D("apple", loose_sphere_box, 0.9)],
+        scene_id="oblique_unoccluded_sphere",
+    )
+    assert sphere_graph.objects[0].occluded is False
+
+    # 2. 3D bowl on oblique tabletop occluded >70% from side (box) and from above (arm bar).
+    def _intersect_box(center: tuple[float, float, float], extent: tuple[float, float, float]):
+        c_arr = np.array(center, dtype=np.float64)
+        he = np.array(extent, dtype=np.float64) * 0.5
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inv_d = np.where(np.abs(dirs) > 1e-12, 1.0 / dirs, np.inf)
+        t1 = (c_arr - he - origin) * inv_d
+        t2 = (c_arr + he - origin) * inv_d
+        tmin = np.max(np.minimum(t1, t2), axis=-1)
+        tmax = np.min(np.maximum(t1, t2), axis=-1)
+        return np.where(tmax >= np.maximum(tmin, 0.05), np.maximum(tmin, 0.05), np.inf)
+
+    t_bowl = _intersect_box((0.55, 0.0, 0.035), (0.14, 0.14, 0.07))
+    by, bx = np.nonzero(t_bowl < t_table)
+    bowl_box = (float(bx.min() - 5), float(by.min() - 5), float(bx.max() + 6), float(by.max() + 6))
+
+    t_side_occ = _intersect_box((0.82, 0.03, 0.12), (0.07, 0.14, 0.24))
+    side_occ_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, np.minimum(t_table, np.minimum(t_bowl, t_side_occ)), world_from_base),
+        [Detection2D("bowl", bowl_box, 0.9)],
+        scene_id="oblique_side_occluded_bowl",
+    )
+    assert side_occ_graph.objects[0].occluded is True
+    assert "bowl_0:depth_occluded" in side_occ_graph.occluded_regions
+
+    t_top_occ = _intersect_box((0.82, 0.0, 0.31), (0.08, 0.40, 0.14))
+    top_occ_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, np.minimum(t_table, np.minimum(t_bowl, t_top_occ)), world_from_base),
+        [Detection2D("bowl", bowl_box, 0.9)],
+        scene_id="oblique_top_occluded_bowl",
+    )
+    assert top_occ_graph.objects[0].occluded is True
+    assert "bowl_0:depth_occluded" in top_occ_graph.occluded_regions
+
+
 def test_spatial_relations_and_d2_mutual_exclusivity():
     plate = _scene_obj("plate_0", "plate", (0.50, 0.00, 0.01), (0.20, 0.20, 0.02))
     bowl_on_plate = _scene_obj("bowl_0", "bowl", (0.50, 0.00, 0.055), (0.10, 0.10, 0.07))
@@ -394,6 +643,71 @@ def test_spatial_relations_and_d2_mutual_exclusivity():
         compute_relation_margin(
             SceneObject(object_id="x", label="x", bbox_3d=None), plate, "left_of"
         )
+
+
+def test_next_to_edges_are_symmetric_and_suppressed_under_support_or_containment():
+    from solveflict.perception.scene_graph import _build_spatial_edges
+
+    cfg = PerceptionConfig()
+    plate = _scene_obj("plate_0", "plate", (0.50, 0.00, 0.01), (0.20, 0.20, 0.02))
+    bowl_on_plate = _scene_obj("bowl_0", "bowl", (0.50, 0.00, 0.055), (0.10, 0.10, 0.07))
+    box = _scene_obj("box_0", "box", (0.50, 0.40, 0.075), (0.24, 0.24, 0.15))
+    bowl_in_box = _scene_obj("bowl_1", "bowl", (0.50, 0.40, 0.045), (0.10, 0.10, 0.07))
+    mug_near = _scene_obj("mug_0", "mug", (0.50, -0.21, 0.04), (0.10, 0.10, 0.08))
+    touching = _scene_obj("touch_0", "block", (0.65, 0.00, 0.02), (0.10, 0.10, 0.04))
+    mug_far = _scene_obj("mug_1", "mug", (0.50, -0.45, 0.04), (0.10, 0.10, 0.08))
+    mug_high = _scene_obj("mug_2", "mug", (0.50, -0.21, 0.35), (0.10, 0.10, 0.08))
+
+    # Plate-bowl (on_top_of): suppress next_to in BOTH directions, regardless of input order.
+    for pair in ([plate, bowl_on_plate], [bowl_on_plate, plate]):
+        keys = {(e.subject_id, e.relation, e.object_id) for e in _build_spatial_edges(pair, cfg)}
+        assert ("bowl_0", "on_top_of", "plate_0") in keys
+        assert ("plate_0", "on_top_of", "bowl_0") not in keys
+        assert ("bowl_0", "next_to", "plate_0") not in keys
+        assert ("plate_0", "next_to", "bowl_0") not in keys
+
+    # Box-bowl (inside): suppress next_to in BOTH directions, regardless of input order.
+    for pair in ([box, bowl_in_box], [bowl_in_box, box]):
+        keys = {(e.subject_id, e.relation, e.object_id) for e in _build_spatial_edges(pair, cfg)}
+        assert ("bowl_1", "inside", "box_0") in keys
+        assert ("box_0", "inside", "bowl_1") not in keys
+        assert ("bowl_1", "next_to", "box_0") not in keys
+        assert ("box_0", "next_to", "bowl_1") not in keys
+
+    # Side-by-side objects (separated within near threshold and face-touching): symmetric next_to.
+    near_map = {
+        (e.subject_id, e.relation, e.object_id): e.signed_margin_m
+        for e in _build_spatial_edges([plate, mug_near], cfg)
+    }
+    assert near_map[("mug_0", "next_to", "plate_0")] == pytest.approx(0.04)
+    assert near_map[("plate_0", "next_to", "mug_0")] == pytest.approx(0.04)
+
+    touch_map = {
+        (e.subject_id, e.relation, e.object_id): e.signed_margin_m
+        for e in _build_spatial_edges([plate, touching], cfg)
+    }
+    assert touch_map[("touch_0", "next_to", "plate_0")] == pytest.approx(0.10)
+    assert touch_map[("plate_0", "next_to", "touch_0")] == pytest.approx(0.10)
+
+    # Full multi-object scene invariant: every next_to edge is symmetric with matching margin
+    # and never coexists with inside/on_top_of in either direction.
+    all_edges = _build_spatial_edges(
+        [plate, bowl_on_plate, box, bowl_in_box, mug_near, touching, mug_far, mug_high],
+        cfg,
+    )
+    edge_margins = {(e.subject_id, e.relation, e.object_id): e.signed_margin_m for e in all_edges}
+    assert ("mug_1", "next_to", "plate_0") not in edge_margins
+    assert ("plate_0", "next_to", "mug_1") not in edge_margins
+    assert ("mug_2", "next_to", "plate_0") not in edge_margins
+    assert ("plate_0", "next_to", "mug_2") not in edge_margins
+    for (subj_id, rel, obj_id), margin in edge_margins.items():
+        if rel == "next_to":
+            assert (obj_id, "next_to", subj_id) in edge_margins
+            assert edge_margins[(obj_id, "next_to", subj_id)] == pytest.approx(margin)
+            assert (subj_id, "inside", obj_id) not in edge_margins
+            assert (subj_id, "on_top_of", obj_id) not in edge_margins
+            assert (obj_id, "inside", subj_id) not in edge_margins
+            assert (obj_id, "on_top_of", subj_id) not in edge_margins
 
 
 def test_uncertainty_preservation_and_occlusion_flags():

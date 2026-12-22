@@ -382,6 +382,171 @@ def _filter_foreground_depth(depths: np.ndarray, *, iqr_scale: float, pad_m: flo
     return keep if np.any(keep) else np.ones(n, dtype=bool)
 
 
+def _scanline_ring_depth_diffs(
+    target_depths: np.ndarray,
+    target_axis: np.ndarray,
+    target_other: np.ndarray,
+    ring_depths: np.ndarray,
+    ring_axis: np.ndarray,
+    ring_other: np.ndarray,
+    *,
+    require_bracket: bool,
+) -> list[float]:
+    """Compute per-scanline ``p75(ring) - median(target)`` depth offsets in O((N + M) log M)."""
+    if target_depths.size == 0 or ring_depths.size == 0:
+        return []
+
+    ring_order = np.argsort(ring_axis, kind="mergesort")
+    r_axis_s = ring_axis[ring_order]
+    r_depth_s = ring_depths[ring_order]
+    r_other_s = ring_other[ring_order]
+
+    tgt_order = np.argsort(target_axis, kind="mergesort")
+    t_axis_s = target_axis[tgt_order]
+    t_depth_s = target_depths[tgt_order]
+    t_other_s = target_other[tgt_order]
+
+    uniq_axis, starts, counts = np.unique(t_axis_s, return_index=True, return_counts=True)
+    lo_idx = np.searchsorted(r_axis_s, uniq_axis, side="left")
+    hi_idx = np.searchsorted(r_axis_s, uniq_axis, side="right")
+
+    diffs: list[float] = []
+    for i in range(uniq_axis.size):
+        lo, hi = int(lo_idx[i]), int(hi_idx[i])
+        if lo >= hi:
+            continue
+        t_start = int(starts[i])
+        t_end = t_start + int(counts[i])
+        if require_bracket:
+            t_mid = float(np.median(t_other_s[t_start:t_end]))
+            r_other_seg = r_other_s[lo:hi]
+            if not (np.any(r_other_seg < t_mid) and np.any(r_other_seg > t_mid)):
+                continue
+        diffs.append(
+            float(np.percentile(r_depth_s[lo:hi], 75.0))
+            - float(np.median(t_depth_s[t_start:t_end]))
+        )
+    return diffs
+
+
+def _is_depth_occluded(
+    depths: np.ndarray,
+    ring_depths: np.ndarray,
+    cfg: PerceptionConfig,
+    *,
+    ys: np.ndarray | None = None,
+    xs: np.ndarray | None = None,
+    ring_ys: np.ndarray | None = None,
+    ring_xs: np.ndarray | None = None,
+) -> bool:
+    """Return True when a closer foreground occluder covers > ``occlusion_foreground_ratio``.
+
+    Handles both moderate occlusion (<=50%, where the median stays on the target and the occluder
+    forms a closer tail) and heavy occlusion (>=50%, where the median snaps onto or midpoints above
+    the occluder and the remaining visible target pixels sit behind a genuine depth jump from the
+    occluder while remaining strictly nearer than the outer-ring background).
+    """
+    n = depths.size
+    if n == 0:
+        return False
+
+    margin = cfg.foreground_occluder_margin_m
+    med_depth = float(np.median(depths))
+    fg_closer_ratio = float(np.mean(depths < med_depth - margin))
+    if fg_closer_ratio > cfg.occlusion_foreground_ratio:
+        return True
+
+    if ring_depths.size == 0:
+        return False
+
+    min_target_pixels = max(4, int(np.ceil(0.02 * n)))
+    k_start = max(n // 2, int(np.floor(cfg.occlusion_foreground_ratio * n)))
+    while k_start < n and (k_start / float(n)) <= cfg.occlusion_foreground_ratio:
+        k_start += 1
+    if k_start < 1 or n - k_start < min_target_pixels:
+        return False
+
+    order = np.argsort(depths, kind="mergesort")
+    sorted_depths = depths[order]
+    lower_med = float(sorted_depths[(n - 1) // 2])
+    if float(sorted_depths[-1]) <= lower_med + margin:
+        return False
+
+    # Isolate the earliest genuine depth jump (> margin) at or above k_start so a non-flat
+    # curved/tilted occluder is kept intact rather than sliced through its back tail, while
+    # continuous slanted single surfaces are rejected.
+    adj_jumps = np.flatnonzero(sorted_depths[k_start:] - sorted_depths[k_start - 1 : -1] > margin)
+    if adj_jumps.size > 0:
+        k_split = k_start + int(adj_jumps[0])
+        near_hi = float(sorted_depths[k_split - 1])
+    else:
+        # Fallback for a narrow anti-aliased boundary transition band (up to 5% of pixels).
+        win = max(2, int(np.ceil(0.05 * n)))
+        if n - k_start <= win:
+            return False
+        win_jumps = np.flatnonzero(
+            sorted_depths[k_start + win - 1 :] - sorted_depths[k_start - 1 : n - win] > margin
+        )
+        if win_jumps.size == 0:
+            return False
+        j0 = k_start - 1 + int(win_jumps[0])
+        mid_depth = 0.5 * (float(sorted_depths[j0]) + float(sorted_depths[j0 + win]))
+        k_split = int(np.searchsorted(sorted_depths, mid_depth, side="right"))
+        if k_split < k_start or n - k_split < min_target_pixels:
+            return False
+        near_hi = float(sorted_depths[j0])
+
+    # Exclude occluder-depth pixels from the outer ring so ring-crossing occluders (even
+    # covering >75% of the ring) do not pull the background reference down onto the occluder.
+    ring_bg_mask = ring_depths > near_hi + margin
+    if not np.any(ring_bg_mask):
+        return False
+    ring_bg_depths = ring_depths[ring_bg_mask]
+    global_ring_bg = float(np.percentile(ring_bg_depths, 85.0))
+
+    # Keep only candidate target pixels strictly between the occluder jump and outer-ring
+    # background (separates hidden target from eroded-region background bleed in 3-mode patches).
+    far_idx = order[k_split:]
+    far_depths = depths[far_idx]
+    target_mask = (far_depths > near_hi + margin) & (far_depths < global_ring_bg - margin)
+    if int(np.count_nonzero(target_mask)) < min_target_pixels:
+        return False
+
+    near_depths = sorted_depths[:k_split]
+    target_idx = far_idx[target_mask]
+    target_depths = depths[target_idx]
+
+    mode_separation = float(np.percentile(target_depths, 10.0) - np.percentile(near_depths, 90.0))
+    if mode_separation <= margin:
+        return False
+
+    target_med = float(np.median(target_depths))
+    if global_ring_bg - target_med <= margin:
+        return False
+
+    # Reject oblique-plane background bleed (e.g., slanted tabletop viewed from agentview) where
+    # bleed pixels inside the eroded box match the outer-ring background on the same scanline.
+    if ys is not None and xs is not None and ring_ys is not None and ring_xs is not None:
+        tgt_y = ys[target_idx]
+        tgt_x = xs[target_idx]
+        r_bg_y = ring_ys[ring_bg_mask]
+        r_bg_x = ring_xs[ring_bg_mask]
+
+        row_diffs = _scanline_ring_depth_diffs(
+            target_depths, tgt_y, tgt_x, ring_bg_depths, r_bg_y, r_bg_x, require_bracket=False
+        )
+        if row_diffs and float(np.median(row_diffs)) <= margin:
+            return False
+
+        col_diffs = _scanline_ring_depth_diffs(
+            target_depths, tgt_x, tgt_y, ring_bg_depths, r_bg_x, r_bg_y, require_bracket=True
+        )
+        if col_diffs and float(np.median(col_diffs)) <= margin:
+            return False
+
+    return True
+
+
 def _classify_rgb_color(rgb_pixels: np.ndarray) -> str | None:
     """Classify dominant foreground RGB pixels into a basic color category."""
     if rgb_pixels.size == 0:
@@ -553,6 +718,29 @@ def _build_spatial_edges(
 ) -> list[SceneEdge]:
     edges: list[SceneEdge] = []
     localized = [obj for obj in objects if obj.bbox_3d is not None]
+    support_margins: dict[tuple[str, str], tuple[float, float]] = {}
+    for subj in localized:
+        for tgt in localized:
+            if subj.object_id == tgt.object_id:
+                continue
+            m_inside = compute_relation_margin(
+                subj,
+                tgt,
+                "inside",
+                support_contact_tol_m=config.support_contact_tol_m,
+                near_gap_threshold_m=config.near_gap_threshold_m,
+                next_to_max_z_sep_m=config.next_to_max_z_sep_m,
+            )
+            m_on_top = compute_relation_margin(
+                subj,
+                tgt,
+                "on_top_of",
+                support_contact_tol_m=config.support_contact_tol_m,
+                near_gap_threshold_m=config.near_gap_threshold_m,
+                next_to_max_z_sep_m=config.next_to_max_z_sep_m,
+            )
+            support_margins[(subj.object_id, tgt.object_id)] = (m_inside, m_on_top)
+
     for subj in localized:
         assert subj.bbox_3d is not None
         a_c = np.asarray(subj.bbox_3d.center_m, dtype=np.float64)
@@ -587,22 +775,8 @@ def _build_spatial_edges(
                     )
                 )
 
-            m_inside = compute_relation_margin(
-                subj,
-                tgt,
-                "inside",
-                support_contact_tol_m=config.support_contact_tol_m,
-                near_gap_threshold_m=config.near_gap_threshold_m,
-                next_to_max_z_sep_m=config.next_to_max_z_sep_m,
-            )
-            m_on_top = compute_relation_margin(
-                subj,
-                tgt,
-                "on_top_of",
-                support_contact_tol_m=config.support_contact_tol_m,
-                near_gap_threshold_m=config.near_gap_threshold_m,
-                next_to_max_z_sep_m=config.next_to_max_z_sep_m,
-            )
+            m_inside, m_on_top = support_margins[(subj.object_id, tgt.object_id)]
+            rev_inside, rev_on_top = support_margins[(tgt.object_id, subj.object_id)]
             if m_inside > 0.0 and m_on_top <= 0.0:
                 edges.append(
                     SceneEdge(
@@ -622,7 +796,9 @@ def _build_spatial_edges(
                     )
                 )
 
-            if m_inside <= 0.0 and m_on_top <= 0.0:
+            # Suppress next_to symmetrically in both directions whenever either object
+            # supports or contains the other.
+            if m_inside <= 0.0 and m_on_top <= 0.0 and rev_inside <= 0.0 and rev_on_top <= 0.0:
                 m_next = compute_relation_margin(
                     subj,
                     tgt,
@@ -888,23 +1064,23 @@ class SceneGraphBuilder:
             color_attr: str | None = None
 
             if depths.size > 0:
-                med_depth = float(np.median(depths))
-                fg_closer_ratio = float(
-                    np.mean(depths < med_depth - cfg.foreground_occluder_margin_m)
+                if np.any(eroded_valid):
+                    ring_valid = full_valid & ~eroded_mask
+                    ring_ys, ring_xs = np.nonzero(ring_valid)
+                    ring_depths = depth_upright[ring_ys, ring_xs]
+                else:
+                    ring_ys = np.empty(0, dtype=np.intp)
+                    ring_xs = np.empty(0, dtype=np.intp)
+                    ring_depths = np.empty(0, dtype=np.float64)
+                depth_occluded = _is_depth_occluded(
+                    depths,
+                    ring_depths,
+                    cfg,
+                    ys=ys,
+                    xs=xs,
+                    ring_ys=ring_ys,
+                    ring_xs=ring_xs,
                 )
-                depth_occluded = fg_closer_ratio > cfg.occlusion_foreground_ratio
-                if not depth_occluded:
-                    # Catch >50% closer occluders where med_depth snaps onto the occluder:
-                    # a farther cluster is background bleed when it matches the outer ring,
-                    # whereas it signals a hidden target when clearly nearer than the ring.
-                    farther_mask = depths > med_depth + cfg.foreground_occluder_margin_m
-                    if float(np.mean(farther_mask)) > cfg.occlusion_foreground_ratio:
-                        ring_valid = full_valid & ~eroded_mask
-                        if np.any(ring_valid):
-                            ring_bg = float(np.percentile(depth_upright[ring_valid], 75.0))
-                            farther_depth = float(np.median(depths[farther_mask]))
-                            if ring_bg - farther_depth > cfg.foreground_occluder_margin_m:
-                                depth_occluded = True
 
                 inliers = _filter_foreground_depth(
                     depths, iqr_scale=cfg.depth_iqr_scale, pad_m=cfg.depth_band_pad_m
