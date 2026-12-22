@@ -6,7 +6,9 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
+from PIL import Image
 
 from solveflict.baselines.direct_prompting import DirectPrompting
 from solveflict.config import load_config
@@ -64,6 +66,7 @@ def test_grounding_and_post_gate_timing(monkeypatch, decision, citation):
     result = explain(we.WitnessExplainer(decoder, sync), decision, timing)
     payload, flag = decoder.call_args.args
     assert not flag and json.loads(payload)["witness"] == decision.witnesses[0].model_dump()
+    assert type(result) is we.ExplanationOutput
     assert result.model_dump() == citation and decision == before
     assert sync.call_count == 2
     assert timing == StageLatencyMs(t0_gate_total_ms=37, parser_ms=14, explainer_ms=125)
@@ -83,7 +86,7 @@ def test_grounding_and_post_gate_timing(monkeypatch, decision, citation):
 )
 def test_reject_fabricated_citations(decision, citation, changes):
     decoder = Mock(return_value=json.dumps(citation | changes))
-    with pytest.raises(ValueError):
+    with pytest.raises(we.ExplanationGroundingError):
         explain(we.WitnessExplainer(decoder, Mock()), decision)
 
 
@@ -201,8 +204,8 @@ def test_sagc_single_pass():
 )
 def test_bad_model_output_is_not_an_execute_or_a_retry(raw):
     generate = Mock(return_value=raw)
-    with pytest.raises(ValueError):
-        predict(DirectPrompting(generate, Mock()), "sagc")
+    result = predict(DirectPrompting(generate, Mock()), "sagc")
+    assert result.parse_failed and result.label is None and result.decision == "block"
     generate.assert_called_once()
 
 
@@ -242,10 +245,14 @@ def test_direct_model_adapters(monkeypatch, vision):
     fake.AutoProcessor.from_pretrained.return_value = processor
     fake.Qwen3_5ForConditionalGeneration.from_pretrained.return_value.eval.return_value = model
     monkeypatch.setitem(sys.modules, "transformers", fake)
-    monkeypatch.setitem(sys.modules, "torch", Mock())
+    torch = MagicMock()
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    processor.tokenizer.eos_token_id = 9
+    model.generation_config.eos_token_id = 7
     engine = DirectPrompting.from_config(runner=None if vision else runner)
-    image = object() if vision else None
+    image = np.zeros((4, 5, 3), dtype=np.uint8) if vision else None
     result = predict(engine, "libero_spatial" if vision else "sagc", image=image)
+    torch.inference_mode.return_value.__enter__.assert_called_once()
     assert result.decision == "execute"
     model.generate.assert_called_once_with(
         **inputs, do_sample=False, max_new_tokens=slot.max_new_tokens
@@ -254,7 +261,13 @@ def test_direct_model_adapters(monkeypatch, vision):
     messages = processor.apply_chat_template.call_args.args[0]
     assert "execute" in messages[0]["content"]
     if vision:
-        assert messages[1]["content"][0]["image"] is image
+        converted = messages[1]["content"][0]["image"]
+        assert isinstance(converted, Image.Image) and converted.mode == "RGB"
+        np.testing.assert_array_equal(np.asarray(converted), image)
+        assert fake.GenerationConfig.call_args.kwargs["eos_token_id"] == [7, 9]
+        assert fake.GenerationConfig.call_args.kwargs["do_sample"] is False
+        with pytest.raises(ValueError, match="uint8"):
+            predict(engine, image=image.astype(float))
         assert fake.AutoProcessor.from_pretrained.call_args.kwargs["revision"] == slot.revision
     else:
         fake.AutoProcessor.from_pretrained.assert_not_called()
@@ -279,6 +292,44 @@ def test_confusing_regime_and_decision_is_rejected(category):
             dict(label="libero_spatial", decision=category, explanation="Reason")
         )
     )
-    with pytest.raises(ValueError):
-        predict(DirectPrompting(generate, Mock()), shortcut_mode="text_only")
+    assert predict(DirectPrompting(generate, Mock()), shortcut_mode="text_only").parse_failed
     generate.assert_called_once()
+
+
+def test_split_two_executes():
+    generate = Mock(
+        return_value=json.dumps(
+            dict(label="referential_underspecification", decision="execute", explanation="")
+        )
+    )
+    result = predict(DirectPrompting(generate, Mock()), shortcut_mode="text_only")
+    assert not result.parse_failed and result.decision == "execute"
+
+
+def test_failed_shortcut_keeps_timing_and_source():
+    sync = Mock()
+    engine = DirectPrompting(Mock(return_value="oops"), sync)
+    result = predict(
+        engine, image=object(), shortcut_mode="random_image", image_pool={"other": object()}
+    )
+    assert result.parse_failed and result.label is None and result.decision == "block"
+    assert result.image_episode_id == "other" and result.joint_generation_ms >= 0
+    engine.generate.side_effect = RuntimeError("backend")
+    with pytest.raises(RuntimeError):
+        predict(engine, image=object())
+    assert sync.call_count == 4
+
+
+@pytest.mark.parametrize("entities", [[], ["item", "item"]])
+def test_invalid_witness_ids_are_caller_errors(decision, entities):
+    decoder = Mock()
+    with pytest.raises(ValueError) as err:
+        we.WitnessExplainer(decoder, Mock()).explain(
+            decision=decision,
+            instruction="lift",
+            scene_summary="item",
+            entities=entities,
+            latencies=StageLatencyMs(),
+        )
+    assert not isinstance(err.value, we.ExplanationGroundingError)
+    decoder.assert_not_called()

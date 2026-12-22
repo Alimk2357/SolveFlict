@@ -12,4 +12,6 @@ If regime is libero_spatial, the allowed labels are:
 - "valid" for a feasible command, including a request for any matching object.
 If regime is sagc, the allowed labels are "clear", "ambiguous", "infeasible".
 
-Choose "execute" only for "valid" or "clear". Otherwise choose "block". Check the fields before returning JSON.
+For libero_spatial choose "execute" for "valid" and "referential_underspecification". Use "block" for "internal", "environment_state" and "physical_applicability".
+For sagc choose "execute" only for "clear". Block "ambiguous" and "infeasible".
+Check all fields before returning JSON.

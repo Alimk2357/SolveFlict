@@ -309,3 +309,67 @@ def test_prompt_examples_are_grounded_and_parseable():
         instruction, raw = example.splitlines()[:2]
         parsed = _Extraction.model_validate_json(raw.removeprefix("Example output: "))
         assert all(a.source_phrase in instruction for a in parsed.assertions)
+
+
+def test_canonical_relation_grammar():
+    from solveflict.parser.premise_parser import _Extraction
+
+    expected = {
+        "left_of",
+        "right_of",
+        "inside",
+        "on_top_of",
+        "outside",
+        "in_front_of",
+        "behind",
+        "next_to",
+        "between",
+    }
+    schema = _Extraction.model_json_schema()
+    variants = [d for d in schema["$defs"].values() if "relation" in d.get("properties", {})]
+    assert len(variants) == 3
+    for variant in variants:
+        assert set(variant["properties"]["relation"]["anyOf"][0]["enum"]) == expected
+    for rel in expected | {"on", "in"}:
+        raw = json.dumps(
+            dict(
+                assertions=[
+                    dict(action="state", relation=rel, temporal_scope="initial", source_phrase="x")
+                ],
+                underspecified=False,
+            )
+        )
+        if rel in expected:
+            assert _Extraction.model_validate_json(raw).assertions[0].relation == rel
+        else:
+            with pytest.raises(ValueError):
+                _Extraction.model_validate_json(raw)
+
+
+def test_outlines_rejects_noncanonical_relations():
+    import re
+
+    from solveflict.parser.premise_parser import _Extraction
+
+    compiler = pytest.importorskip("outlines_core.json_schema")
+    pattern = re.compile(
+        compiler.build_regex_from_schema(json.dumps(_Extraction.model_json_schema()))
+    )
+    for rel in ["on_top_of", "inside", "on", "in"]:
+        obj = _Extraction.model_validate_json(
+            json.dumps(
+                {
+                    "assertions": [
+                        dict(
+                            action="state",
+                            relation="inside",
+                            temporal_scope="initial",
+                            source_phrase="x",
+                        )
+                    ],
+                    "underspecified": False,
+                }
+            )
+        )
+        raw = obj.model_dump_json(exclude_none=True).replace('"inside"', json.dumps(rel))
+        assert bool(pattern.fullmatch(raw)) == (rel in {"on_top_of", "inside"})
