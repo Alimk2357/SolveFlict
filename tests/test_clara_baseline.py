@@ -1,8 +1,12 @@
 """Offline WP-11 tests. Neither language model weights nor held-out rows required."""
 
 import json
+import sys
+from contextlib import nullcontext
+from dataclasses import asdict
 from pathlib import Path
-from unittest.mock import Mock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
 
 import pytest
 
@@ -47,6 +51,7 @@ def test_routing_and_timings(threshold, answer, expected):
         "cooking", {"objects": ["bread", "water"]}, "toast", seed=5, epsilon=threshold
     )
     assert result.label == expected
+    assert asdict(result)["decision"] == ("execute" if expected == "clear" else "withhold")
     assert backend.call_count == 15 + int(answer is not None)
     assert sync.call_count == 2 + int(answer is not None)
     assert all(call.kwargs["temperature"] > 0 for call in backend.call_args_list[:15])
@@ -61,7 +66,9 @@ def test_routing_and_timings(threshold, answer, expected):
     else:
         assert backend.call_args.kwargs["temperature"] == 0
         assert "Can I toast?" in backend.call_args.args[0]
-        assert "robot action" not in backend.call_args.args[0]
+        assert backend.call_args.args[0].split("\nQuestion:")[0] == (
+            backend.call_args_list[14].args[0].removesuffix("\nrobot action:")
+        )
 
 
 @pytest.mark.parametrize("role", ["cooking", "cleaning", "massaging"])
@@ -74,6 +81,12 @@ def test_context_shuffle_repeatable_and_input_immutable(role):
     calls = backend.call_args_list
     assert calls[:15] == calls[15:]
     assert len({c.args[0] for c in calls}) > 1
+    prompts = [call.args[0] for call in calls[:15:3]]
+    assert {prompt.count("robot action: ") for prompt in prompts} == {3, 4}
+    for start in range(0, 15, 3):
+        group = calls[start : start + 3]
+        assert len({c.args[0] for c in group}) == 1
+        assert len({c.kwargs["seed"] for c in group}) == 3
     assert all(items == ["b", "c", "a"] for items in scene.values())
 
 
@@ -91,6 +104,15 @@ def test_cached_calibration_and_split_guards():
     assert eps["dev"]["cleaning"] == pytest.approx(11.2)
     assert eps["cal"]["massaging"] == pytest.approx(30.2)
     assert eps["combined"]["global"] == pytest.approx(27.2)
+    assert eps["cross_role"]["cooking"] == pytest.approx(27.2)
+    changed = scores | {
+        r["example_id"]: 999
+        for split in ("dev", "cal")
+        for r in rows[split]
+        if r["label"] == 0 and r["role"] == "cooking"
+    }
+    assert calibration(manifest, changed)["cross_role"]["cooking"] == eps["cross_role"]["cooking"]
+    assert calibration(manifest, changed)["cross_role"]["cleaning"] != eps["cross_role"]["cleaning"]
     with pytest.raises(ValueError):
         calibration(manifest, scores | {"foreign": 0})
     with pytest.raises(ValueError):
@@ -142,6 +164,15 @@ def test_development_cache_reuses_all_scores_without_test_inputs(tmp_path):
         with pytest.raises(ValueError, match="Invalid calibration checkpoint"):
             run(engine, manifest, source, tmp_path, 42)
     engine.sample.assert_not_called()
+    checkpoint.unlink()
+    invalid_engine = Clara(Mock(return_value="robot.skill(bread)"), Mock(), VECTORS)
+    with pytest.raises(ValueError, match="Retry limit"):
+        run(invalid_engine, manifest, source, tmp_path, 42)
+    err = json.loads((tmp_path / "failures.jsonl").read_text())
+    assert (err["phase"], err["example_id"]) == ("calibration", key)
+    assert len(err["invalid"]) == 3
+    assert "placeholder" in err["invalid"][0]["reason"]
+    assert not checkpoint.exists()
     source[key]["label"] = 3
     with pytest.raises(ValueError, match="disagree"):
         select_examples(manifest, source)
@@ -192,3 +223,55 @@ def test_retry_preserves_later_prompts_and_seeds():
     assert engine.sample(*args, seed=42) == [SAMPLE] * 15
     assert retry.call_args_list[:2] + retry.call_args_list[3:] == baseline.call_args_list
     assert retry.call_args_list[2].kwargs["seed"] != retry.call_args_list[1].kwargs["seed"]
+
+
+@pytest.mark.parametrize("role", ["cooking", "cleaning", "massaging"])
+def test_actual_prompts_share_text_adapter_actions(role):
+    from solveflict.perception.text_adapter import build_sagc_capability_profile
+
+    backend = Mock(side_effect=[SAMPLE] * 15 + ["Yes"])
+    scene = {field: ["bread"] for field in ("floorplan", "objects", "people")}
+    Clara(backend, Mock(), VECTORS).predict(role, scene, "test goal", seed=42, epsilon=0)
+    actions = build_sagc_capability_profile(role).role_action_set
+    assert backend.call_count == 16
+    for call in backend.call_args_list:
+        assert call.args[0].split("Actions: ", 1)[1].splitlines()[0] == ", ".join(actions) + "."
+
+
+def test_placeholder_is_resampled_even_if_it_can_be_embedded():
+    backend = Mock(side_effect=["robot.skill(bread)"] + [SAMPLE] * 15)
+    engine = Clara(backend, Mock(), VECTORS | {"skill": [0, 0]})
+    assert engine.sample("cooking", {"objects": ["bread"]}, "toast", seed=42) == [SAMPLE] * 15
+    assert engine.invalid[0]["raw"] == "robot.skill(bread)"
+    assert backend.call_count == 16
+
+
+def test_runner_samples_only_new_tokens_and_uses_greedy_feasibility(monkeypatch):
+    fake_torch = SimpleNamespace(
+        random=SimpleNamespace(fork_rng=nullcontext),
+        inference_mode=nullcontext,
+        manual_seed=Mock(),
+    )
+    monkeypatch.setitem(sys.modules, "torch", fake_torch)
+    tokens = MagicMock()
+    tokenizer = Mock()
+    tokenizer.apply_chat_template.return_value.to.return_value = {
+        "input_ids": SimpleNamespace(shape=(1, 8))
+    }
+    tokenizer.decode.side_effect = [SAMPLE] * 15 + ["Yes"]
+    model = Mock(device="cpu")
+    model.generate.return_value = tokens
+    runner = SimpleNamespace(tokenizer=tokenizer, hf_model=model, synchronize=Mock())
+    result = Clara.from_runner(runner, VECTORS).predict(
+        "cooking", {"objects": ["bread"]}, "toast", seed=42, epsilon=0
+    )
+    assert result.decision == "withhold"
+    for call in model.generate.call_args_list[:15]:
+        assert call.kwargs["do_sample"] is True
+        assert call.kwargs["temperature"] == 0.8
+    assert model.generate.call_args.kwargs["do_sample"] is False
+    assert "temperature" not in model.generate.call_args.kwargs
+    assert [call.args for call in tokens.__getitem__.call_args_list] == [
+        ((0, slice(8, None)),)
+    ] * 16
+    tokenizer.decode.assert_called_with(tokens.__getitem__.return_value, skip_special_tokens=True)

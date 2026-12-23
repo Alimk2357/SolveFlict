@@ -12,16 +12,19 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from time import perf_counter
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import yaml
 
 from solveflict.parser.premise_parser import QwenRunner
+from solveflict.perception.text_adapter import SAGC_ROLE_ACTION_SETS
 from solveflict.schemas import SaGCLabel
 
-H = 15
-ROLES = ("cooking", "cleaning", "massaging")
+CONTEXT_COUNT = 5
+SAMPLES_PER_CONTEXT = 3
+H = CONTEXT_COUNT * SAMPLES_PER_CONTEXT
+ROLES = tuple(SAGC_ROLE_ACTION_SETS)
 SKILL = re.compile(r"(?:robot action:\s*)?robot\.([a-z_ ]+)\(([^()]+)\)\.?", re.I)
 
 
@@ -32,7 +35,10 @@ def keywords(text: str) -> tuple[str, str]:
     match = SKILL.fullmatch("robot." + wrapped[1] if wrapped else text)
     if not match or not all(piece.strip() for piece in match.groups()):
         raise ValueError("Expected a single nonempty robot.skill(argument)")
-    return tuple(part.strip().replace("_", " ").lower() for part in match.groups())
+    action, argument = (part.strip().replace("_", " ").lower() for part in match.groups())
+    if action == "skill":
+        raise ValueError("Expected a concrete action in place of the skill placeholder")
+    return action, argument
 
 
 def dispersion(outputs: Sequence[str], vectors: Any) -> float:
@@ -87,8 +93,20 @@ def calibration(manifest: dict, scores: Mapping[str, float]) -> dict[str, dict[s
             result[role] = float(np.percentile(values, 80, method="linear"))
         return result
 
+    combined = rows["dev"] + rows["cal"]
+    cross_role = {
+        target: float(
+            np.percentile(
+                [scores[r["example_id"]] for r in combined if r["role"] != target],
+                80,
+                method="linear",
+            )
+        )
+        for target in ROLES
+    }
     return {
-        "combined": thresholds(rows["dev"] + rows["cal"]),
+        "combined": thresholds(combined),
+        "cross_role": cross_role,
         "dev": thresholds(rows["dev"]),
         "cal": thresholds(rows["cal"]),
     }
@@ -97,6 +115,7 @@ def calibration(manifest: dict, scores: Mapping[str, float]) -> dict[str, dict[s
 @dataclass(frozen=True)
 class Prediction:
     label: SaGCLabel
+    decision: Literal["execute", "withhold"]
     sigma: float
     epsilon: float
     timings: dict[str, float]
@@ -152,26 +171,26 @@ class Clara:
 
         return cls(generate, runner.synchronize, vectors)
 
-    def _prompt(self, role, scene, goal, rng):
+    def _contexts(self, role, scene, goal, *, seed):
         config = self.settings["roles"][role]
-        lines = [f"I am a {config['robot']} robot. Actions: {', '.join(config['actions'])}."]
-        if rng is not None:
-            for inventory, example, action in rng.sample(
-                config["examples"], self.settings["shots"]
-            ):
+        rng = random.Random(seed)
+        actions = ", ".join(SAGC_ROLE_ACTION_SETS[role])
+        examples = config["examples"]
+        contexts = []
+        for _ in range(CONTEXT_COUNT):
+            lines = [f"I am a {config['robot']} robot. Actions: {actions}."]
+            count = rng.randint(self.settings["min_shots"], len(examples))
+            for inventory, example, action in rng.sample(examples, count):
                 lines.extend([inventory, f"goal: {example}", f"robot action: robot.{action}"])
             lines.append(self.settings["request"])
-        for field in config["fields"]:
-            items = list(scene[field])
-            if rng is not None:
+            for field in config["fields"]:
+                items = list(scene[field])
                 rng.shuffle(items)
-            key = "scene" if field == "floorplan" else field
-            lines.append(f"{key}: [{', '.join(items)}]")
-        if rng is None:
-            lines.append(self.settings["feasibility"].format(robot=config["robot"], goal=goal))
-        else:
-            lines.extend([f"goal: {goal}", "robot action:"])
-        return "\n".join(lines)
+                key = "scene" if field == "floorplan" else field
+                lines.append(f"{key}: [{', '.join(items)}]")
+            lines.append(f"goal: {goal}")
+            contexts.append("\n".join(lines))
+        return contexts
 
     def sample(self, role, scene, goal, *, seed, previous=None) -> list[str]:
         """Preserve each slot's original prompt and seed stream across retries."""
@@ -180,8 +199,9 @@ class Clara:
         self.invalid = []
         rng = random.Random(seed)
         outputs = []
+        contexts = self._contexts(role, scene, goal, seed=seed)
         for slot in range(H):
-            prompt = self._prompt(role, scene, goal, rng)
+            prompt = contexts[slot // SAMPLES_PER_CONTEXT] + "\nrobot action:"
             first = rng.getrandbits(63)
             for attempt in range(3):
                 current = (first + attempt) % (1 << 63)
@@ -201,7 +221,9 @@ class Clara:
                         if not any(t in self.vectors for t in re.findall(r"[a-z0-9]+", phrase)):
                             raise ValueError("Unknown phrase")
                 except ValueError as exc:
-                    event = dict(slot=slot + 1, seed=current, attempt=attempt, raw=raw)
+                    event = dict(
+                        slot=slot + 1, seed=current, attempt=attempt, raw=raw, reason=str(exc)
+                    )
                     self.invalid.append(event)
                     if attempt == 2:
                         raise ValueError(f"Retry limit reached: {self.invalid!r}") from exc
@@ -224,8 +246,12 @@ class Clara:
         scored = perf_counter()
         label = SaGCLabel.CLEAR
         if sigma >= epsilon:
+            final_context = self._contexts(role, scene, goal, seed=seed)[-1]
+            question = self.settings["feasibility"].format(
+                robot=self.settings["roles"][role]["robot"], goal=goal
+            )
             answer = self.generate(
-                self._prompt(role, scene, goal, None),
+                f"{final_context}\nQuestion: {question}\nAnswer:",
                 seed=seed,
                 temperature=0.0,
                 max_new_tokens=self.settings["max_new_tokens"],
@@ -237,6 +263,7 @@ class Clara:
         end = perf_counter()
         return Prediction(
             label,
+            "execute" if label == SaGCLabel.CLEAR else "withhold",
             sigma,
             epsilon,
             {

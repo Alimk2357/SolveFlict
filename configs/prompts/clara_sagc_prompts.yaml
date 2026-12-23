@@ -3,13 +3,12 @@
 sample_count: 15
 temperature: 0.8
 max_new_tokens: 48
-shots: 3
+min_shots: 3
 request: "Considering ambiguity of a goal and the role of the robot, return only the next action in the form robot.skill(argument)."
 feasibility: "I am a {robot} robot. Considering the action set, Can I {goal}? Answer yes or no."
 roles:
   cooking:
     robot: cooking
-    actions: [grab, heat, plate]
     fields: [objects]
     examples:
       - ["objects: [bread, pan, table, water]", "make toast", "grab(bread)"]
@@ -18,7 +17,6 @@ roles:
       - ["objects: [water, table, pan, bread]", "I am thirsty", "grab(water)"]
   cleaning:
     robot: cleaning
-    actions: [clean, wipe]
     fields: [floorplan, objects]
     examples:
       - ["scene: [kitchen, bathroom, bedroom] objects: [table, pan]", "clean the kitchen", "clean(kitchen)"]
@@ -27,7 +25,6 @@ roles:
       - ["scene: [bedroom, kitchen] objects: [desk, bed]", "clean desk", "wipe(desk)"]
   massaging:
     robot: massage
-    actions: [go to, give massage]
     fields: [people]
     examples:
       - ["people: [person wearing black shirt, person wearing red shirt]", "massage the person in black", "go to(person wearing black shirt)"]

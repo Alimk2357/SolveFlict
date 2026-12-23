@@ -9,13 +9,23 @@ import hashlib
 import json
 import math
 from collections import Counter
+from contextlib import contextmanager
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
+from time import perf_counter
 
-from solveflict.baselines.clara import ROLES, Clara, calibration, dispersion
+from solveflict.baselines.clara import (
+    CONTEXT_COUNT,
+    ROLES,
+    SAMPLES_PER_CONTEXT,
+    Clara,
+    calibration,
+    dispersion,
+)
 from solveflict.config import load_config
 from solveflict.parser.premise_parser import QwenRunner
+from solveflict.perception.text_adapter import SAGC_ROLE_ACTION_SETS
 
 # Gensim-data list.json at bd93f51f7536dbf84f194cd8a81c0644b7b95b41
 VECTOR_URL = (
@@ -76,6 +86,23 @@ def select_examples(manifest, source):
     return clear, {k: source[k] for k in smoke.values()}
 
 
+@contextmanager
+def record_failure(output, engine, phase, example_id):
+    try:
+        yield
+    except Exception as exc:
+        record = {
+            "phase": phase,
+            "example_id": example_id,
+            "error": type(exc).__name__,
+            "reason": str(exc),
+            "invalid": engine.invalid,
+        }
+        with (output / "failures.jsonl").open("a", encoding="utf8") as handle:
+            handle.write(json.dumps(record) + "\n")
+        raise
+
+
 def run(engine, manifest, source, output, seed):
     clear, smoke = select_examples(manifest, source)
     output.mkdir(parents=True, exist_ok=True)
@@ -85,7 +112,8 @@ def run(engine, manifest, source, output, seed):
 
     scores = {}
     invalid = {}
-    for key, row in clear.items():
+    calibration_ms = {}
+    for index, (key, row) in enumerate(clear.items(), 1):
         checkpoint = output / f"sigma-{key}.json"
         if checkpoint.exists():
             try:
@@ -94,32 +122,49 @@ def run(engine, manifest, source, output, seed):
                     raise ValueError
                 invalid[key] = record["invalid"]
                 score = record.get("score")
+                calibration_ms[key] = record.get("elapsed_ms")
                 if type(score) not in (int, float) or not math.isfinite(score) or score < 0:
                     raise ValueError
             except (ValueError, OverflowError) as exc:
                 raise ValueError(f"Invalid calibration checkpoint: {checkpoint}") from exc
             scores[key] = score
             continue
-        responses = engine.sample(*args(row), seed=seed + int(key))
-        scores[key] = dispersion(responses, engine.vectors)
+        if index == 1:
+            print(f"CALIBRATION_START {key} ({len(clear)} examples)", flush=True)
+        with record_failure(output, engine, "calibration", key):
+            engine.sync()
+            started = perf_counter()
+            responses = engine.sample(*args(row), seed=seed + int(key))
+            engine.sync()
+            scores[key] = dispersion(responses, engine.vectors)
+            calibration_ms[key] = (perf_counter() - started) * 1000
         temp = checkpoint.with_suffix(".tmp")
         invalid[key] = engine.invalid.copy()
-        temp.write_text(json.dumps(dict(score=scores[key], invalid=invalid[key]), allow_nan=False))
+        record = dict(score=scores[key], invalid=invalid[key], elapsed_ms=calibration_ms[key])
+        temp.write_text(json.dumps(record, allow_nan=False), encoding="utf8")
         temp.replace(checkpoint)
+        print(f"CALIBRATION {index}/{len(clear)} id={key} retries={len(invalid[key])}", flush=True)
     eps = calibration(manifest, scores)
     # Untimed warm-up also covers Stage 2, including when resuming a cached run.
-    engine.predict(*args(next(iter(clear.values()))), seed=seed, epsilon=0)
+    warmup = next(iter(clear))
+    with record_failure(output, engine, "warmup", warmup):
+        engine.predict(*args(clear[warmup]), seed=seed, epsilon=0)
     predictions = {}
     for key, row in smoke.items():
-        result = engine.predict(
-            *args(row), seed=seed + int(key), epsilon=eps["combined"][row["task"]]
+        with record_failure(output, engine, "development", key):
+            result = engine.predict(
+                *args(row), seed=seed + int(key), epsilon=eps["combined"][row["task"]]
+            )
+            predictions[key] = asdict(result)
+        print(
+            f"DEVELOPMENT {len(predictions)}/{len(smoke)} id={key} label={result.label}", flush=True
         )
-        predictions[key] = asdict(result)
     return {
         "epsilon": eps,
         "scores": scores,
         "dev_smoke": predictions,
         "calibration_count": len(scores),
+        "calibration_elapsed_ms": calibration_ms,
         "calibration_retries": sum(map(len, invalid.values())),
         "invalid": {k: v for k, v in invalid.items() if v},
         "dev_retries": sum(p["retries"] for p in predictions.values()),
@@ -130,6 +175,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--source", type=Path, required=True)
     cli.add_argument("--vectors", type=Path)
+    cli.add_argument("--commit", help="Source commit verified by the caller")
     cli.add_argument("--check-input", action="store_true")
     cli.add_argument("--output", type=Path, default=Path(".cache/wp11"))
     opts = cli.parse_args()
@@ -153,6 +199,7 @@ def main():
     engine = Clara.from_runner(runner, vectors)
     device = runner.hf_model.device
     meta = {
+        "commit": opts.commit,
         "seed": cfg.seeds.torch_seed,
         "device": str(device),
         "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
@@ -162,9 +209,12 @@ def main():
         "runner_sha256": hashlib.sha256(
             (Path(__file__).parents[1] / "parser" / "premise_parser.py").read_bytes()
         ).hexdigest(),
+        "context_count": CONTEXT_COUNT,
+        "samples_per_context": SAMPLES_PER_CONTEXT,
+        "role_actions": SAGC_ROLE_ACTION_SETS,
         "sampling": {
             key: engine.settings[key]
-            for key in ("shots", "temperature", "sample_count", "max_new_tokens")
+            for key in ("min_shots", "temperature", "sample_count", "max_new_tokens")
         },
         "model": cfg.models.premise_parser.model_dump(),
         "prompt": engine.prompt_sha256,
@@ -179,11 +229,24 @@ def main():
     if summary.exists():
         print(f"Existing run at {summary}. Use a new --output for a fresh run.")
         return
+    print(
+        f"RUN commit={opts.commit} prompt_sha256={engine.prompt_sha256} output={folder}", flush=True
+    )
     result = run(engine, manifest, source, folder, meta["seed"])
     payload = json.dumps({"metadata": meta, **result}, indent=2, allow_nan=False)
     temp = summary.with_suffix(".tmp")
     temp.write_text(payload, encoding="utf8")
     temp.replace(summary)
+    print(
+        "CALIBRATION_SUMMARY",
+        json.dumps(
+            {
+                k: result[k]
+                for k in ("epsilon", "calibration_count", "calibration_retries", "dev_retries")
+            }
+        ),
+    )
+    print("DEVELOPMENT_SUMMARY", json.dumps(result["dev_smoke"]))
     print(summary)
 
 
