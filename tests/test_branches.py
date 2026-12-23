@@ -419,7 +419,7 @@ def test_branch_a_nli_backend_contract_and_ablation_toggles(monkeypatch):
         validate_nli_slot(cfg.models.nli.model_copy(update={"revision": "UNPINNED_PRE_FREEZE"}))
 
     # Mock DebertaV3NLIBackend verifying dynamic label2id, temperature scaling, and symmetry.
-    import torch
+    torch = pytest.importorskip("torch")
 
     fake_logits = torch.tensor(
         [
