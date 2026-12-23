@@ -221,7 +221,9 @@ def main():
         "vectors_md5": VECTOR_MD5,
         "manifest": hashlib.sha256(data).hexdigest(),
         "implementation": hashlib.sha256(
-            Path(__file__).with_name("clara.py").read_bytes() + Path(__file__).read_bytes()
+            Path(__file__).with_name("clara.py").read_bytes()
+            + Path(__file__).read_bytes()
+            + (Path(__file__).parents[1] / "perception" / "text_adapter.py").read_bytes()
         ).hexdigest(),
     }
     folder = opts.output / hashlib.sha256(json.dumps(meta, sort_keys=True).encode()).hexdigest()

@@ -23,3 +23,5 @@ The default run makes 1,575 calibration generations (105 clear inputs × 15), on
 Each invalid Stage 1 completion gets at most two retries with the same prompt and incremented seed. Preserve the other slots and record rejected text, slot, attempt and seed. Both calibration and prediction require 15 valid outputs. Exhaustion stops the run.
 
 This baseline uses the official SaGC context grouping and shared role actions, with the local Qwen backbone, a small fixed pool of first-skill demonstrations, Word2Vec dispersion, and bounded per-slot retries. Report it as CLARA with a local Qwen backbone. The CLI saves exhausted retries with the phase, example ID and failure reason in `failures.jsonl`.
+
+The two SaGC methods normalize the source inventory spelling `sasuage` to `sausage` in memory before inference. Source bytes, labels, split membership and inventory multiplicity are preserved. Calibration checkpoints are scoped to the implementation, including the shared normalizer.

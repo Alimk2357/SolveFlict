@@ -18,7 +18,7 @@ import numpy as np
 import yaml
 
 from solveflict.parser.premise_parser import QwenRunner
-from solveflict.perception.text_adapter import SAGC_ROLE_ACTION_SETS
+from solveflict.perception.text_adapter import SAGC_ROLE_ACTION_SETS, normalize_sagc_objects
 from solveflict.schemas import SaGCLabel
 
 CONTEXT_COUNT = 5
@@ -176,6 +176,12 @@ class Clara:
         rng = random.Random(seed)
         actions = ", ".join(SAGC_ROLE_ACTION_SETS[role])
         examples = config["examples"]
+        scene_inventory = {
+            field: normalize_sagc_objects(scene[field])
+            if field == "objects"
+            else list(scene[field])
+            for field in config["fields"]
+        }
         contexts = []
         for _ in range(CONTEXT_COUNT):
             lines = [f"I am a {config['robot']} robot. Actions: {actions}."]
@@ -184,7 +190,7 @@ class Clara:
                 lines.extend([inventory, f"goal: {example}", f"robot action: robot.{action}"])
             lines.append(self.settings["request"])
             for field in config["fields"]:
-                items = list(scene[field])
+                items = scene_inventory[field].copy()
                 rng.shuffle(items)
                 key = "scene" if field == "floorplan" else field
                 lines.append(f"{key}: [{', '.join(items)}]")

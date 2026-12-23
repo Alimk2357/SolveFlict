@@ -275,3 +275,25 @@ def test_runner_samples_only_new_tokens_and_uses_greedy_feasibility(monkeypatch)
         ((0, slice(8, None)),)
     ] * 16
     tokenizer.decode.assert_called_with(tokens.__getitem__.return_value, skip_special_tokens=True)
+
+
+def test_sagc_inventory_typo_is_corrected_for_both_methods():
+    from solveflict.perception.text_adapter import build_sagc_scene_graph, summarize_text_scene
+
+    scene = {"objects": [" water ", "sasuage", "sausage"], "floorplan": [], "people": []}
+    graph = build_sagc_scene_graph(scene, scene_id="test")
+    assert "objects: [water, sausage, sausage]" in summarize_text_scene(graph)
+
+    backend = Mock(side_effect=[SAMPLE] * 15 + ["Yes"])
+    Clara(backend, Mock(), VECTORS).predict("cooking", scene, "cook breakfast", seed=42, epsilon=0)
+    assert backend.call_count == 16
+    for call in backend.call_args_list:
+        objects = next(
+            line for line in reversed(call.args[0].splitlines()) if line.startswith("objects:")
+        )
+        assert sorted(objects.removeprefix("objects: [").removesuffix("]").split(", ")) == [
+            "sausage",
+            "sausage",
+            "water",
+        ]
+    assert scene["objects"] == [" water ", "sasuage", "sausage"]
