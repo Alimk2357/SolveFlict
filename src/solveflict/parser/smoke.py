@@ -40,13 +40,16 @@ def measure(parser: PremiseParser, commands: list[str]) -> dict:
     if not commands:
         raise ValueError("Expected at least one command")
     counts = Counter()
+    relations = Counter()
     rows = []
     for index, command in enumerate(commands):
         frame, status = parser.parse_with_status(command)
         counts[status] += 1
+        relations.update(a.relation for a in frame.assertions if a.relation)
         rows.append({"index": index, "status": status, "latency_ms": frame.parser_latency_ms})
     return {
         "samples": len(rows),
+        "relations": dict(relations),
         "successes": counts["ok"],
         "failures": {
             k: counts[k] for k in ("json", "schema", "grounding", "incomplete", "generation")
