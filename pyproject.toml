@@ -60,13 +60,13 @@ models = [
 libero-openvla = [
   "numpy>=1.26,<3",  # WP-03 smoke pilot ran on numpy 2.5.5 + torch 2.15.0 (smoke_summary.json)
   "mujoco>=3.0,<3.3",  # robosuite 1.4.x breaks on MuJoCo 4 (joint-type enum asserts)
-  "robosuite==1.4.1",
+  "robosuite==1.5.2",
   "bddl>=1.0.1",
   "easydict>=1.10",
   "gym>=0.25",
   "cloudpickle>=2.0",
   "torch>=2.2",
-  "transformers==5.25.0",
+  "transformers==5.27.1",
   "accelerate>=0.30",
   "tokenizers==0.19.1",
   "timm==0.9.10",
