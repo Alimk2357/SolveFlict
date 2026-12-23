@@ -28,7 +28,7 @@ models:
     max_new_tokens: 256
   detector:
     model_id: "google/owlv2-base-patch16-ensemble"
-    revision: "UNPINNED_PRE_FREEZE"
+    revision: "cfd3195ba4ea9592eec887ded089f4c08eff231d"
     dtype: "float16"
     device: "auto"
     temperature: null
