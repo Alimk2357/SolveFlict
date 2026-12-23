@@ -53,6 +53,7 @@ models = [
   "accelerate>=0.30",
   "gensim>=4.3",
   "Pillow>=10.0",
+  "sentencepiece>=0.2",
 ]
 # Frozen OpenVLA-7B on LIBERO-Spatial (WP-03). Install in its own environment: the checkpoint's
 # remote code targets transformers 4.40.x, which conflicts with the Qwen3.5 `models` extra.
