@@ -10,7 +10,7 @@ For a GPU run, use the project models extra and the same device and package vers
 
 ```sh
 python -m solveflict.baselines.clara_dev --source /path/to/agument.json \
-  --vectors /path/to/word2vec-google-news-300.gz --output .cache/wp11
+  --vectors /path/to/word2vec-google-news-300.gz --commit "$(git rev-parse HEAD)" --output .cache/wp11
 ```
 
 The default run makes 1,575 calibration generations (105 clear inputs × 15), one untimed warm-up covering both stages and nine timed predictions. Choose persistent output storage on Colab. With identical metadata, a restart reuses completed calibration scores. A completed summary is preserved. Choose a fresh output directory for an independent run.

@@ -238,11 +238,21 @@ def test_actual_prompts_share_text_adapter_actions(role):
         assert call.args[0].split("Actions: ", 1)[1].splitlines()[0] == ", ".join(actions) + "."
 
 
-def test_placeholder_is_resampled_even_if_it_can_be_embedded():
-    backend = Mock(side_effect=["robot.skill(bread)"] + [SAMPLE] * 15)
-    engine = Clara(backend, Mock(), VECTORS | {"skill": [0, 0]})
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "robot.skill(bread)",
+        "robot.grab(argument)",
+        "robot.skill_(bread)",
+        "robot.skill(grab(argument))",
+        "robot.grab(_ARGUMENT__)",
+    ],
+)
+def test_placeholder_is_resampled_even_if_it_can_be_embedded(invalid):
+    backend = Mock(side_effect=[invalid] + [SAMPLE] * 15)
+    engine = Clara(backend, Mock(), VECTORS | {"skill": [0, 0], "argument": [0, 0]})
     assert engine.sample("cooking", {"objects": ["bread"]}, "toast", seed=42) == [SAMPLE] * 15
-    assert engine.invalid[0]["raw"] == "robot.skill(bread)"
+    assert engine.invalid[0]["raw"] == invalid
     assert backend.call_count == 16
 
 

@@ -33,11 +33,13 @@ def keywords(text: str) -> tuple[str, str]:
     text = text.strip()
     wrapped = re.fullmatch(r"robot\.skill\((?:robot\.)?([a-z_ ]+\([^()]+\))\)\.?", text, re.I)
     match = SKILL.fullmatch("robot." + wrapped[1] if wrapped else text)
-    if not match or not all(piece.strip() for piece in match.groups()):
+    if not match:
         raise ValueError("Expected a single nonempty robot.skill(argument)")
-    action, argument = (part.strip().replace("_", " ").lower() for part in match.groups())
-    if action == "skill":
-        raise ValueError("Expected a concrete action in place of the skill placeholder")
+    action, argument = (" ".join(part.replace("_", " ").lower().split()) for part in match.groups())
+    if not action or not argument:
+        raise ValueError("Expected a nonempty action and argument")
+    if action == "skill" or argument == "argument":
+        raise ValueError("Expected concrete values in place of the skill or argument placeholder")
     return action, argument
 
 
