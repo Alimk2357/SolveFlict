@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import weakref
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass
+from math import inf, nextafter
 from pathlib import Path
 from time import perf_counter
 
@@ -57,6 +60,10 @@ class BranchRunner:
         branch_b_updates: dict[str, bool] = {}
         if enable_uncertainty_band is not None:
             branch_b_updates["enable_uncertainty_band"] = bool(enable_uncertainty_band)
+        if branch_a_updates.get("symbolic_only", config.branch_a.symbolic_only):
+            # WP-15 Pure Symbolic removes both the model and the uncertainty band.
+            branch_a_updates["enable_nli"] = False
+            branch_b_updates["enable_uncertainty_band"] = False
 
         resolved_a = (
             config.branch_a.model_copy(update=branch_a_updates)
@@ -69,16 +76,39 @@ class BranchRunner:
             else config.branch_b
         )
         self.config = config.model_copy(update={"branch_a": resolved_a, "branch_b": resolved_b})
+        if resolved_a.enable_nli and nli_backend is None:
+            raise ValueError(
+                "NLI enabled without a backend. Use from_config() or enable_nli=False."
+            )
         self.branch_a = BranchAVerifier(resolved_a, nli_backend=nli_backend)
         self.branch_b = BranchBVerifier(resolved_b)
         self.branch_c = BranchCVerifier(
             config.branch_c,
             ik_solver=ik_solver,
-            min_confidence=resolved_b.tau_high if resolved_b.enable_uncertainty_band else 0.0,
+            # The upper endpoint belongs to the closed uncertainty band.
+            min_confidence=(
+                nextafter(resolved_b.tau_high, inf)
+                if resolved_b.enable_uncertainty_band
+                else resolved_b.tau_low
+            ),
+            exclude_occluded=resolved_b.enable_uncertainty_band,
             min_visible_pixels=(
                 resolved_b.min_visible_pixels if resolved_b.enable_uncertainty_band else 0
             ),
         )
+        self._workers = ThreadPoolExecutor(max_workers=2, thread_name_prefix="solveflict")
+        self._finalizer = weakref.finalize(self, self._workers.shutdown, False)
+
+    def close(self) -> None:
+        """Release the two persistent workers after the last episode."""
+        self._finalizer.detach()
+        self._workers.shutdown(wait=True)
+
+    def __enter__(self) -> BranchRunner:
+        return self
+
+    def __exit__(self, *exc_info: object) -> None:
+        self.close()
 
     @classmethod
     def from_config(
@@ -86,13 +116,13 @@ class BranchRunner:
         path: str | Path = "configs/default.yaml",
         *,
         nli_backend: NLIBackend | None = None,
-        load_nli: bool = False,
+        load_nli: bool = True,
         ik_solver: IKSolver | None = None,
         enable_nli: bool | None = None,
         enable_uncertainty_band: bool | None = None,
         symbolic_only: bool | None = None,
     ) -> BranchRunner:
-        """Construct a ``BranchRunner`` from a YAML config with optional ablation overrides."""
+        """Honor the YAML model switch by default. Pass enable_nli=False for CPU-only use."""
         cfg = load_config(path)
         backend = nli_backend
         effective_enable_nli = (
@@ -103,11 +133,13 @@ class BranchRunner:
         )
         if backend is None and load_nli and effective_enable_nli and not effective_symbolic_only:
             backend = DebertaV3NLIBackend(cfg.models.nli)
+        if backend is None and not load_nli and enable_nli is None:
+            effective_enable_nli = False
         return cls(
             cfg.branches,
             nli_backend=backend,
             ik_solver=ik_solver,
-            enable_nli=enable_nli,
+            enable_nli=effective_enable_nli,
             enable_uncertainty_band=enable_uncertainty_band,
             symbolic_only=symbolic_only,
         )
@@ -123,9 +155,15 @@ class BranchRunner:
         """Run all three verification branches unconditionally and record ``branches_ms``."""
         start = perf_counter()
         try:
-            eval_a = self.branch_a.evaluate_detailed(frame)
-            eval_b = self.branch_b.evaluate_detailed(frame, scene_graph)
-            eval_c = self.branch_c.evaluate_detailed(frame, scene_graph, capability_profile)
+            # Keep the simulator's optional IK callback on the caller's thread.
+            a = self._workers.submit(self.branch_a.evaluate_detailed, frame)
+            b = self._workers.submit(self.branch_b.evaluate_detailed, frame, scene_graph)
+            try:
+                eval_c = self.branch_c.evaluate_detailed(frame, scene_graph, capability_profile)
+            finally:
+                # Include all work in wall time, even on a failed episode.
+                wait((a, b))
+            eval_a, eval_b = a.result(), b.result()
         finally:
             total_ms = (perf_counter() - start) * 1000.0
             if latencies is not None:

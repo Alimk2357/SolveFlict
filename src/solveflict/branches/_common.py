@@ -73,6 +73,7 @@ MULTI_WORD_MATERIALS: tuple[tuple[str, str], ...] = (
     ("cast iron", "cast_iron"),
     ("cast-iron", "cast_iron"),
     ("stainless steel", "steel"),
+    ("stainless-steel", "steel"),
 )
 
 MATERIAL_WORDS: frozenset[str] = frozenset(
@@ -180,6 +181,7 @@ _IRREGULAR_SINGULARS: Mapping[str, str] = {
     "halves": "half",
     "leaves": "leaf",
     "loaves": "loaf",
+    "cookies": "cookie",
 }
 
 _PRESERVE_TRAILING_S: frozenset[str] = frozenset(
@@ -291,6 +293,9 @@ def stem_tokens(text: str) -> tuple[str, ...]:
     """Extract normalized singularized tokens, splitting underscores cleanly."""
     tokens: list[str] = []
     for raw in _TOKEN_RE.findall(text.lower()):
+        if raw in MATERIAL_WORDS:
+            tokens.append(raw)
+            continue
         for part in raw.split("_"):
             if part:
                 tokens.append(singularize_token(part))
@@ -406,14 +411,27 @@ def parse_referring_expression(
         primary = re.sub(rf"\b{re.escape(phrase)}\b", canonical, primary)
 
     raw_tokens = [tok.strip(".,;:") for tok in primary.split() if tok.strip(".,;:")]
+    has_definite_det = False
     is_definite = True
     if raw_tokens and raw_tokens[0] in _ALL_DETERMINERS:
         det = raw_tokens.pop(0)
         is_definite = det in _DEFINITE_DETERMINERS
-    elif raw_tokens and raw_tokens[0] in ("any", "some"):
-        is_definite = False
+        has_definite_det = is_definite
 
+    # Quantifier operators constrain the count, not the object category.
+    has_quantifier = False
+    if raw_tokens[:1] == ["exactly"]:
+        raw_tokens = raw_tokens[1:]
+        has_quantifier = True
+    elif raw_tokens[:2] in (["at", "least"], ["at", "most"]):
+        raw_tokens = raw_tokens[2:]
+        has_quantifier = True
+    first_count_tok = raw_tokens[0] if raw_tokens else ""
     lead_count, raw_tokens = _extract_leading_count(raw_tokens)
+    if not has_definite_det and (
+        has_quantifier or (lead_count is not None and first_count_tok != "both")
+    ):
+        is_definite = False
     if explicit_count is not None:
         requested_count = max(0, int(explicit_count))
     elif lead_count is not None:

@@ -22,6 +22,7 @@ from time import perf_counter
 from typing import Protocol, runtime_checkable
 
 from solveflict.branches._common import (
+    CARDINAL_WORDS,
     BranchEvaluation,
     NormalizedAssertion,
     ParsedRef,
@@ -232,6 +233,8 @@ class DebertaV3NLIBackend:
             probs = self._torch.softmax(scaled, dim=-1)[:, self.contradiction_index]
 
         flat = [float(v) for v in probs.detach().cpu().tolist()]
+        if not all(math.isfinite(value) for value in flat):
+            raise ValueError("NLI model returned non-finite probabilities.")
         symmetric: list[float] = []
         for idx in range(0, len(flat), 2):
             p_ab = min(max(flat[idx], 0.0), 1.0)
@@ -244,74 +247,132 @@ def _canonical_action(action: str) -> str:
     return _CANONICAL_ACTIONS.get(action, action)
 
 
-def _targets_compatible(a: NormalizedAssertion, b: NormalizedAssertion) -> bool:
-    if a.target_object is None and b.target_object is None:
-        return True
-    if a.target_object is None or b.target_object is None:
-        return False
-    ref_a = parse_referring_expression(a.target_object, explicit_attributes=a.attributes)
-    ref_b = parse_referring_expression(b.target_object, explicit_attributes=b.attributes)
-    return refs_compatible(ref_a, ref_b)
-
-
-def _refs_same(raw_a: str | None, raw_b: str | None) -> bool:
-    if raw_a is None and raw_b is None:
-        return True
-    if raw_a is None or raw_b is None:
-        return False
-    return refs_compatible(parse_referring_expression(raw_a), parse_referring_expression(raw_b))
-
-
-def _single_entity(ref: ParsedRef) -> bool:
-    return ref.is_definite and not ref.is_vague and ref.requested_count == 1
-
-
-def _target_ref(item: NormalizedAssertion) -> ParsedRef:
-    return parse_referring_expression(
-        item.target_object or "", explicit_attributes=item.attributes, explicit_count=item.count
-    )
-
-
-def _same_count_reference(first: str | None, second: str | None) -> bool:
-    if first is None or second is None:
-        return first is second
-    a, b = parse_referring_expression(first), parse_referring_expression(second)
-    return (
-        _single_entity(a)
-        and _single_entity(b)
-        and a.head_stems == b.head_stems
-        and _modifiers(a) == _modifiers(b)
-    )
-
-
 def _modifiers(ref: ParsedRef) -> set[str]:
     return set(ref.color_attrs + ref.material_attrs + ref.articulation_attrs + ref.other_attrs)
 
 
+def _definite(ref: ParsedRef) -> bool:
+    # Bare cardinals ("two bowls") can introduce independent groups.
+    first = ref.raw.lower().partition(" ")[0]
+    return ref.is_definite and not (
+        first.isdigit()
+        or (first in CARDINAL_WORDS and first != "both")
+        or first in {"exactly", "at"}
+    )
+
+
+def _same_group(a: ParsedRef, b: ParsedRef, instruction: str) -> bool:
+    """Require evidence that the two slots name the same entity or group."""
+    if (
+        a.is_vague
+        or b.is_vague
+        or a.requested_count == 0
+        or a.requested_count != b.requested_count
+        or a.head_stems != b.head_stems
+    ):
+        return False
+    attrs_a, attrs_b = _modifiers(a), _modifiers(b)
+    if _definite(a) and _definite(b):
+        # Unique descriptions may narrow one another. Independently unique
+        # descriptions like "the red bowl" and "the wooden bowl" can differ.
+        return attrs_a <= attrs_b or attrs_b <= attrs_a
+    # parser_v1 repeats the resolved head for a pronoun or shared subject.
+    # A repeated indefinite in the instruction can introduce a new entity.
+    raw = a.raw.lower()
+    return (
+        raw == b.raw.lower()
+        and attrs_a == attrs_b
+        and len(re.findall(rf"(?<!\w){re.escape(raw)}(?!\w)", instruction)) == 1
+    )
+
+
+def _target_ref(item: NormalizedAssertion, *, identity: bool = False) -> ParsedRef:
+    # Articulation in the head phrase identifies a referent. An open/closed
+    # state in the predicate can change without changing the referent.
+    attrs = item.attributes
+    if identity:
+        attrs = tuple(attr for attr in attrs if normalize_articulation(attr) is None)
+    return parse_referring_expression(
+        item.target_object or "", explicit_attributes=attrs, explicit_count=item.count
+    )
+
+
+def _same_target(a: NormalizedAssertion, b: NormalizedAssertion, instruction: str) -> bool:
+    if a.target_object is None or b.target_object is None:
+        return a.target_object is b.target_object
+    if a.polarity == Polarity.NEGATED and b.polarity == Polarity.AFFIRMED:
+        a, b = b, a
+    first, second = _target_ref(a, identity=True), _target_ref(b, identity=True)
+    if a.polarity != b.polarity and first.head_stems == second.head_stems:
+        # A ban on "any bowl" covers each specific bowl, including a red one.
+        if second.raw.lower().startswith("any ") and b.count is None:
+            return (
+                not second.is_vague
+                and first.requested_count > 0
+                and _modifiers(second) <= _modifiers(first)
+            )
+        if a.action == b.action == "state" and a.count is not None and b.count is not None:
+            # Opposite count predicates conflict only if the affirmed range falls
+            # entirely within the forbidden range on the same set.
+            lower, upper = _count_bounds(a, first)
+            banned_min, banned_max = _count_bounds(b, second)
+            return (
+                _modifiers(first) == _modifiers(second)
+                and lower >= banned_min
+                and (banned_max is None or (upper is not None and upper <= banned_max))
+            )
+    return _same_group(first, second, instruction)
+
+
+def _refs_same(first: str | None, second: str | None, instruction: str) -> bool:
+    if first is None or second is None:
+        return first is second
+    return _same_group(
+        parse_referring_expression(first), parse_referring_expression(second), instruction
+    )
+
+
+def _count_bounds(item: NormalizedAssertion, ref: ParsedRef) -> tuple[int, int | None]:
+    """Only explicit exact counts and upper bounds cap a set's size."""
+    if item.count is None:
+        return ref.requested_count, None
+    for text in (ref.raw, item.source_phrase):
+        match = re.search(r"\bat (least|most) (\w+)\b", text.lower())
+        if match:
+            bound, token = match.groups()
+            if token == str(item.count) or CARDINAL_WORDS.get(token) == item.count:
+                return (item.count, None) if bound == "least" else (0, item.count)
+    return item.count, item.count
+
+
 def _check_counts(
-    assertions: Sequence[NormalizedAssertion], max_step: int
+    assertions: Sequence[NormalizedAssertion], max_step: int, instruction: str
 ) -> tuple[str, WitnessTuple, tuple[str, ...]] | None:
     """D4: compare exact counts and simultaneous lower bounds on their subsets."""
-    claims = [
-        (item, _target_ref(item), scope_points(item, max_step))
-        for item in assertions
-        if item.polarity == Polarity.AFFIRMED and item.target_object
-    ]
-    for total, group, points in claims:
-        if total.count is None:
+    claims = []
+    for item in assertions:
+        if item.polarity == Polarity.AFFIRMED and item.target_object:
+            ref = _target_ref(item)
+            claims.append((item, ref, scope_points(item, max_step), _count_bounds(item, ref)))
+    for total, group, points, (_, upper) in claims:
+        if upper is None:
             continue
         group_attrs = _modifiers(group)
         for point in points:
             # One object may be both red and wooden. Sum mutually distinct values
             # within a single attribute dimension, never across dimensions.
             buckets: dict[str, dict[str, tuple[int, NormalizedAssertion]]] = {}
-            for item, ref, times in claims:
+            for item, ref, times, (lower, _) in claims:
                 if (
                     item is total
                     or point not in times
                     or item.relation != total.relation
                     or ref.head_stems != group.head_stems
-                    or not _same_count_reference(item.reference_object, total.reference_object)
+                    or not _refs_same(item.reference_object, total.reference_object, instruction)
+                    or (
+                        _canonical_action(total.action) != "state"
+                        and _canonical_action(item.action) != _canonical_action(total.action)
+                    )
                     or (
                         item.relation is None
                         and _canonical_action(item.action) != _canonical_action(total.action)
@@ -321,18 +382,16 @@ def _check_counts(
                 attrs = _modifiers(ref)
                 if not group_attrs <= attrs:
                     continue
-                exact = attrs == group_attrs
-                n = ref.requested_count
-                if n > total.count or (exact and item.count is not None and n != total.count):
-                    return _count_hit(total, [item], n)
+                if lower > upper:
+                    return _count_hit(total, [item], lower)
                 for field, values in (("color", ref.color_attrs), ("material", ref.material_attrs)):
                     if len(values) == 1:
                         bucket = buckets.setdefault(field, {})
-                        if n > bucket.get(values[0], (0, item))[0]:
-                            bucket[values[0]] = (n, item)
+                        if lower > bucket.get(values[0], (0, item))[0]:
+                            bucket[values[0]] = (lower, item)
             for bucket in buckets.values():
                 minimum = sum(n for n, _ in bucket.values())
-                if minimum > total.count:
+                if minimum > upper:
                     return _count_hit(total, [item for _, item in bucket.values()], minimum)
     return None
 
@@ -353,6 +412,9 @@ def _count_hit(
 
 
 def _assertion_articulation(assertion: NormalizedAssertion) -> str | None:
+    if assertion.relation is not None and assertion.polarity == Polarity.NEGATED:
+        # In "the open lid is not left of the cup", negation scopes over left_of.
+        return None
     for attr in assertion.attributes:
         state = normalize_articulation(attr)
         if state is not None:
@@ -362,17 +424,30 @@ def _assertion_articulation(assertion: NormalizedAssertion) -> str | None:
 
 def _entity_citations(a: NormalizedAssertion, b: NormalizedAssertion) -> tuple[str, ...]:
     cited: list[str] = []
-    for raw in (a.target_object, b.target_object, a.reference_object, b.reference_object):
-        if raw is not None and raw not in cited:
-            cited.append(raw)
+    for item in (a, b):
+        if item.target_object is not None and item.target_object not in cited:
+            cited.append(item.target_object)
+    for item in (a, b):
+        refs = (
+            item.between_refs
+            if item.between_refs is not None
+            else ((item.reference_object,) if item.reference_object is not None else ())
+        )
+        for raw in refs:
+            if raw not in cited:
+                cited.append(raw)
+    if not cited:
+        fallback = a.source_phrase.strip() or b.source_phrase.strip()
+        if fallback:
+            cited.append(fallback)
     return tuple(cited)
 
 
 def _check_symbolic_pair(
-    a: NormalizedAssertion, b: NormalizedAssertion
+    a: NormalizedAssertion, b: NormalizedAssertion, instruction: str
 ) -> tuple[str, WitnessTuple, tuple[str, ...]] | None:
     """Return ``(subclass, witness, cited_entities)`` for the highest-priority conflict."""
-    if not _targets_compatible(a, b):
+    if not _same_target(a, b, instruction):
         return None
 
     act_a = _canonical_action(a.action)
@@ -382,17 +457,22 @@ def _check_symbolic_pair(
 
     # 1. logical_polarity: opposite polarities on identical action/state, or open vs. closed.
     if a.polarity != b.polarity:
+        aff, neg = (a, b) if a.polarity == Polarity.AFFIRMED else (b, a)
         if act_a == "state" and act_b == "state":
             art_a = _assertion_articulation(a)
             art_b = _assertion_articulation(b)
-            same_rel = a.relation == b.relation and _refs_same(
-                a.reference_object, b.reference_object
-            )
-            same_art = art_a is not None and art_a == art_b
-            same_non_art_attr = bool(
-                set(a.attributes) & set(b.attributes) - {"open", "closed", "opened", "shut"}
-            )
-            if (a.relation is not None and same_rel) or same_art or same_non_art_attr:
+            if a.relation is not None or b.relation is not None:
+                # Shared adjectives can identify the subject of different predicates.
+                same_predicate = a.relation == b.relation and _refs_same(
+                    a.reference_object, b.reference_object, instruction
+                )
+            elif art_a is not None or art_b is not None:
+                same_predicate = art_a == art_b
+            elif a.count is not None and b.count is not None:
+                same_predicate = True
+            else:
+                same_predicate = bool(neg.attributes) and set(neg.attributes) <= set(aff.attributes)
+            if same_predicate:
                 return (
                     "logical_polarity",
                     WitnessTuple(
@@ -404,11 +484,10 @@ def _check_symbolic_pair(
                     cited,
                 )
         elif act_a == act_b:
-            same_rel_ok = a.relation is None or b.relation is None or a.relation == b.relation
-            same_ref_ok = (
-                a.reference_object is None
-                or b.reference_object is None
-                or _refs_same(a.reference_object, b.reference_object)
+            same_rel_ok = neg.relation is None or aff.relation == neg.relation
+            same_ref_ok = neg.reference_object is None or (
+                aff.reference_object is not None
+                and _refs_same(aff.reference_object, neg.reference_object, instruction)
             )
             if same_rel_ok and same_ref_ok:
                 return (
@@ -477,9 +556,7 @@ def _check_symbolic_pair(
             return None
         r_a = parse_referring_expression(a.reference_object)
         r_b = parse_referring_expression(b.reference_object)
-        if not all(_single_entity(ref) for ref in (_target_ref(a), _target_ref(b), r_a, r_b)):
-            return None
-        same_ref = refs_compatible(r_a, r_b)
+        same_ref = _same_group(r_a, r_b, instruction)
         if same_ref and frozenset({a.relation, b.relation}) in _EXCLUSIVE_RELATION_PAIRS:
             return (
                 "spatial",
@@ -493,7 +570,11 @@ def _check_symbolic_pair(
             )
         # Section 4 requires direct contact and a center over the support interior.
         # Containment instead permits contact through a nested item.
-        if a.relation == b.relation == "on_top_of" and not same_ref:
+        if (
+            a.relation == b.relation == "on_top_of"
+            and all(_definite(r) and not r.is_vague and r.requested_count == 1 for r in (r_a, r_b))
+            and not refs_compatible(r_a, r_b)
+        ):
             return (
                 "spatial",
                 WitnessTuple(
@@ -514,7 +595,17 @@ def _check_symbolic_pair(
         aff_act = _canonical_action(aff.action)
         neg_act = _canonical_action(neg.action)
         entailed = _ACTION_ENTAILMENTS.get(aff_act, frozenset())
-        if neg_act in entailed and neg_act != aff_act:
+        effect = {"open": "open", "close": "closed"}.get(aff_act)
+        negates_effect = (
+            effect is not None and neg_act == "state" and _assertion_articulation(neg) == effect
+        )
+        entails_neg = (
+            neg_act in entailed
+            and neg_act != aff_act
+            and neg.relation is None
+            and neg.reference_object is None
+        )
+        if negates_effect or entails_neg:
             return (
                 "state_precondition",
                 WitnessTuple(
@@ -522,7 +613,8 @@ def _check_symbolic_pair(
                     violated_invariant="internal:state_precondition",
                     stated_premise=f"{aff.source_phrase} | {neg.source_phrase}",
                     measurement=(
-                        f"v_sym=1.0 (action '{aff_act}' entails '{neg_act}', which is negated)"
+                        f"v_sym=1.0 (action '{aff_act}' entails "
+                        f"'{effect if negates_effect else neg_act}', which is negated)"
                     ),
                 ),
                 _entity_citations(aff, neg),
@@ -532,7 +624,7 @@ def _check_symbolic_pair(
 
 
 def _check_asymmetric_pair(
-    a: NormalizedAssertion, b: NormalizedAssertion
+    a: NormalizedAssertion, b: NormalizedAssertion, instruction: str
 ) -> tuple[str, WitnessTuple, tuple[str, ...]] | None:
     """Detect D2 asymmetric conflicts: ``rel(x, y)`` alongside ``rel(y, x)``."""
     if (
@@ -548,14 +640,16 @@ def _check_asymmetric_pair(
     ):
         return None
 
-    t_a = _target_ref(a)
+    t_a = _target_ref(a, identity=True)
     r_a = parse_referring_expression(a.reference_object)
-    t_b = _target_ref(b)
+    t_b = _target_ref(b, identity=True)
     r_b = parse_referring_expression(b.reference_object)
 
-    if not all(_single_entity(ref) for ref in (t_a, r_a, t_b, r_b)):
-        return None
-    if refs_compatible(t_a, r_b) and refs_compatible(r_a, t_b) and not refs_compatible(t_a, r_a):
+    if (
+        _same_group(t_a, r_b, instruction)
+        and _same_group(r_a, t_b, instruction)
+        and not refs_compatible(t_a, r_a)
+    ):
         return (
             "spatial",
             WitnessTuple(
@@ -570,7 +664,7 @@ def _check_asymmetric_pair(
 
 
 def _check_lasting_effects(
-    assertions: Sequence[NormalizedAssertion], max_step: int
+    assertions: Sequence[NormalizedAssertion], max_step: int, instruction: str
 ) -> tuple[str, WitnessTuple, tuple[str, ...]] | None:
     """Apply R3: final articulation state must not contradict the last open/close action."""
     final_states = [
@@ -609,7 +703,7 @@ def _check_lasting_effects(
         latest: NormalizedAssertion | None = None
         latest_step = -1
         for action_item in art_actions:
-            if not _targets_compatible(final_item, action_item):
+            if not _same_target(final_item, action_item, instruction):
                 continue
             pts = scope_points(action_item, max_step)
             prior = [p for p in pts if p < final_t]
@@ -672,6 +766,7 @@ class BranchAVerifier:
 
         assertions = [normalize_assertion(a) for a in frame.assertions]
         max_step = max_step_index(assertions)
+        instruction = " ".join(frame.instruction.lower().split())
 
         symbolic_hits: list[tuple[int, str, WitnessTuple, tuple[str, ...]]] = []
         nli_candidates: list[tuple[NormalizedAssertion, NormalizedAssertion]] = []
@@ -683,7 +778,9 @@ class BranchAVerifier:
                 if not scopes_overlap(a, b, max_step):
                     continue
 
-                hit = _check_symbolic_pair(a, b) or _check_asymmetric_pair(a, b)
+                hit = _check_symbolic_pair(a, b, instruction) or _check_asymmetric_pair(
+                    a, b, instruction
+                )
                 if hit is not None:
                     subclass, witness, cited = hit
                     symbolic_hits.append((_PRIORITY_ORDER[subclass], subclass, witness, cited))
@@ -694,7 +791,7 @@ class BranchAVerifier:
                     nli_candidates.append((a, b))
 
         for check in (_check_counts, _check_lasting_effects):
-            hit = check(assertions, max_step)
+            hit = check(assertions, max_step, instruction)
             if hit is not None:
                 subclass, witness, cited = hit
                 symbolic_hits.append((_PRIORITY_ORDER[subclass], subclass, witness, cited))
@@ -726,6 +823,8 @@ class BranchAVerifier:
                     "pairs."
                 )
             for (a, b), prob in zip(nli_candidates, probs, strict=True):
+                if not math.isfinite(prob):
+                    raise ValueError("NLI backend returned a non-finite probability.")
                 clamped = min(max(float(prob), 0.0), 1.0)
                 if clamped > p_nli:
                     p_nli = clamped
@@ -750,7 +849,8 @@ class BranchAVerifier:
             symbolic_hits.sort(key=lambda item: item[0])
             _, selected_subclass, witness, cited_entities = symbolic_hits[0]
             witnesses.append(witness)
-        elif nli_best is not None and p_nli >= 0.5:
+        elif nli_best is not None:
+            # Only the calibrated arbiter decides whether this score warrants a halt.
             witness, cited_entities = nli_best
             witnesses.append(witness)
             selected_subclass = "nli_contradiction"

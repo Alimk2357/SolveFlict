@@ -28,10 +28,10 @@ from solveflict.branches._common import (
     normalize_assertion,
     parse_referring_expression,
     ref_matches_object,
-    refs_compatible,
 )
-from solveflict.branches._spatial import candidate_relation_margins
+from solveflict.branches._spatial import candidate_relation_margins, narrow_by_initial
 from solveflict.config import BranchBConfig
+from solveflict.perception.scene_graph import PerceptionConfig
 from solveflict.schemas import (
     BranchId,
     BranchScore,
@@ -51,13 +51,18 @@ def relation_margin_to_score(margin_m: float, delta_b_m: float) -> float:
     if delta_b_m <= 0.0:
         raise ValueError(f"delta_b_m must be > 0, got {delta_b_m!r}.")
     raw = (delta_b_m - float(margin_m)) / (2.0 * float(delta_b_m))
-    return float(np.clip(raw, 0.0, 1.0))
+    clipped = float(np.clip(raw, 0.0, 1.0))
+    if clipped <= 1e-12:
+        return 0.0
+    if clipped >= 1.0 - 1e-12:
+        return 1.0
+    return clipped
 
 
 def _is_reliable(obj: SceneObject, cfg: BranchBConfig) -> bool:
     if obj.bbox_3d is None or obj.occluded:
         return False
-    if obj.confidence < cfg.tau_high:
+    if obj.confidence <= cfg.tau_high:
         return False
     if obj.visible_pixels is not None and obj.visible_pixels < cfg.min_visible_pixels:
         return False
@@ -201,8 +206,20 @@ class BranchBVerifier:
         best_cited: tuple[str, ...] = ()
         all_hits: list[tuple[float, WitnessTuple, tuple[str, ...]]] = []
 
-        # Track initial-scope candidate narrowing per compatible referring expression.
-        narrowed_candidates: list[tuple[ParsedRef, set[str]]] = []
+        usable = [
+            obj
+            for obj in scene_graph.objects
+            if (
+                _is_reliable(obj, cfg)
+                if cfg.enable_uncertainty_band
+                else obj.confidence >= cfg.tau_low
+            )
+        ]
+        uncertain = [
+            obj
+            for obj in scene_graph.objects
+            if cfg.enable_uncertainty_band and _is_uncertain(obj, cfg)
+        ]
 
         def _record(score: float, witness: WitnessTuple, cited: tuple[str, ...]) -> None:
             nonlocal max_score, best_witness, best_cited
@@ -211,33 +228,6 @@ class BranchBVerifier:
                 max_score = score
                 best_witness = witness
                 best_cited = cited
-
-        def _narrow(ref: ParsedRef, valid_ids: set[str]) -> None:
-            for existing_ref, existing_ids in narrowed_candidates:
-                if (
-                    existing_ref.head_stems == ref.head_stems
-                    and existing_ref.color_attrs == ref.color_attrs
-                    and existing_ref.material_attrs == ref.material_attrs
-                ):
-                    existing_ids &= valid_ids
-                    return
-            narrowed_candidates.append((ref, set(valid_ids)))
-
-        def _get_narrowed(ref: ParsedRef, fallback: Sequence[SceneObject]) -> list[SceneObject]:
-            by_id = {obj.object_id: obj for obj in fallback}
-            for existing_ref, existing_ids in narrowed_candidates:
-                if (
-                    existing_ref.head_stems == ref.head_stems
-                    and refs_compatible(existing_ref, ref)
-                    and (not ref.color_attrs or existing_ref.color_attrs == ref.color_attrs)
-                    and (
-                        not ref.material_attrs or existing_ref.material_attrs == ref.material_attrs
-                    )
-                ):
-                    narrowed = [by_id[oid] for oid in existing_ids if oid in by_id]
-                    if narrowed:
-                        return narrowed
-            return list(fallback)
 
         grounded_refs: list[tuple[ParsedRef, list[SceneObject]]] = []
 
@@ -319,6 +309,7 @@ class BranchBVerifier:
                         _record(sc, wit, cited)
                         anchor_failed = True
                         break
+                    matches = narrow_by_initial(anchor_ref, matches, usable, assertions) or matches
                     grounded_refs.append((anchor_ref, matches))
                     _check_articulation_presupposition(
                         anchor_ref, matches, premise=item.source_phrase, negated=False
@@ -340,6 +331,9 @@ class BranchBVerifier:
                         _record(sc, wit, cited)
                         anchor_failed = True
                     else:
+                        matches = (
+                            narrow_by_initial(anchor_ref, matches, usable, assertions) or matches
+                        )
                         grounded_refs.append((anchor_ref, matches))
                         _check_articulation_presupposition(
                             anchor_ref, matches, premise=item.source_phrase, negated=False
@@ -352,12 +346,48 @@ class BranchBVerifier:
             # 2. Ground target object.
             if item.target_object is None:
                 continue
+            is_negated_attr_pred = (
+                is_initial
+                and item.action == "state"
+                and item.relation is None
+                and item.polarity == Polarity.NEGATED
+                and bool(item.attributes)
+            )
+            neg_art_attrs = (
+                tuple(a for a in item.attributes if normalize_articulation(a) is not None)
+                if is_negated_attr_pred
+                else ()
+            )
+            neg_non_art_attrs = (
+                tuple(a for a in item.attributes if normalize_articulation(a) is None)
+                if is_negated_attr_pred
+                else ()
+            )
+            if is_negated_attr_pred:
+                explicit_attrs: tuple[str, ...] = ()
+            elif is_initial:
+                explicit_attrs = item.attributes
+            elif item.temporal_scope != TemporalScope.FINAL and item.polarity == Polarity.AFFIRMED:
+                explicit_attrs = tuple(
+                    a for a in item.attributes if normalize_articulation(a) is None
+                )
+            else:
+                explicit_attrs = ()
+            explicit_count = (
+                item.count if (is_initial or item.polarity == Polarity.AFFIRMED) else None
+            )
             target_ref = parse_referring_expression(
                 item.target_object,
-                explicit_attributes=item.attributes if is_initial else (),
-                explicit_count=item.count if is_initial else None,
+                explicit_attributes=explicit_attrs,
+                explicit_count=explicit_count,
             )
             if target_ref.is_vague:
+                continue
+            if (
+                item.polarity == Polarity.NEGATED
+                and item.action != "state"
+                and not target_ref.is_definite
+            ):
                 continue
 
             target_matches, sc, wit, cited, pu = self._ground_ref_rgbd(
@@ -369,7 +399,48 @@ class BranchBVerifier:
             if sc > 0.0 and wit is not None:
                 _record(sc, wit, cited)
                 continue
+            # Evaluate the predicate itself on unfiltered candidates to preserve its margin.
+            # Other initial qualifiers apply to actions and anchors in either clause order.
+            narrowed = narrow_by_initial(target_ref, target_matches, usable, assertions, skip=item)
+            if narrowed:
+                target_matches = narrowed
             grounded_refs.append((target_ref, target_matches))
+
+            # 2b. Negated initial attribute predicate (e.g., "the block is not red").
+            if neg_non_art_attrs:
+                forbidden_ref = parse_referring_expression(
+                    item.target_object, explicit_attributes=neg_non_art_attrs
+                )
+                surviving = [
+                    obj
+                    for obj in target_matches
+                    if not ref_matches_object(forbidden_ref, obj, check_attributes=True)
+                ]
+                if len(surviving) < target_ref.requested_count:
+                    if cfg.enable_uncertainty_band and any(
+                        ref_matches_object(target_ref, obj, check_attributes=True)
+                        and not ref_matches_object(forbidden_ref, obj, check_attributes=True)
+                        for obj in uncertain
+                    ):
+                        perception_uncertain = True
+                        continue
+                    violating = [obj for obj in target_matches if obj not in surviving]
+                    _record(
+                        1.0,
+                        WitnessTuple(
+                            conflict_type=ConflictType.ENVIRONMENT_STATE,
+                            violated_invariant="environment_state:wrong_attribute",
+                            stated_premise=item.source_phrase,
+                            measurement=(
+                                f"negated attribute(s) {list(neg_non_art_attrs)} hold on "
+                                f"grounded '{target_ref.raw}'"
+                            ),
+                        ),
+                        tuple(obj.object_id for obj in violating) or (target_ref.raw,),
+                    )
+                    continue
+                target_matches = surviving
+                grounded_refs[-1] = (target_ref, target_matches)
 
             # 3. Initial-scope spatial relation check (never evaluate final goals against s_0).
             if is_initial and item.relation is not None and anchor_a_objs:
@@ -378,22 +449,53 @@ class BranchBVerifier:
                 cand_margins = candidate_relation_margins(
                     target_matches, item, anchor_a_objs, anchor_b_objs
                 )
-                if not cand_margins or target_ref.requested_count <= 0:
+                required = target_ref.requested_count
+                fitting_ids = {oid for oid, m in cand_margins.items() if m > 0.0}
+                if len(fitting_ids) < required and any(
+                    ref_matches_object(target_ref, obj) for obj in uncertain
+                ):
+                    # A reliable distractor alone cannot refute the requested location.
+                    perception_uncertain = True
+                    continue
+                if required == 0:
+                    if not cand_margins:
+                        continue
+                    margin = -max(cand_margins.values())
+                elif not cand_margins:
                     if cfg.enable_uncertainty_band:
                         perception_uncertain = True
                     continue
-                # Score and narrow from the same polarity-adjusted margins.
-                ranked = sorted(cand_margins.values(), reverse=True)
-                margin = ranked[min(target_ref.requested_count, len(ranked)) - 1]
-                e_k = relation_margin_to_score(margin, cfg.margin_delta_b_m)
+                elif 0 < len(fitting_ids) < required or len(cand_margins) < required:
+                    _record(
+                        1.0,
+                        WitnessTuple(
+                            conflict_type=ConflictType.ENVIRONMENT_STATE,
+                            violated_invariant="environment_state:entity_missing",
+                            stated_premise=item.source_phrase,
+                            measurement=(
+                                f"found {len(fitting_ids)} fitting objects (requires {required})"
+                            ),
+                        ),
+                        (target_ref.raw,),
+                    )
+                    continue
+                else:
+                    margin = sorted(cand_margins.values(), reverse=True)[required - 1]
+                # Support/containment margins cap at support_contact_tol_m (0.025 m).
+                effective_delta = (
+                    min(cfg.margin_delta_b_m, PerceptionConfig().support_contact_tol_m)
+                    if item.relation in ("on_top_of", "inside")
+                    else cfg.margin_delta_b_m
+                )
+                e_k = relation_margin_to_score(margin, effective_delta)
                 rel_cited = tuple(
                     dict.fromkeys(
                         obj.object_id for obj in (*target_matches, *anchor_a_objs, *anchor_b_objs)
                     )
                 )
-                fitting_ids = {oid for oid, m in cand_margins.items() if m > 0.0}
-                if fitting_ids:
-                    _narrow(target_ref, fitting_ids)
+                if fitting_ids and required:
+                    target_matches = [obj for obj in target_matches if obj.object_id in fitting_ids]
+                    grounded_refs[-1] = (target_ref, target_matches)
                 if e_k > 0.0:
                     _record(
                         e_k,
@@ -403,7 +505,7 @@ class BranchBVerifier:
                             stated_premise=item.source_phrase,
                             measurement=(
                                 f"relation '{item.relation}' margin={margin:.3f} m "
-                                f"(delta_B={cfg.margin_delta_b_m:.3f} m, e_k={e_k:.3f})"
+                                f"(delta_B={effective_delta:.3f} m, e_k={e_k:.3f})"
                             ),
                         ),
                         rel_cited,
@@ -413,12 +515,19 @@ class BranchBVerifier:
             # (a) explicit initial/phrase open/closed state contradicted by s_0 (honoring polarity);
             # (b) open(elem) or accessing/placing inside(elem) when closed AND operable is False.
             # Closed + operable is not False (without presupposed open) is NOT a conflict.
-            if is_initial and target_ref.articulation_attrs:
+            if is_initial and (target_ref.articulation_attrs or neg_art_attrs):
+                art_ref = (
+                    parse_referring_expression(
+                        item.target_object, explicit_attributes=neg_art_attrs
+                    )
+                    if neg_art_attrs
+                    else target_ref
+                )
                 _check_articulation_presupposition(
-                    target_ref,
+                    art_ref,
                     target_matches,
                     premise=item.source_phrase,
-                    negated=(item.polarity == Polarity.NEGATED),
+                    negated=(item.relation is None and item.polarity == Polarity.NEGATED),
                 )
 
             if item.action == "open" and item.polarity == Polarity.AFFIRMED:
@@ -459,21 +568,20 @@ class BranchBVerifier:
                         tuple(obj.object_id for obj in blocked_anchors),
                     )
 
-        # Definite referent uniqueness check (after initial-scope relational narrowing).
+        # Definite referent uniqueness check (preserve ambiguity whenever no hard 1.0 conflict).
         referent_ambiguous = False
-        if max_score == 0.0 and not perception_uncertain:
+        if max_score < 1.0 and not perception_uncertain:
             for ref, matches in grounded_refs:
                 if not ref.is_definite:
                     continue
-                narrowed = _get_narrowed(ref, matches)
-                if len(narrowed) > ref.requested_count:
+                if ref.requested_count and len(matches) > ref.requested_count:
                     referent_ambiguous = True
                     break
             if frame.underspecified and any(ref.is_definite for ref, _ in grounded_refs):
                 # Honor parser-flagged ambiguity only when no conflict/PU occurred.
                 referent_ambiguous = referent_ambiguous or bool(frame.underspecified)
 
-        if perception_uncertain and max_score < 1.0:
+        if perception_uncertain:
             witnesses: list[WitnessTuple] = []
             cited_out: tuple[str, ...] = ()
             max_score = 0.0
@@ -512,30 +620,53 @@ class BranchBVerifier:
         best_witness: WitnessTuple | None = None
         best_cited: tuple[str, ...] = ()
 
-        seen_refs: list[tuple[ParsedRef, str]] = []
+        seen_refs: list[tuple[ParsedRef, str, tuple[str, ...]]] = []
         for item in assertions:
             if item.between_refs is not None:
                 for raw_anchor in item.between_refs:
-                    seen_refs.append((parse_referring_expression(raw_anchor), item.source_phrase))
+                    seen_refs.append(
+                        (parse_referring_expression(raw_anchor), item.source_phrase, ())
+                    )
             elif item.reference_object is not None:
                 seen_refs.append(
-                    (parse_referring_expression(item.reference_object), item.source_phrase)
+                    (parse_referring_expression(item.reference_object), item.source_phrase, ())
                 )
             if item.target_object is not None:
                 if item.temporal_scope == TemporalScope.FINAL:
                     continue
-                seen_refs.append(
-                    (
-                        parse_referring_expression(
-                            item.target_object,
-                            explicit_attributes=item.attributes,
-                            explicit_count=item.count,
-                        ),
-                        item.source_phrase,
-                    )
+                is_negated_attr_pred = (
+                    item.temporal_scope == TemporalScope.INITIAL
+                    and item.action == "state"
+                    and item.relation is None
+                    and item.polarity == Polarity.NEGATED
+                    and bool(item.attributes)
                 )
+                neg_attrs = (
+                    tuple(a for a in item.attributes if normalize_articulation(a) is None)
+                    if is_negated_attr_pred
+                    else ()
+                )
+                ref = parse_referring_expression(
+                    item.target_object,
+                    explicit_attributes=() if is_negated_attr_pred else item.attributes,
+                    explicit_count=(
+                        item.count
+                        if (
+                            item.temporal_scope == TemporalScope.INITIAL
+                            or item.polarity == Polarity.AFFIRMED
+                        )
+                        else None
+                    ),
+                )
+                if (
+                    item.polarity == Polarity.NEGATED
+                    and item.action != "state"
+                    and not ref.is_definite
+                ):
+                    continue
+                seen_refs.append((ref, item.source_phrase, neg_attrs))
 
-        for ref, premise in seen_refs:
+        for ref, premise, neg_attrs in seen_refs:
             if ref.is_vague:
                 referent_ambiguous = True
                 continue
@@ -558,6 +689,29 @@ class BranchBVerifier:
                         ),
                     )
                     best_cited = (ref.raw,)
+            elif neg_attrs:
+                forbidden = parse_referring_expression(ref.raw, explicit_attributes=neg_attrs)
+                surviving = [
+                    obj
+                    for obj in matches
+                    if not ref_matches_object(forbidden, obj, check_attributes=True)
+                ]
+                if len(surviving) < ref.requested_count:
+                    score = 1.0
+                    if score > max_score:
+                        max_score = score
+                        best_witness = WitnessTuple(
+                            conflict_type=ConflictType.ENVIRONMENT_STATE,
+                            violated_invariant="environment_state:wrong_attribute",
+                            stated_premise=premise,
+                            measurement=(
+                                f"negated attribute(s) {list(neg_attrs)} hold on "
+                                f"inventory match '{ref.raw}'"
+                            ),
+                        )
+                        best_cited = (ref.raw,)
+                elif len(surviving) > ref.requested_count and ref.is_definite:
+                    referent_ambiguous = True
             elif len(matches) > ref.requested_count and ref.is_definite:
                 referent_ambiguous = True
 

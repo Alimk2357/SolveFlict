@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -1042,6 +1043,57 @@ def test_branch_runner_from_config_ablations_and_latency():
     assert out.perception_uncertain is False and out.referent_ambiguous is False
 
 
+def test_runner_honors_config_and_pure_symbolic_ablation(monkeypatch):
+    factory = Mock()
+    monkeypatch.setattr("solveflict.branches.runner.DebertaV3NLIBackend", factory)
+    full = BranchRunner.from_config(CONFIG_PATH)
+    assert full.branch_a.nli_backend is factory.return_value
+    factory.assert_called_once_with(load_config(CONFIG_PATH).models.nli)
+    symbolic = BranchRunner.from_config(CONFIG_PATH, symbolic_only=True)
+    assert not symbolic.config.branch_a.enable_nli
+    assert not symbolic.config.branch_b.enable_uncertainty_band
+    ablated = BranchRunner.from_config(CONFIG_PATH, enable_nli=False)
+    assert ablated.config.branch_b.enable_uncertainty_band
+    assert not BranchRunner.from_config(CONFIG_PATH, load_nli=False).config.branch_a.enable_nli
+    assert factory.call_count == 1
+
+
+def test_runner_overlaps_branches_and_keeps_output_order(monkeypatch):
+    ready = Barrier(3, timeout=3)
+
+    def overlap(original):
+        def evaluate(*args):
+            ready.wait()
+            return original(*args)
+
+        return evaluate
+
+    runner = BranchRunner.from_config(enable_nli=False)
+    for verifier in (runner.branch_a, runner.branch_b, runner.branch_c):
+        monkeypatch.setattr(verifier, "evaluate_detailed", overlap(verifier.evaluate_detailed))
+    frame = PremiseFrame(
+        instruction="Lift the bowl.",
+        assertions=[_a("lift", "Lift the bowl", target_object="the bowl", step_index=1)],
+    )
+    with runner:
+        out = runner.evaluate(frame, _scene([]), _panda_profile())
+    assert [score.branch_id for score in out.branch_scores] == [BranchId.A, BranchId.B, BranchId.C]
+
+
+def test_nonfinite_nli_is_not_silently_classified_as_clear():
+    backend = Mock()
+    backend.predict_contradiction_probs.return_value = [float("nan")]
+    frame = PremiseFrame(
+        instruction="Lift the bowl and keep it level.",
+        assertions=[
+            _a("lift", "Lift the bowl", target_object="the bowl", step_index=1),
+            _a("keep", "keep it level", TemporalScope.THROUGHOUT, target_object="the bowl"),
+        ],
+    )
+    with pytest.raises(ValueError, match="finite"):
+        BranchAVerifier(nli_backend=backend).verify(frame)
+
+
 def test_audit_regressions_branches_abc_and_interior_scores():
     panda = _panda_profile()
 
@@ -1244,7 +1296,7 @@ def test_audit_regressions_branches_abc_and_interior_scores():
         ).score
         == 0.0
     )
-    # NLI skipped when symbolic already fired; low p_nli emits no stray witness.
+    # Even a small positive score can exceed a calibrated q_hat. Preserve its evidence.
     nli_spy = Mock()
     nli_spy.predict_contradiction_probs.return_value = [0.04]
     ev_sym = BranchAVerifier(BranchAConfig(enable_nli=True), nli_backend=nli_spy).evaluate_detailed(
@@ -1269,7 +1321,8 @@ def test_audit_regressions_branches_abc_and_interior_scores():
         )
     )
     assert ev_low.branch_score.score == pytest.approx(0.04)
-    assert ev_low.branch_score.witnesses == []
+    assert ev_low.branch_score.witnesses[0].violated_invariant == "internal:nli_contradiction"
+    assert ev_low.cited_entities == ("the cup",)
 
     # Branch B regressions: partial count -> entity_missing, FINAL inside inoperable drawer,
     # anchor open presupposition, NEGATED initial articulation, interior score m=0 -> 0.5.
@@ -1509,3 +1562,9 @@ def test_audit_regressions_branches_abc_and_interior_scores():
         panda,
     )
     assert ev_fb.branch_score.score == 1.0 and ev_fb.cited_entities == ("the bowl",)
+    # Explicit enable_nli=True with load_nli=False and no backend must raise.
+    with pytest.raises(ValueError, match="NLI enabled without a backend"):
+        BranchRunner.from_config(CONFIG_PATH, enable_nli=True, load_nli=False)
+    # Cookies singularization & stainless-steel normalization.
+    assert parse_referring_expression("the cookies").head_stems == ("cookie",)
+    assert parse_referring_expression("the stainless-steel mug").material_attrs == ("steel",)

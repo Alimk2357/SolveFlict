@@ -4,9 +4,16 @@ from collections.abc import Sequence
 
 import numpy as np
 
-from solveflict.branches._common import NormalizedAssertion
+from solveflict.branches._common import (
+    NormalizedAssertion,
+    ParsedRef,
+    normalize_articulation,
+    parse_referring_expression,
+    ref_matches_object,
+    refs_compatible,
+)
 from solveflict.perception.scene_graph import compute_relation_margin
-from solveflict.schemas import Polarity, SceneObject
+from solveflict.schemas import Polarity, SceneObject, TemporalScope
 
 _LATERAL_RELATIONS: frozenset[str] = frozenset({"left_of", "right_of"})
 _DEPTH_RELATIONS: frozenset[str] = frozenset({"in_front_of", "behind"})
@@ -68,7 +75,10 @@ def candidate_relation_margins(
         if rel == "between":
             for a_obj in anchors_a:
                 for b_obj in anchors_b:
-                    if cand.object_id in (a_obj.object_id, b_obj.object_id):
+                    if a_obj.object_id == b_obj.object_id or cand.object_id in (
+                        a_obj.object_id,
+                        b_obj.object_id,
+                    ):
                         continue
                     margin = _between_margin(cand, a_obj, b_obj)
                     if margin is not None and (best is None or margin > best):
@@ -83,3 +93,77 @@ def candidate_relation_margins(
         if best is not None:
             out[cand.object_id] = -best if assertion.polarity == Polarity.NEGATED else best
     return out
+
+
+def narrow_by_initial(
+    ref: ParsedRef,
+    candidates: Sequence[SceneObject],
+    pool: Sequence[SceneObject],
+    assertions: Sequence[NormalizedAssertion],
+    *,
+    skip: NormalizedAssertion | None = None,
+    visiting: frozenset[int] = frozenset(),
+) -> list[SceneObject]:
+    """Resolve nested initial descriptions for B and C, independent of clause order.
+
+    B skips the predicate being scored so that a contradicted relation retains its
+    signed margin. Track visited assertion indices so same-category nested anchors
+    resolve cleanly while bounding circular anchor descriptions.
+    """
+    matches = list(candidates)
+    if ref.articulation_attrs:
+        matches = [
+            obj
+            for obj in matches
+            if obj.articulation_state is None
+            or normalize_articulation(obj.articulation_state) in ref.articulation_attrs
+        ]
+    # Separate indefinite INITIAL spatial clauses can introduce distinct entities.
+    indefinite_initial_count = 0
+    if not ref.is_definite:
+        ref_raw_low = ref.raw.lower()
+        for item in assertions:
+            if (
+                item.temporal_scope == TemporalScope.INITIAL
+                and item.target_object
+                and item.relation
+                and item.reference_object
+            ):
+                subj = parse_referring_expression(
+                    item.target_object, explicit_attributes=item.attributes
+                )
+                if not subj.is_definite and subj.raw.lower() == ref_raw_low:
+                    indefinite_initial_count += 1
+    for idx, item in enumerate(assertions):
+        if (
+            idx in visiting
+            or item is skip
+            or item.temporal_scope != TemporalScope.INITIAL
+            or not item.target_object
+            or not item.relation
+            or not item.reference_object
+        ):
+            continue
+        subject = parse_referring_expression(
+            item.target_object, explicit_attributes=item.attributes
+        )
+        if subject.head_stems != ref.head_stems or not refs_compatible(subject, ref):
+            continue
+        if not subject.is_definite:
+            if subject.raw.lower() != ref.raw.lower():
+                continue
+            if indefinite_initial_count > 1:
+                continue
+        anchors = []
+        for raw in item.between_refs or (item.reference_object,):
+            anchor = parse_referring_expression(raw)
+            options = [obj for obj in pool if ref_matches_object(anchor, obj)]
+            anchors.append(
+                narrow_by_initial(anchor, options, pool, assertions, visiting=visiting | {idx})
+            )
+        matching = [obj for obj in matches if ref_matches_object(subject, obj)]
+        margins = candidate_relation_margins(matching, item, *anchors)
+        matches = [obj for obj in matching if margins.get(obj.object_id, 0.0) > 0.0]
+        if not matches:
+            break
+    return matches
