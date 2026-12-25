@@ -27,8 +27,11 @@ from solveflict.branches._common import (
     normalize_assertion,
     parse_referring_expression,
     ref_matches_object,
+    refs_compatible,
 )
+from solveflict.branches._spatial import candidate_relation_margins
 from solveflict.config import BranchCConfig
+from solveflict.perception.scene_graph import PerceptionConfig
 from solveflict.schemas import (
     BranchId,
     BranchScore,
@@ -54,7 +57,7 @@ _MANIPULATED_ACTIONS: frozenset[str] = frozenset(
 _LIFT_ACTIONS: frozenset[str] = frozenset(
     {"pick", "pick up", "pickup", "grab", "grasp", "lift", "hold", "carry", "move", "place", "put"}
 )
-_PLACEMENT_DEST_RELATIONS: frozenset[str] = frozenset({"inside", "on_top_of", "between"})
+_PLACEMENT_DEST_RELATIONS: frozenset[str] = frozenset({"inside", "on_top_of", "between", "next_to"})
 _REACH_ACTIONS: frozenset[str] = _MANIPULATED_ACTIONS | frozenset(
     {"open", "close", "shut", "push", "pull", "slide", "touch", "rotate", "tilt"}
 )
@@ -158,6 +161,37 @@ def _parse_duration_s(text: str) -> float | None:
 
 def _euclidean_dist(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
     return float(np.linalg.norm(np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)))
+
+
+def _next_to_distance(
+    origin: tuple[float, float, float], moved: SceneObject, anchor: SceneObject
+) -> float:
+    """Lower bound on distance to a placement satisfying perception's AABB gaps."""
+    assert moved.bbox_3d is not None and anchor.bbox_3d is not None
+    cfg = PerceptionConfig()
+    half_extent = (np.array(moved.bbox_3d.extent_m) + np.array(anchor.bbox_3d.extent_m)) / 2
+    gap = np.maximum(0.0, np.abs(np.array(anchor.bbox_3d.center_m) - origin) - half_extent)
+    xy = max(0.0, np.hypot(*gap[:2]) - cfg.near_gap_threshold_m)
+    z = max(0.0, gap[2] - cfg.next_to_max_z_sep_m)
+    return float(np.hypot(xy, z))
+
+
+def _timed_action(
+    text: str, duration: re.Match[str], assertions: Sequence[NormalizedAssertion]
+) -> NormalizedAssertion | None:
+    """Use the action in the timed clause, abstaining if the binding is ambiguous."""
+    actions = [a for a in assertions if a.action != "state"]
+    clauses = re.split(r"\bthen\b|[;!?]|\.(?!\d)", text[: duration.end()].lower())
+    clause = clauses[-1]
+    # Source phrases can include the duration or stop before the destination.
+    positions = [(clause.rfind(a.source_phrase.lower().strip(" .")), a) for a in actions]
+    last = max((pos for pos, _ in positions), default=-1)
+    matches = [a for pos, a in positions if pos == last and pos >= 0]
+    if not matches:
+        matches = [a for a in actions if duration.group().lower() in a.source_phrase.lower()]
+    if not matches and len(actions) == 1 and len(clauses) == 1:
+        return actions[0]
+    return matches[0] if len(matches) == 1 else None
 
 
 def _allowed_verbs_for_role(role_action_set: Sequence[str]) -> set[str]:
@@ -423,7 +457,10 @@ class BranchCVerifier:
                     ),
                     _fallback_cited(),
                 )
-            dist_m = self._estimate_transfer_distance_m(assertions, scene_graph)
+            action = _timed_action(full_text, dur_match, assertions)
+            if action is None or action.polarity == Polarity.NEGATED:
+                continue
+            dist_m = self._estimate_transfer_distance_m(action, assertions, scene_graph)
             if dist_m is not None and dist_m > 0.0:
                 implied_speed = dist_m / duration_s
                 if implied_speed > cfg.impossible_speed_mps:
@@ -438,45 +475,67 @@ class BranchCVerifier:
                                 f"{cfg.impossible_speed_mps:.2f} m/s)"
                             ),
                         ),
-                        _fallback_cited(),
+                        (action.target_object or action.source_phrase,),
                     )
 
         return None
 
     def _estimate_transfer_distance_m(
-        self, assertions: Sequence[NormalizedAssertion], scene_graph: SceneGraph
+        self,
+        action: NormalizedAssertion,
+        assertions: Sequence[NormalizedAssertion],
+        scene_graph: SceneGraph,
     ) -> float | None:
-        src_obj: SceneObject | None = None
-        dst_obj: SceneObject | None = None
-        for item in assertions:
-            if item.action in _MANIPULATED_ACTIONS and item.target_object is not None:
-                ref = parse_referring_expression(
-                    item.target_object, explicit_attributes=item.attributes
-                )
-                for obj in scene_graph.objects:
-                    if obj.bbox_3d is not None and ref_matches_object(ref, obj):
-                        src_obj = obj
-                        break
-            if (
-                item.temporal_scope == TemporalScope.FINAL
-                and item.reference_object is not None
-                and item.relation in _PLACEMENT_DEST_RELATIONS
-            ):
-                ref = parse_referring_expression(item.reference_object)
-                for obj in scene_graph.objects:
-                    if obj.bbox_3d is not None and ref_matches_object(ref, obj):
-                        dst_obj = obj
-                        break
-        if src_obj is None or dst_obj is None or src_obj.object_id == dst_obj.object_id:
+        if action.action not in _MANIPULATED_ACTIONS or not action.target_object:
             return None
-        assert src_obj.bbox_3d is not None and dst_obj.bbox_3d is not None
-        return _euclidean_dist(src_obj.bbox_3d.center_m, dst_obj.bbox_3d.center_m)
+        if action.reference_object and action.relation in _PLACEMENT_DEST_RELATIONS:
+            destination = action
+        else:
+            goals = [
+                a
+                for a in assertions
+                if a.temporal_scope == TemporalScope.FINAL
+                and a.polarity == Polarity.AFFIRMED
+                and a.target_object == action.target_object
+                and a.reference_object
+                and a.relation in _PLACEMENT_DEST_RELATIONS
+                and (a.step_index is None or a.step_index == action.step_index)
+            ]
+            if len(goals) != 1:
+                return None
+            destination = goals[0]
+        assert destination.reference_object is not None
+        sources = self._ground_reliable(
+            action.target_object,
+            scene_graph,
+            explicit_attrs=action.attributes,
+            assertions=assertions,
+        )
+        anchors = self._ground_reliable(
+            destination.reference_object, scene_graph, assertions=assertions
+        )
+        distances = []
+        for src in sources:
+            for dst in anchors:
+                if src.object_id == dst.object_id:
+                    continue
+                assert src.bbox_3d is not None and dst.bbox_3d is not None
+                if destination.relation == "next_to":
+                    distances.append(_next_to_distance(src.bbox_3d.center_m, src, dst))
+                else:
+                    distances.append(_euclidean_dist(src.bbox_3d.center_m, dst.bbox_3d.center_m))
+        return min(distances, default=None)
 
     def _ground_reliable(
-        self, raw_ref: str, scene_graph: SceneGraph, explicit_attrs: Sequence[str] = ()
+        self,
+        raw_ref: str,
+        scene_graph: SceneGraph,
+        explicit_attrs: Sequence[str] = (),
+        *,
+        assertions: Sequence[NormalizedAssertion] = (),
     ) -> list[SceneObject]:
         ref = parse_referring_expression(raw_ref, explicit_attributes=explicit_attrs)
-        return [
+        candidates = [
             obj
             for obj in scene_graph.objects
             if obj.bbox_3d is not None
@@ -485,6 +544,37 @@ class BranchCVerifier:
             and (obj.visible_pixels is None or obj.visible_pixels >= self.min_visible_pixels)
             and ref_matches_object(ref, obj, check_attributes=True)
         ]
+
+        # Only initial predicates identify objects in the observed scene. Ground anchors
+        # without recursing through the frame (relations may refer back to the target).
+        for item in assertions:
+            if (
+                item.temporal_scope != TemporalScope.INITIAL
+                or not item.target_object
+                or not item.relation
+                or not item.reference_object
+            ):
+                continue
+            subject = parse_referring_expression(
+                item.target_object, explicit_attributes=item.attributes
+            )
+            if (
+                subject.head_stems != ref.head_stems
+                or not refs_compatible(subject, ref)
+                or not (ref.is_definite or subject.is_definite)
+            ):
+                continue
+            anchors = [
+                self._ground_reliable(raw, scene_graph)
+                for raw in (item.between_refs or (item.reference_object,))
+            ]
+            matching = [
+                obj for obj in candidates if ref_matches_object(subject, obj, check_attributes=True)
+            ]
+            margins = candidate_relation_margins(matching, item, *anchors)
+            if margins:
+                candidates = [obj for obj in matching if margins.get(obj.object_id, 0.0) > 0.0]
+        return candidates
 
     def _evaluate_rgbd(
         self,
@@ -524,7 +614,12 @@ class BranchCVerifier:
                 best_witness = witness
                 best_cited = cited
 
-        def _check_reach(objs: Sequence[SceneObject], premise: str, role_label: str) -> None:
+        def _check_reach(
+            objs: Sequence[SceneObject],
+            premise: str,
+            role_label: str,
+            adjacent: Sequence[SceneObject] | None = None,
+        ) -> None:
             nonlocal u_ik
             if not objs:
                 return
@@ -533,7 +628,16 @@ class BranchCVerifier:
                 dists = []
                 for obj in objs:
                     assert obj.bbox_3d is not None
-                    dists.append((_euclidean_dist(obj.bbox_3d.center_m, origin), obj))
+                    if adjacent is None:
+                        dists.append((_euclidean_dist(obj.bbox_3d.center_m, origin), obj))
+                    else:
+                        dists.extend(
+                            (_next_to_distance(origin, moved, obj), obj)
+                            for moved in adjacent
+                            if moved.object_id != obj.object_id
+                        )
+                if not dists:
+                    return
                 dists.sort(key=lambda pair: pair[0])
                 best_dist, best_obj = dists[0]
                 u_reach = exceedance_to_score(
@@ -555,7 +659,8 @@ class BranchCVerifier:
                         (best_obj.object_id,),
                     )
 
-            if self.ik_solver is not None:
+            # IK at the anchor center cannot rule out an adjacent region.
+            if adjacent is None and self.ik_solver is not None:
                 reachable_any = False
                 for obj in objs:
                     assert obj.bbox_3d is not None
@@ -583,22 +688,44 @@ class BranchCVerifier:
                     and item.relation in _PLACEMENT_DEST_RELATIONS
                     and item.polarity == Polarity.AFFIRMED
                 ):
-                    dest_objs = self._ground_reliable(item.reference_object, scene_graph)
-                    _check_reach(dest_objs, item.source_phrase, "destination")
+                    dest_objs = self._ground_reliable(
+                        item.reference_object, scene_graph, assertions=assertions
+                    )
+                    moved = None
+                    if item.relation == "next_to":
+                        if item.target_object is None:
+                            continue
+                        moved = self._ground_reliable(
+                            item.target_object,
+                            scene_graph,
+                            explicit_attrs=item.attributes,
+                            assertions=assertions,
+                        )
+                    _check_reach(dest_objs, item.source_phrase, "destination", moved)
                 continue
 
             if item.target_object is None:
                 continue
             target_objs = self._ground_reliable(
-                item.target_object, scene_graph, explicit_attrs=item.attributes
+                item.target_object,
+                scene_graph,
+                explicit_attrs=item.attributes,
+                assertions=assertions,
             )
 
             if item.action in _REACH_ACTIONS:
                 _check_reach(target_objs, item.source_phrase, "target")
 
             if item.reference_object is not None and item.action in _MANIPULATED_ACTIONS:
-                dest_objs = self._ground_reliable(item.reference_object, scene_graph)
-                _check_reach(dest_objs, item.source_phrase, "destination")
+                dest_objs = self._ground_reliable(
+                    item.reference_object, scene_graph, assertions=assertions
+                )
+                _check_reach(
+                    dest_objs,
+                    item.source_phrase,
+                    "destination",
+                    target_objs if item.relation == "next_to" else None,
+                )
 
             # Gripper span check applies strictly to grasped/manipulated objects.
             if (
@@ -679,7 +806,7 @@ class BranchCVerifier:
                                 ),
                                 (lightest.object_id,),
                             )
-                    elif capability.payload_mass_max_kg is not None:
+                    if capability.payload_mass_max_kg is not None:
                         limit_torque = float(capability.payload_mass_max_kg) * GRAVITY_MPS2 * r_eff
                         u_payload = exceedance_to_score(
                             demand_torque, limit_torque, cfg.tolerance_torque_nm

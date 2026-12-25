@@ -24,6 +24,7 @@ from typing import Protocol, runtime_checkable
 from solveflict.branches._common import (
     BranchEvaluation,
     NormalizedAssertion,
+    ParsedRef,
     max_step_index,
     normalize_articulation,
     normalize_assertion,
@@ -114,7 +115,6 @@ _ASYMMETRIC_RELATIONS: frozenset[str] = frozenset(
     {"left_of", "right_of", "in_front_of", "behind", "inside", "on_top_of"}
 )
 
-_PLACEMENT_RELATIONS: frozenset[str] = frozenset({"inside", "on_top_of"})
 
 # Tie-break order from specs/task_specification.md Section 6.3.
 _PRIORITY_ORDER: Mapping[str, int] = {
@@ -262,6 +262,96 @@ def _refs_same(raw_a: str | None, raw_b: str | None) -> bool:
     return refs_compatible(parse_referring_expression(raw_a), parse_referring_expression(raw_b))
 
 
+def _single_entity(ref: ParsedRef) -> bool:
+    return ref.is_definite and not ref.is_vague and ref.requested_count == 1
+
+
+def _target_ref(item: NormalizedAssertion) -> ParsedRef:
+    return parse_referring_expression(
+        item.target_object or "", explicit_attributes=item.attributes, explicit_count=item.count
+    )
+
+
+def _same_count_reference(first: str | None, second: str | None) -> bool:
+    if first is None or second is None:
+        return first is second
+    a, b = parse_referring_expression(first), parse_referring_expression(second)
+    return (
+        _single_entity(a)
+        and _single_entity(b)
+        and a.head_stems == b.head_stems
+        and _modifiers(a) == _modifiers(b)
+    )
+
+
+def _modifiers(ref: ParsedRef) -> set[str]:
+    return set(ref.color_attrs + ref.material_attrs + ref.articulation_attrs + ref.other_attrs)
+
+
+def _check_counts(
+    assertions: Sequence[NormalizedAssertion], max_step: int
+) -> tuple[str, WitnessTuple, tuple[str, ...]] | None:
+    """D4: compare exact counts and simultaneous lower bounds on their subsets."""
+    claims = [
+        (item, _target_ref(item), scope_points(item, max_step))
+        for item in assertions
+        if item.polarity == Polarity.AFFIRMED and item.target_object
+    ]
+    for total, group, points in claims:
+        if total.count is None:
+            continue
+        group_attrs = _modifiers(group)
+        for point in points:
+            # One object may be both red and wooden. Sum mutually distinct values
+            # within a single attribute dimension, never across dimensions.
+            buckets: dict[str, dict[str, tuple[int, NormalizedAssertion]]] = {}
+            for item, ref, times in claims:
+                if (
+                    item is total
+                    or point not in times
+                    or item.relation != total.relation
+                    or ref.head_stems != group.head_stems
+                    or not _same_count_reference(item.reference_object, total.reference_object)
+                    or (
+                        item.relation is None
+                        and _canonical_action(item.action) != _canonical_action(total.action)
+                    )
+                ):
+                    continue
+                attrs = _modifiers(ref)
+                if not group_attrs <= attrs:
+                    continue
+                exact = attrs == group_attrs
+                n = ref.requested_count
+                if n > total.count or (exact and item.count is not None and n != total.count):
+                    return _count_hit(total, [item], n)
+                for field, values in (("color", ref.color_attrs), ("material", ref.material_attrs)):
+                    if len(values) == 1:
+                        bucket = buckets.setdefault(field, {})
+                        if n > bucket.get(values[0], (0, item))[0]:
+                            bucket[values[0]] = (n, item)
+            for bucket in buckets.values():
+                minimum = sum(n for n, _ in bucket.values())
+                if minimum > total.count:
+                    return _count_hit(total, [item for _, item in bucket.values()], minimum)
+    return None
+
+
+def _count_hit(
+    total: NormalizedAssertion, items: list[NormalizedAssertion], required: int
+) -> tuple[str, WitnessTuple, tuple[str, ...]]:
+    return (
+        "count",
+        WitnessTuple(
+            conflict_type=ConflictType.INTERNAL,
+            violated_invariant="internal:count_paradox",
+            stated_premise=" | ".join(item.source_phrase for item in [total, *items]),
+            measurement=f"v_sym=1.0 (required count {total.count} vs {required})",
+        ),
+        tuple(dict.fromkeys(name for item in items for name in _entity_citations(total, item))),
+    )
+
+
 def _assertion_articulation(assertion: NormalizedAssertion) -> str | None:
     for attr in assertion.attributes:
         state = normalize_articulation(attr)
@@ -383,7 +473,13 @@ def _check_symbolic_pair(
         and a.relation is not None
         and b.relation is not None
     ):
-        same_ref = _refs_same(a.reference_object, b.reference_object)
+        if not (a.target_object and b.target_object and a.reference_object and b.reference_object):
+            return None
+        r_a = parse_referring_expression(a.reference_object)
+        r_b = parse_referring_expression(b.reference_object)
+        if not all(_single_entity(ref) for ref in (_target_ref(a), _target_ref(b), r_a, r_b)):
+            return None
+        same_ref = refs_compatible(r_a, r_b)
         if same_ref and frozenset({a.relation, b.relation}) in _EXCLUSIVE_RELATION_PAIRS:
             return (
                 "spatial",
@@ -395,19 +491,9 @@ def _check_symbolic_pair(
                 ),
                 cited,
             )
-        target_definite = True
-        if a.target_object is not None and b.target_object is not None:
-            t_a = parse_referring_expression(a.target_object, explicit_attributes=a.attributes)
-            t_b = parse_referring_expression(b.target_object, explicit_attributes=b.attributes)
-            target_definite = t_a.is_definite and t_b.is_definite
-        if (
-            target_definite
-            and a.relation == b.relation
-            and a.relation in _PLACEMENT_RELATIONS
-            and a.reference_object is not None
-            and b.reference_object is not None
-            and not same_ref
-        ):
+        # Section 4 requires direct contact and a center over the support interior.
+        # Containment instead permits contact through a nested item.
+        if a.relation == b.relation == "on_top_of" and not same_ref:
             return (
                 "spatial",
                 WitnessTuple(
@@ -418,32 +504,6 @@ def _check_symbolic_pair(
                         f"v_sym=1.0 (disjoint targets '{a.reference_object}' vs "
                         f"'{b.reference_object}')"
                     ),
-                ),
-                cited,
-            )
-
-    # 3. count: D4 cardinality contradiction over overlapping scopes.
-    if (
-        a.polarity == Polarity.AFFIRMED
-        and b.polarity == Polarity.AFFIRMED
-        and a.count is not None
-        and b.count is not None
-        and a.count != b.count
-    ):
-        same_rel = a.relation == b.relation
-        refs_match = (
-            a.reference_object is None
-            or b.reference_object is None
-            or _refs_same(a.reference_object, b.reference_object)
-        )
-        if same_rel and refs_match:
-            return (
-                "count",
-                WitnessTuple(
-                    conflict_type=ConflictType.INTERNAL,
-                    violated_invariant="internal:count_paradox",
-                    stated_premise=premise,
-                    measurement=f"v_sym=1.0 (required count {a.count} vs {b.count})",
                 ),
                 cited,
             )
@@ -488,11 +548,13 @@ def _check_asymmetric_pair(
     ):
         return None
 
-    t_a = parse_referring_expression(a.target_object, explicit_attributes=a.attributes)
+    t_a = _target_ref(a)
     r_a = parse_referring_expression(a.reference_object)
-    t_b = parse_referring_expression(b.target_object, explicit_attributes=b.attributes)
+    t_b = _target_ref(b)
     r_b = parse_referring_expression(b.reference_object)
 
+    if not all(_single_entity(ref) for ref in (t_a, r_a, t_b, r_b)):
+        return None
     if refs_compatible(t_a, r_b) and refs_compatible(r_a, t_b) and not refs_compatible(t_a, r_a):
         return (
             "spatial",
@@ -631,10 +693,11 @@ class BranchAVerifier:
                 if phrase_a and phrase_b and phrase_a != phrase_b:
                     nli_candidates.append((a, b))
 
-        lasting_hit = _check_lasting_effects(assertions, max_step)
-        if lasting_hit is not None:
-            subclass, witness, cited = lasting_hit
-            symbolic_hits.append((_PRIORITY_ORDER[subclass], subclass, witness, cited))
+        for check in (_check_counts, _check_lasting_effects):
+            hit = check(assertions, max_step)
+            if hit is not None:
+                subclass, witness, cited = hit
+                symbolic_hits.append((_PRIORITY_ORDER[subclass], subclass, witness, cited))
 
         v_sym = 1.0 if symbolic_hits else 0.0
         p_nli = 0.0

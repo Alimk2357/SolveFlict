@@ -1453,7 +1453,7 @@ def test_audit_regressions_branches_abc_and_interior_scores():
             _scene([near_bowl, far_anchor]),
             panda,
         ).score
-        == 0.0
+        == 1.0
     )
     # Interior reach score (d == R_reach -> u_reach == 0.5).
     edge_bowl = _obj(
