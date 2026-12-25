@@ -194,20 +194,18 @@ class DebertaV3NLIBackend:
         elif self.device.type == "mps":
             self._torch.mps.synchronize()
 
-    def predict_contradiction_probs(
-        self, pairs: Sequence[tuple[str, str]], *, temperature: float
-    ) -> list[float]:
-        if not math.isfinite(temperature) or temperature <= 0.0:
-            raise ValueError(f"NLI temperature T_A must be finite and > 0, got {temperature!r}.")
-        if not pairs:
-            return []
-
-        # Score both directions (premise -> hypothesis and reverse) in one batched pass.
+    def _forward_pair_logits(
+        self, pairs: Sequence[tuple[str, str]]
+    ) -> tuple[list[tuple[str, str]], list[list[float]]]:
+        """Run one batched forward pass over both directions of ``pairs`` and return raw logits."""
+        directed: list[tuple[str, str]] = []
         premises: list[str] = []
         hypotheses: list[str] = []
         for first, second in pairs:
+            directed.append((first, second))
             premises.append(first)
             hypotheses.append(second)
+            directed.append((second, first))
             premises.append(second)
             hypotheses.append(first)
 
@@ -229,10 +227,46 @@ class DebertaV3NLIBackend:
 
         with self._torch.inference_mode():
             logits = self.model(**moved).logits
-            scaled = logits / float(temperature)
-            probs = self._torch.softmax(scaled, dim=-1)[:, self.contradiction_index]
 
-        flat = [float(v) for v in probs.detach().cpu().tolist()]
+        raw_rows: list[list[float]] = logits.detach().float().cpu().tolist()
+        for row in raw_rows:
+            if not all(math.isfinite(float(val)) for val in row):
+                raise ValueError("NLI model returned non-finite logits.")
+        return directed, raw_rows
+
+    def predict_raw_logits(
+        self, pairs: Sequence[tuple[str, str]], *, pair_key_sep: str = " ||| "
+    ) -> dict[str, tuple[float, float, float]]:
+        """Return directed raw 3-class logits ordered so index 2 is always contradiction."""
+        if not pairs:
+            return {}
+        directed, raw_rows = self._forward_pair_logits(pairs)
+        out: dict[str, tuple[float, float, float]] = {}
+        for (premise, hypothesis), row in zip(directed, raw_rows, strict=True):
+            if len(row) != 3:
+                raise ValueError(f"Expected 3-class NLI logits, got {len(row)} classes.")
+            if self.contradiction_index == 2:
+                triple = (float(row[0]), float(row[1]), float(row[2]))
+            else:
+                others = [float(row[idx]) for idx in range(3) if idx != self.contradiction_index]
+                triple = (others[0], others[1], float(row[self.contradiction_index]))
+            out[f"{premise}{pair_key_sep}{hypothesis}"] = triple
+        return out
+
+    def predict_contradiction_probs(
+        self, pairs: Sequence[tuple[str, str]], *, temperature: float
+    ) -> list[float]:
+        if not math.isfinite(temperature) or temperature <= 0.0:
+            raise ValueError(f"NLI temperature T_A must be finite and > 0, got {temperature!r}.")
+        if not pairs:
+            return []
+
+        _, raw_rows = self._forward_pair_logits(pairs)
+        logits_tensor = self._torch.tensor(raw_rows, dtype=self._torch.float32)
+        scaled = logits_tensor / float(temperature)
+        probs = self._torch.softmax(scaled, dim=-1)[:, self.contradiction_index]
+
+        flat = [float(v) for v in probs.tolist()]
         if not all(math.isfinite(value) for value in flat):
             raise ValueError("NLI model returned non-finite probabilities.")
         symmetric: list[float] = []
@@ -734,6 +768,26 @@ def _check_lasting_effects(
     return None
 
 
+def extract_nli_candidate_pairs(frame: PremiseFrame) -> list[tuple[str, str]]:
+    """Return overlapping distinct clause pairs that Branch A would send to DeBERTaV3 NLI."""
+    if not frame.parse_success or not frame.assertions:
+        return []
+    assertions = [normalize_assertion(a) for a in frame.assertions]
+    max_step = max_step_index(assertions)
+    pairs: list[tuple[str, str]] = []
+    for idx in range(len(assertions)):
+        for jdx in range(idx + 1, len(assertions)):
+            a = assertions[idx]
+            b = assertions[jdx]
+            if not scopes_overlap(a, b, max_step):
+                continue
+            phrase_a = a.source_phrase.strip().lower()
+            phrase_b = b.source_phrase.strip().lower()
+            if phrase_a and phrase_b and phrase_a != phrase_b:
+                pairs.append((a.source_phrase, b.source_phrase))
+    return pairs
+
+
 class BranchAVerifier:
     """Internal-conflict verifier combining symbolic axioms and optional DeBERTaV3 NLI."""
 
@@ -877,5 +931,6 @@ __all__ = [
     "BranchAVerifier",
     "DebertaV3NLIBackend",
     "NLIBackend",
+    "extract_nli_candidate_pairs",
     "validate_nli_slot",
 ]

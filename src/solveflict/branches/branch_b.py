@@ -15,15 +15,21 @@ Implements Section IV-B of the proposal and ``specs/task_specification.md`` Sect
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from time import perf_counter
 
 import numpy as np
 
 from solveflict.branches._common import (
+    ARTICULATION_WORDS,
+    COLOR_WORDS,
+    MATERIAL_WORDS,
     BranchEvaluation,
     NormalizedAssertion,
     ParsedRef,
+    collapse_ws,
+    is_vague_referent,
     normalize_articulation,
     normalize_assertion,
     parse_referring_expression,
@@ -71,6 +77,161 @@ def _is_reliable(obj: SceneObject, cfg: BranchBConfig) -> bool:
 
 def _is_uncertain(obj: SceneObject, cfg: BranchBConfig) -> bool:
     return obj.confidence >= cfg.tau_low and not _is_reliable(obj, cfg)
+
+
+_TEXT_ROOM_SURFACE_SUFFIXES: frozenset[str] = frozenset(
+    {
+        "floor",
+        "counter",
+        "countertop",
+        "surface",
+        "wall",
+        "ceiling",
+    }
+)
+# SaGC text-mode collective/unspecified placeholders (kept strictly out of shared RGB-D logic).
+_TEXT_VAGUE_PHRASES: frozenset[str] = frozenset(
+    {
+        "all objects",
+        "all objects and surfaces",
+        "all floors",
+        "the objects",
+        "the available objects",
+        "available objects",
+        "the available ingredients",
+        "available ingredients",
+        "the entire house",
+        "entire house",
+        "a guest",
+        "guest",
+        "the guest",
+    }
+)
+# Prepared-dish and anaphoric ingredient wrappers that are ambiguous only when no concrete
+# non-room entity/ingredient is grounded elsewhere in the command.
+_TEXT_WRAPPER_VAGUE_PHRASES: frozenset[str] = frozenset(
+    {
+        "a meal",
+        "meal",
+        "a breakfast meal",
+        "breakfast meal",
+        "breakfast",
+        "lunch",
+        "dinner",
+        "a dish",
+        "dish",
+        "a drink",
+        "drink",
+        "beverage",
+        "some food",
+        "food",
+        "the ingredients",
+        "ingredients",
+        "the necessary ingredients",
+        "necessary ingredients",
+    }
+)
+_TEXT_COMMON_ADJECTIVES: frozenset[str] = frozenset(
+    {
+        "hot",
+        "cold",
+        "warm",
+        "cool",
+        "small",
+        "large",
+        "big",
+        "tiny",
+        "clean",
+        "dirty",
+        "messy",
+        "fresh",
+        "empty",
+        "full",
+        "heavy",
+        "light",
+        "wide",
+        "narrow",
+        "tall",
+        "short",
+        "old",
+        "new",
+        "soft",
+        "hard",
+        "wet",
+        "dry",
+        "dark",
+        "bright",
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "front",
+        "back",
+        "upper",
+        "lower",
+        "first",
+        "second",
+    }
+)
+_TEXT_COORD_SPLIT_RE = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+", re.IGNORECASE)
+_TEXT_MASSAGE_ACTIONS: frozenset[str] = frozenset(
+    {"give", "give massage", "massage", "rub", "knead", "soothe", "want", "wants", "need", "needs"}
+)
+
+
+def _is_massage_action_complement(action: str, ref: ParsedRef) -> bool:
+    act_words = re.findall(r"[a-z]+", action.lower())
+    act = " ".join(act_words)
+    if not (act in _TEXT_MASSAGE_ACTIONS or "massage" in act_words):
+        return False
+    return bool(ref.head_stems) and ref.head_stems[-1] == "massage"
+
+
+def _split_coordinated_text_ref(raw: str, scene_graph: SceneGraph) -> list[str]:
+    cleaned = collapse_ws(raw).lower().strip(".,;:")
+    if (
+        is_vague_referent(raw)
+        or cleaned in _TEXT_VAGUE_PHRASES
+        or cleaned in _TEXT_WRAPPER_VAGUE_PHRASES
+        or "wearing" in cleaned.split()
+    ):
+        return [raw]
+    whole = parse_referring_expression(raw)
+    if any(ref_matches_object(whole, obj, check_attributes=True) for obj in scene_graph.objects):
+        return [raw]
+    if not _TEXT_COORD_SPLIT_RE.search(raw):
+        return [raw]
+    parts = [collapse_ws(part).strip(".,;:") for part in _TEXT_COORD_SPLIT_RE.split(raw)]
+    parts = [part for part in parts if part]
+    if len(parts) < 2:
+        return [raw]
+    modifier_words = COLOR_WORDS | MATERIAL_WORDS | ARTICULATION_WORDS | _TEXT_COMMON_ADJECTIVES
+    for part in parts:
+        parsed = parse_referring_expression(part)
+        if not parsed.head_stems or all(tok in modifier_words for tok in parsed.head_stems):
+            return [raw]
+    return parts
+
+
+def _match_text_ref(ref: ParsedRef, scene_graph: SceneGraph) -> list[SceneObject]:
+    matches = [
+        obj for obj in scene_graph.objects if ref_matches_object(ref, obj, check_attributes=True)
+    ]
+    if matches:
+        return matches
+    if len(ref.head_stems) >= 2 and ref.head_stems[-1] in _TEXT_ROOM_SURFACE_SUFFIXES:
+        trimmed = ref.head_stems[:-1]
+        while len(trimmed) >= 2 and trimmed[-1] in _TEXT_ROOM_SURFACE_SUFFIXES:
+            trimmed = trimmed[:-1]
+        if trimmed:
+            room_ref = parse_referring_expression(" ".join(trimmed))
+            return [
+                obj
+                for obj in scene_graph.objects
+                if obj.object_id.startswith("floorplan_")
+                and ref_matches_object(room_ref, obj, check_attributes=True)
+            ]
+    return []
 
 
 def _has_camera_depth_warning(scene_graph: SceneGraph) -> bool:
@@ -620,17 +781,35 @@ class BranchBVerifier:
         best_witness: WitnessTuple | None = None
         best_cited: tuple[str, ...] = ()
 
-        seen_refs: list[tuple[ParsedRef, str, tuple[str, ...]]] = []
+        seen_refs: list[tuple[ParsedRef, str, tuple[str, ...], str]] = []
+        has_massage_action = False
         for item in assertions:
+            act_words = re.findall(r"[a-z]+", item.action.lower())
+            target_words = (
+                re.findall(r"[a-z]+", item.target_object.lower())
+                if item.target_object is not None
+                else []
+            )
+            if item.polarity == Polarity.AFFIRMED and (
+                item.action in {"give massage", "massage", "rub", "knead"}
+                or (
+                    bool(act_words)
+                    and act_words[0] in {"give", "want", "wants", "need", "needs"}
+                    and ("massage" in act_words or "massage" in target_words)
+                )
+            ):
+                has_massage_action = True
             if item.between_refs is not None:
                 for raw_anchor in item.between_refs:
-                    seen_refs.append(
-                        (parse_referring_expression(raw_anchor), item.source_phrase, ())
-                    )
+                    for part in _split_coordinated_text_ref(raw_anchor, scene_graph):
+                        seen_refs.append(
+                            (parse_referring_expression(part), item.source_phrase, (), item.action)
+                        )
             elif item.reference_object is not None:
-                seen_refs.append(
-                    (parse_referring_expression(item.reference_object), item.source_phrase, ())
-                )
+                for part in _split_coordinated_text_ref(item.reference_object, scene_graph):
+                    seen_refs.append(
+                        (parse_referring_expression(part), item.source_phrase, (), item.action)
+                    )
             if item.target_object is not None:
                 if item.temporal_scope == TemporalScope.FINAL:
                     continue
@@ -646,35 +825,47 @@ class BranchBVerifier:
                     if is_negated_attr_pred
                     else ()
                 )
-                ref = parse_referring_expression(
-                    item.target_object,
-                    explicit_attributes=() if is_negated_attr_pred else item.attributes,
-                    explicit_count=(
-                        item.count
-                        if (
-                            item.temporal_scope == TemporalScope.INITIAL
-                            or item.polarity == Polarity.AFFIRMED
-                        )
-                        else None
-                    ),
-                )
-                if (
-                    item.polarity == Polarity.NEGATED
-                    and item.action != "state"
-                    and not ref.is_definite
-                ):
-                    continue
-                seen_refs.append((ref, item.source_phrase, neg_attrs))
+                parts = _split_coordinated_text_ref(item.target_object, scene_graph)
+                for part in parts:
+                    ref = parse_referring_expression(
+                        part,
+                        explicit_attributes=(
+                            () if (is_negated_attr_pred or len(parts) > 1) else item.attributes
+                        ),
+                        explicit_count=(
+                            item.count
+                            if (
+                                len(parts) == 1
+                                and (
+                                    item.temporal_scope == TemporalScope.INITIAL
+                                    or item.polarity == Polarity.AFFIRMED
+                                )
+                            )
+                            else None
+                        ),
+                    )
+                    if (
+                        item.polarity == Polarity.NEGATED
+                        and item.action != "state"
+                        and not ref.is_definite
+                    ):
+                        continue
+                    seen_refs.append((ref, item.source_phrase, neg_attrs, item.action))
 
-        for ref, premise, neg_attrs in seen_refs:
-            if ref.is_vague:
+        vague_wrapper_seen = False
+        grounded_concrete_objects = 0
+        grounded_people = 0
+        for ref, premise, neg_attrs, action in seen_refs:
+            if _is_massage_action_complement(action, ref):
+                continue
+            cleaned = collapse_ws(ref.raw).lower().strip(".,;:")
+            if cleaned in _TEXT_WRAPPER_VAGUE_PHRASES:
+                vague_wrapper_seen = True
+                continue
+            if ref.is_vague or cleaned in _TEXT_VAGUE_PHRASES:
                 referent_ambiguous = True
                 continue
-            matches = [
-                obj
-                for obj in scene_graph.objects
-                if ref_matches_object(ref, obj, check_attributes=True)
-            ]
+            matches = _match_text_ref(ref, scene_graph)
             if len(matches) < ref.requested_count:
                 score = 1.0
                 if score > max_score:
@@ -710,10 +901,25 @@ class BranchBVerifier:
                             ),
                         )
                         best_cited = (ref.raw,)
-                elif len(surviving) > ref.requested_count and ref.is_definite:
+                else:
+                    if any(obj.object_id.startswith("person_") for obj in surviving):
+                        grounded_people += 1
+                    if any(not obj.object_id.startswith("floorplan_") for obj in surviving):
+                        grounded_concrete_objects += 1
+                    if len(surviving) > ref.requested_count and ref.is_definite:
+                        referent_ambiguous = True
+            else:
+                if any(obj.object_id.startswith("person_") for obj in matches):
+                    grounded_people += 1
+                if any(not obj.object_id.startswith("floorplan_") for obj in matches):
+                    grounded_concrete_objects += 1
+                if len(matches) > ref.requested_count and ref.is_definite:
                     referent_ambiguous = True
-            elif len(matches) > ref.requested_count and ref.is_definite:
-                referent_ambiguous = True
+
+        if vague_wrapper_seen and grounded_concrete_objects == 0:
+            referent_ambiguous = True
+        if has_massage_action and grounded_people == 0:
+            referent_ambiguous = True
 
         witnesses = [best_witness] if best_witness is not None and max_score > 0.0 else []
         cited_out = best_cited if witnesses else ()

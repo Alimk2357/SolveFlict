@@ -84,7 +84,19 @@ _REACH_ACTIONS: frozenset[str] = (
 _ROLE_PRIMITIVE_VERBS: Mapping[str, frozenset[str]] = {
     "grab": frozenset({"grab", "pick", "pick up", "get", "take", "fetch", "hold"}),
     "heat": frozenset(
-        {"heat", "cook", "bake", "fry", "boil", "warm", "roast", "toast", "prepare", "make"}
+        {
+            "heat",
+            "cook",
+            "bake",
+            "fry",
+            "boil",
+            "warm",
+            "roast",
+            "toast",
+            "prepare",
+            "make",
+            "create",
+        }
     ),
     "plate": frozenset({"plate", "serve", "put", "place", "arrange"}),
     "pour": frozenset({"pour", "fill", "brew"}),
@@ -280,7 +292,9 @@ def _allowed_verbs_for_role(role_action_set: Sequence[str]) -> set[str]:
     return allowed
 
 
-def _action_supported_by_role(action: str, allowed_verbs: set[str]) -> bool:
+def _action_supported_by_role(
+    action: str, allowed_verbs: set[str], *, target_object: str | None = None
+) -> bool:
     norm = action.strip().lower()
     if norm in allowed_verbs:
         return True
@@ -294,6 +308,14 @@ def _action_supported_by_role(action: str, allowed_verbs: set[str]) -> bool:
         return True
     if len(words) >= 2 and " ".join(words[:2]) in allowed_verbs:
         return True
+    if "give massage" in allowed_verbs:
+        if words[0] in {"give", "want", "wants", "need", "needs"}:
+            if "massage" in words:
+                return True
+            if target_object is not None:
+                target_words = re.findall(r"[a-z]+", target_object.lower())
+                if "massage" in target_words:
+                    return True
     return False
 
 
@@ -898,7 +920,9 @@ class BranchCVerifier:
         for item in assertions:
             if item.polarity == Polarity.NEGATED or item.action == "state":
                 continue
-            if not _action_supported_by_role(item.action, allowed):
+            if not _action_supported_by_role(
+                item.action, allowed, target_object=item.target_object
+            ):
                 cited = (item.target_object,) if item.target_object is not None else (item.action,)
                 return BranchEvaluation(
                     branch_score=BranchScore(

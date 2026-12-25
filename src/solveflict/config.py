@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 import yaml
 from pydantic import Field, model_validator
 
-from solveflict.schemas import NonEmptyStr, PositiveFloat, StrictModel, UnitScore
+from solveflict.schemas import (
+    NonEmptyStr,
+    NonNegativeFloat,
+    PositiveFloat,
+    StrictModel,
+    UnitScore,
+)
 
 AlphaValue = Annotated[float, Field(gt=0.0, lt=1.0)]
+_SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+_COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 class SeedsConfig(StrictModel):
@@ -92,16 +101,73 @@ class ConformalConfig(StrictModel):
     default_alpha: AlphaValue = 0.05
     min_calibration_samples: int = Field(default=40, ge=1)
     calibrated_q_hat: dict[float, float | None] = Field(default_factory=dict)
+    regime_q_hat: dict[str, dict[float, float | None]] = Field(default_factory=dict)
+    empirical_80th_percentile_threshold: dict[str, float | None] = Field(default_factory=dict)
+    calibration_metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @staticmethod
+    def _validate_quantile_map(mapping: dict[float, float | None], *, label: str) -> None:
+        for alpha_key, q_hat in mapping.items():
+            if not (0.0 < alpha_key < 1.0):
+                raise ValueError(f"{label} alpha key must lie in (0, 1), got {alpha_key}.")
+            if q_hat is not None and not (0.0 <= q_hat <= 1.0):
+                raise ValueError(f"{label} q_hat must lie in [0, 1], got {q_hat}.")
 
     @model_validator(mode="after")
     def _validate_conformal_settings(self) -> ConformalConfig:
+        if len(set(self.target_alphas)) != len(self.target_alphas):
+            raise ValueError(f"target_alphas must not contain duplicates: {self.target_alphas}.")
         if self.default_alpha not in self.target_alphas:
             raise ValueError("default_alpha must belong to target_alphas.")
-        for alpha_key, q_hat in self.calibrated_q_hat.items():
-            if not (0.0 < alpha_key < 1.0):
-                raise ValueError(f"Conformal alpha key must lie in (0, 1), got {alpha_key}.")
-            if q_hat is not None and not (0.0 <= q_hat <= 1.0):
-                raise ValueError(f"Calibrated q_hat must lie in [0, 1], got {q_hat}.")
+        self._validate_quantile_map(self.calibrated_q_hat, label="Conformal")
+        for regime_name, regime_map in self.regime_q_hat.items():
+            if not regime_name.strip():
+                raise ValueError("regime_q_hat keys must be non-empty strings.")
+            self._validate_quantile_map(regime_map, label=f"Conformal[{regime_name}]")
+        for regime_name, threshold in self.empirical_80th_percentile_threshold.items():
+            if not regime_name.strip():
+                raise ValueError("empirical_80th_percentile_threshold keys must be non-empty.")
+            if threshold is not None and not (0.0 <= threshold <= 1.0):
+                raise ValueError(
+                    f"empirical_80th_percentile_threshold[{regime_name!r}] must lie in [0, 1], "
+                    f"got {threshold}."
+                )
+        return self
+
+    def resolve_q_hat_map(self, regime: str | None = None) -> dict[float, float | None]:
+        """Return the quantile map for ``regime`` if specified, else ``calibrated_q_hat``."""
+        if regime is None:
+            return dict(self.calibrated_q_hat)
+        if regime not in self.regime_q_hat:
+            available = sorted(self.regime_q_hat)
+            raise KeyError(f"Unknown calibrated regime {regime!r}; available regimes: {available}.")
+        return dict(self.regime_q_hat[regime])
+
+
+class ClaraCalibrationConfig(StrictModel):
+    """WP-11 calibrated 80th-percentile Word2Vec L2 dispersion thresholds for CLARA."""
+
+    combined: dict[NonEmptyStr, NonNegativeFloat] = Field(default_factory=dict)
+    cross_role: dict[NonEmptyStr, NonNegativeFloat] = Field(default_factory=dict)
+    dev: dict[NonEmptyStr, NonNegativeFloat] = Field(default_factory=dict)
+    cal: dict[NonEmptyStr, NonNegativeFloat] = Field(default_factory=dict)
+    prompt_sha256: NonEmptyStr | None = None
+    calibration_count: int | None = Field(default=None, ge=1)
+    source_commit: str | None = None
+    notes: str | None = None
+
+    @model_validator(mode="after")
+    def _validate_hashes(self) -> ClaraCalibrationConfig:
+        if self.prompt_sha256 is not None and not _SHA256_RE.fullmatch(self.prompt_sha256):
+            raise ValueError(
+                f"clara.prompt_sha256 must be a 64-char lowercase hex SHA-256, "
+                f"got {self.prompt_sha256!r}."
+            )
+        if self.source_commit is not None and not _COMMIT_SHA_RE.fullmatch(self.source_commit):
+            raise ValueError(
+                f"clara.source_commit must be a 40-char lowercase hex SHA, "
+                f"got {self.source_commit!r}."
+            )
         return self
 
 
@@ -131,6 +197,7 @@ class SolveFlictConfig(StrictModel):
     conformal: ConformalConfig
     telemetry: TelemetryConfig
     paths: PathsConfig
+    clara: ClaraCalibrationConfig | None = None
 
 
 def load_config(path: str | Path) -> SolveFlictConfig:
@@ -150,6 +217,7 @@ __all__ = [
     "BranchBConfig",
     "BranchCConfig",
     "BranchesConfig",
+    "ClaraCalibrationConfig",
     "ConformalConfig",
     "ModelSlotConfig",
     "ModelsConfig",

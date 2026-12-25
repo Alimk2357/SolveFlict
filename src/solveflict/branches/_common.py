@@ -219,6 +219,17 @@ _LOCATIVE_CLAUSE_SPLIT_RE = re.compile(
     r"on\s+top\s+of|outside\s+of|outside|between|from|onto|into)\b",
     re.IGNORECASE,
 )
+_RELATIVE_CLAUSE_SPLIT_RE = re.compile(r"\s+(?:who|that|which)\b", re.IGNORECASE)
+_RELATIVE_WEARING_RE = re.compile(
+    r"\b(?:wearing|wears)\s+(?:(?:a|an|the)\s+)?(.+?)"
+    r"(?:\s+(?:who|that|which|in|on|at|near|by)\b|\s+and\s+(?:looks?|seems?|appears?|wants?|needs?|has|is)\b|$)",
+    re.IGNORECASE,
+)
+_RELATIVE_COPULA_ATTR_RE = re.compile(
+    r"^(?:who|that|which)\s+(?:is|are|was|were)\s+(.+)$",
+    re.IGNORECASE,
+)
+_NEGATION_WORD_RE = re.compile(r"\b(?:not|never|no|n't)\b", re.IGNORECASE)
 _TOKEN_RE = re.compile(r"[a-z0-9_]+")
 _WS_RE = re.compile(r"\s+")
 
@@ -407,6 +418,37 @@ def parse_referring_expression(
     # Strip trailing locative clauses when parsing head nouns (e.g. "bowl on the table").
     primary = _LOCATIVE_CLAUSE_SPLIT_RE.split(lowered, maxsplit=1)[0].strip() or lowered
 
+    # Split trailing relative clauses ("who looks tired"), preserving descriptive garment
+    # or affirmative copular color/material/articulation predicates ("who is wearing a white
+    # shirt", "that is black", "that is open").
+    rel_extra_attrs: list[str] = []
+    rel_match = _RELATIVE_CLAUSE_SPLIT_RE.search(primary)
+    if rel_match is not None:
+        head_candidate = primary[: rel_match.start()].strip()
+        rel_tail = primary[rel_match.start() :].strip()
+        if head_candidate:
+            primary = head_candidate
+            if not _NEGATION_WORD_RE.search(rel_tail):
+                wear_match = _RELATIVE_WEARING_RE.search(rel_tail)
+                if wear_match is not None:
+                    garment = wear_match.group(1).strip(" .,;:")
+                    if garment:
+                        rel_extra_attrs.append(garment)
+                else:
+                    cop_match = _RELATIVE_COPULA_ATTR_RE.match(rel_tail)
+                    if cop_match is not None:
+                        pred_text = cop_match.group(1).strip(" .,;:")
+                        for phrase, canonical in MULTI_WORD_MATERIALS:
+                            pred_text = re.sub(rf"\b{re.escape(phrase)}\b", canonical, pred_text)
+                        for tok in pred_text.split():
+                            clean_tok = tok.strip(".,;:")
+                            if (
+                                clean_tok in COLOR_WORDS
+                                or clean_tok in MATERIAL_WORDS
+                                or clean_tok in ARTICULATION_WORDS
+                            ):
+                                rel_extra_attrs.append(clean_tok)
+
     for phrase, canonical in MULTI_WORD_MATERIALS:
         primary = re.sub(rf"\b{re.escape(phrase)}\b", canonical, primary)
 
@@ -467,7 +509,7 @@ def parse_referring_expression(
             else:
                 _add(other_attrs, singularize_token(tok))
 
-    for attr in explicit_attributes:
+    for attr in (*explicit_attributes, *rel_extra_attrs):
         _classify_attr(attr)
 
     # Handle SaGC "person wearing <garment>" descriptions as structured attribute constraints.

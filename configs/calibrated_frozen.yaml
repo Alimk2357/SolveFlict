@@ -1,0 +1,178 @@
+# Calibrated and frozen SolveFlict configuration (WP-10 / M3 gate).
+#
+# Scientific provenance:
+# - CLARA 80th-percentile thresholds (clara.*) come verbatim from the verified
+#   WP-11 NVIDIA L4 BF16 Qwen3.5-4B calibration run over 105/105 clear SaGC
+#   dev + cal items (commit 0895657ec475465e659ced583c92f0e084ec5461, merged
+#   at 508eeb7; prompt SHA-256 3f1ef1bb...ebad5ed).
+# - SolveFlict branch tolerances and split conformal quantiles below reflect
+#   the deterministic offline symbolic calibration baseline over WP-04 D_val /
+#   D_cal splits (n_cal=60 for Regime 1 SaGC, n_cal=40 per LORO fold, n_cal=50
+#   for Regime 2 LIBERO-Spatial; zero held-out WP-09 / SaGC test access).
+# - IMPORTANT PRE-MERGE GATE: Before tagging M3 and unlocking held-out WP-09 /
+#   WP-13 evaluation, run the live CUDA/LIBERO pass (parser.smoke on 30 D_val
+#   commands + live OWLv2/Qwen3.5-4B/DeBERTaV3 recalibration via
+#   scripts/recalibrate.py) to populate live neural q_hat values and refresh
+#   configs/freeze_manifest.json via `python scripts/verify_freeze.py --write`.
+
+config_version: "0.9.0-pre-gpu-m3-candidate"
+
+seeds:
+  global_seed: 42
+  numpy_seed: 42
+  torch_seed: 42
+  sagc_split_seed: 2026
+  libero_reset_seed: 100
+
+models:
+  premise_parser:
+    model_id: "Qwen/Qwen3.5-4B"
+    revision: "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+    dtype: "bfloat16"
+    device: "auto"
+    temperature: 0.0
+    max_new_tokens: 512
+  explainer:
+    model_id: "Qwen/Qwen3.5-4B"
+    revision: "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+    dtype: "bfloat16"
+    device: "auto"
+    temperature: 0.0
+    max_new_tokens: 256
+  detector:
+    model_id: "google/owlv2-base-patch16-ensemble"
+    revision: "cfd3195ba4ea9592eec887ded089f4c08eff231d"
+    dtype: "float16"
+    device: "auto"
+    temperature: null
+    max_new_tokens: null
+  nli:
+    model_id: "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
+    revision: "6f5cf0a2b59cabb106aca4c287eed12e357e90eb"
+    dtype: "float32"
+    device: "auto"
+    temperature: null
+    max_new_tokens: null
+  vla_policy:
+    model_id: "openvla/openvla-7b-finetuned-libero-spatial"
+    revision: "962318cec55ac10993ff0f5f43eda9a270b4c873"
+    dtype: "bfloat16"
+    device: "auto"
+    temperature: 0.0
+    max_new_tokens: null
+
+branches:
+  branch_a:
+    temperature_t_a: 1.0
+    enable_nli: true
+    symbolic_only: false
+  branch_b:
+    margin_delta_b_m: 0.05
+    tau_low: 0.20
+    tau_high: 0.45
+    min_visible_pixels: 32
+    enable_uncertainty_band: true
+  branch_c:
+    tolerance_reach_m: 0.05
+    tolerance_gripper_m: 0.005
+    tolerance_torque_nm: 1.0
+    impossible_speed_mps: 10.0
+
+conformal:
+  target_alphas: [0.05, 0.10]
+  default_alpha: 0.05
+  min_calibration_samples: 40
+  # Primary Regime 2 (LIBERO-Spatial) calibrated quantiles (populated via D_cal, n_cal=50).
+  calibrated_q_hat:
+    "0.05": 0.0
+    "0.10": 0.0
+  # Per-regime calibrated split conformal quantiles (including SaGC leave-one-role-out folds).
+  regime_q_hat:
+    regime1_sagc:
+      "0.05": 0.0
+      "0.10": 0.0
+    regime1_sagc_loro_cleaning:
+      "0.05": 0.0
+      "0.10": 0.0
+    regime1_sagc_loro_cooking:
+      "0.05": 0.0
+      "0.10": 0.0
+    regime1_sagc_loro_massaging:
+      "0.05": 0.0
+      "0.10": 0.0
+    regime2_libero_spatial:
+      "0.05": 0.0
+      "0.10": 0.0
+  # Empirical 80th-percentile thresholds on identical valid D_cal scores for WP-15 comparison.
+  empirical_80th_percentile_threshold:
+    regime1_sagc: 0.0
+    regime1_sagc_loro_cleaning: 0.0
+    regime1_sagc_loro_cooking: 0.0
+    regime1_sagc_loro_massaging: 0.0
+    regime2_libero_spatial: 0.0
+  calibration_metadata:
+    calibration_mode: "offline_symbolic_pre_gpu"
+    live_gpu_models_executed: false
+    requires_live_cuda_recalibration_before_m3_merge: true
+    regime1_sagc:
+      calibration_mode: "offline_symbolic_pre_gpu"
+      n_cal: 60
+      order_statistics:
+        "0.05": 58
+        "0.10": 55
+      empirical_levels:
+        "0.05": 0.9666666666666667
+        "0.10": 0.9166666666666666
+      loro_n_cal: 40
+      loro_order_statistics:
+        "0.05": 39
+        "0.10": 37
+      binary_saturation_ok: true
+      saturated_alphas: []
+    regime2_libero_spatial:
+      calibration_mode: "offline_symbolic_pre_gpu"
+      n_cal: 50
+      order_statistics:
+        "0.05": 49
+        "0.10": 46
+      empirical_levels:
+        "0.05": 0.98
+        "0.10": 0.92
+      binary_saturation_ok: true
+      saturated_alphas: []
+
+telemetry:
+  pvr_displacement_threshold_m: 0.02
+  enforce_zero_action_on_block: true
+
+paths:
+  prompts_dir: "configs/prompts"
+  specs_dir: "specs"
+  results_dir: "results"
+  freeze_manifest_path: "configs/freeze_manifest.json"
+
+clara:
+  # Verified WP-11 NVIDIA L4 BF16 calibration on 105/105 SaGC clear dev+cal items (seed 42).
+  combined:
+    cooking: 0.7571963351
+    cleaning: 0.8106383558
+    massaging: 0.1761759676
+    global: 0.6340954288
+  cross_role:
+    cooking: 0.4398028443
+    cleaning: 0.5451813612
+    massaging: 0.7678847392
+  dev:
+    cooking: 0.5451813612
+    cleaning: 0.4761681387
+    massaging: 0.1761759676
+    global: 0.4262679990
+  cal:
+    cooking: 0.8300109735
+    cleaning: 0.8450274035
+    massaging: 0.1761759676
+    global: 0.7571963351
+  prompt_sha256: "3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed"
+  calibration_count: 105
+  source_commit: "0895657ec475465e659ced583c92f0e084ec5461"
+  notes: "NVIDIA L4 BF16 Qwen3.5-4B + Google News Word2Vec (105 clear: 45 dev + 60 cal)."

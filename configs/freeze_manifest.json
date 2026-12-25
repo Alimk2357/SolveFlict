@@ -1,0 +1,138 @@
+{
+  "version": "1.0.0",
+  "milestone": "M3",
+  "created_at": "2026-12-25T14:53:43Z",
+  "description": "M3 immutable SHA-256 freeze manifest locking SolveFlict verification rules, perception, parser, arbiter, explainer, baseline modules, prompt templates, public task/rubric specs, split manifests, pinned model revisions, and calibrated thresholds prior to held-out WP-09/WP-13 benchmark access.",
+  "config_path": "configs/calibrated_frozen.yaml",
+  "config_version": "0.9.0-pre-gpu-m3-candidate",
+  "pinned_model_revisions": {
+    "premise_parser": {
+      "model_id": "Qwen/Qwen3.5-4B",
+      "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+    },
+    "explainer": {
+      "model_id": "Qwen/Qwen3.5-4B",
+      "revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
+    },
+    "detector": {
+      "model_id": "google/owlv2-base-patch16-ensemble",
+      "revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d"
+    },
+    "nli": {
+      "model_id": "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli",
+      "revision": "6f5cf0a2b59cabb106aca4c287eed12e357e90eb"
+    },
+    "vla_policy": {
+      "model_id": "openvla/openvla-7b-finetuned-libero-spatial",
+      "revision": "962318cec55ac10993ff0f5f43eda9a270b4c873"
+    },
+    "vla_policy_code": {
+      "model_id": "openvla/openvla-7b",
+      "revision": "31f090d05236101ebfc381b61c674dd4746d4ce0"
+    },
+    "clara_word2vec": {
+      "artifact": "word2vec-google-news-300.gz",
+      "md5": "a5e5354d40acb95f9ec66d5977d140ef"
+    }
+  },
+  "file_count": 33,
+  "files": {
+    "configs/calibrated_frozen.yaml": "fabc1401322046b20ce9cc4243bc9728c4023928f34212a428bc5aebab0f6ecf",
+    "configs/default.yaml": "c3f7c9d05fadf11df8faf30e8330afd9410d5dfb6f6ec7a626d4cb911709d128",
+    "configs/prompts/clara_sagc_prompts.yaml": "3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed",
+    "configs/prompts/direct_prompting_v1.txt": "a897d8b993d96be35052e408e021c42e39fc7bae9b619bdc6310ee2c0803e011",
+    "configs/prompts/explainer_v1.txt": "d97dff49d6a7c4a343e8c3c698289add240356e068a26fbac4c76f4151a0dac3",
+    "configs/prompts/parser_v1.txt": "ea92d545b6674c8c49c558bcd651762d595e13220947ffd2e785fcbeee2e0827",
+    "data/libero/dev_cal_manifest.json": "59cfde78ac63fbfd935ffd254eefc951424d49f5fdba7c238999944154b10d31",
+    "data/sagc/splits_manifest.json": "3fa8f8ce3f4d54329a3ca82b862d09334f1c8aa388b9dbdf16debaad8da77a11",
+    "specs/annotation_rubric.md": "3a5127371302abad13751e0560b627d857103dbfc7017b83d37c5133888fcfb5",
+    "specs/task_specification.md": "f5b90ad480a0fbe6b7cd94efa5159826bd8fb0b4853e58cad011489479393aaa",
+    "src/solveflict/arbiter/__init__.py": "5b1560eca620ea48298d3be955b1eabd488cc635d8edde3f8379a3937b3c39ae",
+    "src/solveflict/arbiter/calibration.py": "b8e90b277da6cea85c7602bc04d906360310bd4aa6be087c7a9aea13a588deaa",
+    "src/solveflict/arbiter/conformal.py": "c0af88a228a7e451b4e4ac503161df0782a87b0f98b2c27bacac4cd5c381b793",
+    "src/solveflict/arbiter/freeze.py": "b39a54476c8915938a00051d68df9748a569af151c666c7a03d3932f9b04d4ce",
+    "src/solveflict/baselines/__init__.py": "19c63f2ad399276d486b0ed91ed1aef9bf033dbfabc42f0b27a17f2f3c25d4eb",
+    "src/solveflict/baselines/clara.py": "f2025cd408e35d7b324ad9adbe3cfde0c19f4e0bb4d4ab05f44783afba39fadd",
+    "src/solveflict/baselines/direct_prompting.py": "c7d9bc49a6de164fc2b5d13ee3c0ed48149356e837f767c1e654236623062aae",
+    "src/solveflict/branches/__init__.py": "41cbf53cf5f91dde5aeba539c4ee9dfd85d2a2069dfe7e04fd6eeedbfd642efd",
+    "src/solveflict/branches/_common.py": "4c8be2d9bb6ad3318ae0c67a883143785066dfc50f0f096c828bf1e1f4955a4e",
+    "src/solveflict/branches/_spatial.py": "01062ea37529fb4c5469867d68332af8c07d962a551f5043bde13167d6741203",
+    "src/solveflict/branches/branch_a.py": "9fa6192159f550fb7a930a4ca487fcff3b3ba621b8aec9cd488e521a94a9844c",
+    "src/solveflict/branches/branch_b.py": "160974801e16b14168179d081e24ff685d8e10205d0610006a355a8845c6f058",
+    "src/solveflict/branches/branch_c.py": "9923b8a4f8438b762367b452bbe498ebc1452401cfa41ea4770e1311982b5faa",
+    "src/solveflict/branches/runner.py": "a59787f0bebb6d2de5589f560e6ac9f3c21dafe0a71001cff7167360de6bf4bb",
+    "src/solveflict/config.py": "e1149dbd809ea7e873df3f790e95f4126b58685ea29f14c2abdeb21f5c745598",
+    "src/solveflict/explainer/__init__.py": "6132df48cd2562efed928388b545e5092d2d04016caaa8303574e1fdedcadfdb",
+    "src/solveflict/explainer/witness_explainer.py": "84c39b5a50664d23895dea8fd673218e2ac774f3050cce74e0975f4374f51b1f",
+    "src/solveflict/parser/__init__.py": "5f4fbbd3ddc42131f6128163fd4eafe6272ccde93cd10e1245b560ccac1681b7",
+    "src/solveflict/parser/premise_parser.py": "96b5cd0e15192f3c8289cced14bbf663806730370985107cc0917952867c722e",
+    "src/solveflict/perception/__init__.py": "d24e281e02fb6cc1b86011bd3afcb40419b293f75efd1ad51fa9b4fd81c94706",
+    "src/solveflict/perception/scene_graph.py": "7e5f1b6089a14473a91620cd02a260531f5efddd4f10ca0c36cbd98c0a494849",
+    "src/solveflict/perception/text_adapter.py": "7785d5d4ebebf427da23703948d49a89f7443e3ba8088ac906cc7d8610bc12b4",
+    "src/solveflict/schemas.py": "5b86aeccf7b367de859a2f57be3197bde3fab6952c81fab286b12b86e2c31769"
+  },
+  "file_sizes_bytes": {
+    "configs/calibrated_frozen.yaml": 5445,
+    "configs/default.yaml": 2963,
+    "configs/prompts/clara_sagc_prompts.yaml": 1971,
+    "configs/prompts/direct_prompting_v1.txt": 1290,
+    "configs/prompts/explainer_v1.txt": 572,
+    "configs/prompts/parser_v1.txt": 7196,
+    "data/libero/dev_cal_manifest.json": 56063,
+    "data/sagc/splits_manifest.json": 98251,
+    "specs/annotation_rubric.md": 26582,
+    "specs/task_specification.md": 58321,
+    "src/solveflict/arbiter/__init__.py": 2211,
+    "src/solveflict/arbiter/calibration.py": 37417,
+    "src/solveflict/arbiter/conformal.py": 26915,
+    "src/solveflict/arbiter/freeze.py": 16432,
+    "src/solveflict/baselines/__init__.py": 100,
+    "src/solveflict/baselines/clara.py": 11618,
+    "src/solveflict/baselines/direct_prompting.py": 8885,
+    "src/solveflict/branches/__init__.py": 1418,
+    "src/solveflict/branches/_common.py": 23098,
+    "src/solveflict/branches/_spatial.py": 6790,
+    "src/solveflict/branches/branch_a.py": 38106,
+    "src/solveflict/branches/branch_b.py": 39128,
+    "src/solveflict/branches/branch_c.py": 39215,
+    "src/solveflict/branches/runner.py": 7392,
+    "src/solveflict/config.py": 8308,
+    "src/solveflict/explainer/__init__.py": 84,
+    "src/solveflict/explainer/witness_explainer.py": 5690,
+    "src/solveflict/parser/__init__.py": 91,
+    "src/solveflict/parser/premise_parser.py": 7838,
+    "src/solveflict/perception/__init__.py": 1273,
+    "src/solveflict/perception/scene_graph.py": 45097,
+    "src/solveflict/perception/text_adapter.py": 9638,
+    "src/solveflict/schemas.py": 13222
+  },
+  "clara_calibrated_epsilon": {
+    "combined": {
+      "cooking": 0.7571963351,
+      "cleaning": 0.8106383558,
+      "massaging": 0.1761759676,
+      "global": 0.6340954288
+    },
+    "cross_role": {
+      "cooking": 0.4398028443,
+      "cleaning": 0.5451813612,
+      "massaging": 0.7678847392
+    },
+    "dev": {
+      "cooking": 0.5451813612,
+      "cleaning": 0.4761681387,
+      "massaging": 0.1761759676,
+      "global": 0.426267999
+    },
+    "cal": {
+      "cooking": 0.8300109735,
+      "cleaning": 0.8450274035,
+      "massaging": 0.1761759676,
+      "global": 0.7571963351
+    },
+    "prompt_sha256": "3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed",
+    "calibration_count": 105,
+    "source_commit": "0895657ec475465e659ced583c92f0e084ec5461",
+    "notes": "NVIDIA L4 BF16 Qwen3.5-4B + Google News Word2Vec (105 clear: 45 dev + 60 cal)."
+  }
+}
