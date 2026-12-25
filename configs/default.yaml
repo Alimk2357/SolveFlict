@@ -35,7 +35,7 @@ models:
     max_new_tokens: null
   nli:
     model_id: "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
-    revision: "UNPINNED_PRE_FREEZE"
+    revision: "6f5cf0a2b59cabb106aca4c287eed12e357e90eb"
     dtype: "float32"
     device: "auto"
     temperature: null
