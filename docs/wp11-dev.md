@@ -15,6 +15,10 @@ python -m solveflict.baselines.clara_dev --source /path/to/agument.json \
 
 The default run makes 1,575 calibration generations (105 clear inputs × 15), one untimed warm-up covering both stages and nine timed predictions. Choose persistent output storage on Colab. With identical metadata, a restart reuses completed calibration scores. A completed summary is preserved. Choose a fresh output directory for an independent run.
 
+Before loading Qwen, the CLI keeps only Word2Vec keys matching the scorer's single-token pattern `[a-z0-9]+`. This reduces memory use on machines with shared CPU/GPU memory without consulting any SaGC examples or changing vector values.
+
+On Apple silicon, add `--device mps` to require all model parameters on Metal. The default uses the project configuration. Check `metadata.parameter_devices` before comparing timings. Use a clean checkout for a commit-specific report. For a local patch, label the run with `--commit "$(git rev-parse HEAD)-dirty"` and keep the implementation and prompt hashes with the results.
+
 ## Interpretation
 
 - Stage 1 uses the shared parser backbone, one input at a time, with five shuffled contexts, three draws per context, a uniformly sampled example count from three to the role pool size, and temperature 0.8. Each sample must contain one skill. Average the known word vectors within the action and argument separately. Compute the mean Euclidean distance over all unordered sample pairs and both slots. Malformed skills and wholly unknown phrases trigger retries.

@@ -26,6 +26,7 @@ SAMPLES_PER_CONTEXT = 3
 H = CONTEXT_COUNT * SAMPLES_PER_CONTEXT
 ROLES = tuple(SAGC_ROLE_ACTION_SETS)
 SKILL = re.compile(r"(?:robot action:\s*)?robot\.([a-z_ ]+)\(([^()]+)\)\.?", re.I)
+WORD_TOKEN = re.compile(r"[a-z0-9]+")
 
 
 def keywords(text: str) -> tuple[str, str]:
@@ -38,7 +39,8 @@ def keywords(text: str) -> tuple[str, str]:
     action, argument = (" ".join(part.replace("_", " ").lower().split()) for part in match.groups())
     if not action or not argument:
         raise ValueError("Expected a nonempty action and argument")
-    if action == "skill" or argument == "argument":
+    # Compare the exact token sequences that Word2Vec will see, ignoring punctuation.
+    if WORD_TOKEN.findall(action) == ["skill"] or WORD_TOKEN.findall(argument) == ["argument"]:
         raise ValueError("Expected concrete values in place of the skill or argument placeholder")
     return action, argument
 
@@ -49,7 +51,7 @@ def dispersion(outputs: Sequence[str], vectors: Any) -> float:
         raise ValueError("Need at least two samples")
 
     def embed(phrase):
-        tokens = re.findall(r"[a-z0-9]+", phrase)
+        tokens = WORD_TOKEN.findall(phrase)
         known = [vectors[t] for t in tokens if t in vectors]
         if not known:
             raise ValueError(f"No embedding for {phrase!r}")
@@ -226,7 +228,7 @@ class Clara:
                     if not isinstance(raw, str):
                         raise ValueError("Expected text")
                     for phrase in keywords(raw):
-                        if not any(t in self.vectors for t in re.findall(r"[a-z0-9]+", phrase)):
+                        if not any(t in self.vectors for t in WORD_TOKEN.findall(phrase)):
                             raise ValueError("Unknown phrase")
                 except ValueError as exc:
                     event = dict(

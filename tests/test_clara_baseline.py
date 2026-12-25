@@ -1,5 +1,6 @@
 """Offline WP-11 tests. Neither language model weights nor held-out rows required."""
 
+import hashlib
 import json
 import sys
 from contextlib import nullcontext
@@ -187,6 +188,78 @@ def test_invalid_vector_artifact_is_rejected_before_loading(tmp_path):
         load_vectors(path)
 
 
+def test_compact_vectors_preserve_every_reachable_embedding(tmp_path, monkeypatch):
+    from solveflict.baselines import clara_dev
+
+    gensim = pytest.importorskip("gensim.models")
+    np = pytest.importorskip("numpy")
+    original = gensim.KeyedVectors(vector_size=300)
+    words = ["grab", "bread", "go", "to", "b2", "Bread", "go_to", "café"]
+    original.add_vectors(words, np.arange(len(words) * 300, dtype=np.float32).reshape(-1, 300))
+    path = tmp_path / "tiny.gz"
+    original.save_word2vec_format(str(path), binary=True)
+    monkeypatch.setattr(clara_dev, "VECTOR_BYTES", path.stat().st_size)
+    monkeypatch.setattr(clara_dev, "VECTOR_MD5", hashlib.md5(path.read_bytes()).hexdigest())
+
+    compact = clara_dev.load_vectors(path)
+    assert set(compact.index_to_key) == {"grab", "bread", "go", "to", "b2"}
+    for word in compact.index_to_key:
+        np.testing.assert_array_equal(compact[word], original[word])
+    outputs = [SAMPLE, 'robot.go_to("B2")']
+    assert dispersion(outputs, compact) == dispersion(outputs, original)
+
+
+def test_cli_requires_mps_placement_and_records_the_device(tmp_path, monkeypatch):
+    from solveflict.baselines import clara_dev
+
+    cfg = clara_dev.load_config("configs/default.yaml")
+    engine = Clara(Mock(), Mock(), VECTORS)
+    monkeypatch.chdir(tmp_path)
+    source = tmp_path / "source.json"
+    source.write_bytes(b"{}")
+    manifest = tmp_path / "data/sagc/splits_manifest.json"
+    manifest.parent.mkdir(parents=True)
+    digest = hashlib.sha256(source.read_bytes()).hexdigest()
+    manifest.write_text(json.dumps({"metadata": {"source_sha256": digest}}))
+    argv = ["clara_dev", "--source", str(source), "--vectors", "unused", "--device", "mps"]
+    monkeypatch.setattr(sys, "argv", argv)
+    monkeypatch.setattr(clara_dev, "load_config", lambda _: cfg)
+    monkeypatch.setattr(clara_dev, "select_examples", lambda *_: ({}, {}))
+    monkeypatch.setattr(clara_dev, "load_vectors", lambda _: VECTORS)
+    monkeypatch.setattr(clara_dev, "version", lambda _: "test")
+    mps = SimpleNamespace(get_name=lambda: "Apple M4")
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(backends=SimpleNamespace(mps=mps)))
+    model = Mock(device=SimpleNamespace(type="mps"))
+    model.generation_config.eos_token_id = 42
+    model.parameters.return_value = [Mock(device="mps:0"), Mock(device="meta")]
+    runner = Mock(return_value=SimpleNamespace(hf_model=model))
+    monkeypatch.setattr(clara_dev, "QwenRunner", runner)
+    monkeypatch.setattr(Clara, "from_runner", Mock(return_value=engine))
+
+    def fake_run(engine, manifest, source, output, seed):
+        output.mkdir(parents=True)
+        return {
+            "dev_smoke": {},
+            "epsilon": {},
+            "calibration_count": 0,
+            "calibration_retries": 0,
+            "dev_retries": 0,
+        }
+
+    run = Mock(side_effect=fake_run)
+    monkeypatch.setattr(clara_dev, "run", run)
+    with pytest.raises(RuntimeError, match="Expected all model parameters on MPS"):
+        clara_dev.main()
+    run.assert_not_called()
+    model.parameters.return_value = [Mock(device="mps:0")]
+    clara_dev.main()
+    assert runner.call_args.args[0].device == "mps"
+    summary = next(tmp_path.glob(".cache/wp11/*/summary.json"))
+    metadata = json.loads(summary.read_text())["metadata"]
+    assert metadata["parameter_devices"] == ["mps:0"]
+    assert metadata["gpu"] == "Apple M4"
+
+
 def test_saved_batch_only_retries_bad_slot():
     backend = Mock(return_value=SAMPLE)
     engine = Clara(backend, Mock(), VECTORS)
@@ -246,14 +319,31 @@ def test_actual_prompts_share_text_adapter_actions(role):
         "robot.skill_(bread)",
         "robot.skill(grab(argument))",
         "robot.grab(_ARGUMENT__)",
+        "robot.grab(<argument>)",
+        "robot.grab([argument])",
+        'robot.grab("argument")',
+        "robot.skill(grab([_ARGUMENT_]))",
     ],
 )
 def test_placeholder_is_resampled_even_if_it_can_be_embedded(invalid):
     backend = Mock(side_effect=[invalid] + [SAMPLE] * 15)
-    engine = Clara(backend, Mock(), VECTORS | {"skill": [0, 0], "argument": [0, 0]})
-    assert engine.sample("cooking", {"objects": ["bread"]}, "toast", seed=42) == [SAMPLE] * 15
+    vectors = VECTORS | {"skill": [0, 0], "argument": [2, 0]}
+    engine = Clara(backend, Mock(), vectors)
+    result = engine.predict("cooking", {"objects": ["bread"]}, "toast", seed=42, epsilon=0.1)
+    assert (result.sigma, result.retries, result.decision) == (0, 1, "execute")
     assert engine.invalid[0]["raw"] == invalid
     assert backend.call_count == 16
+    with pytest.raises(ValueError, match="placeholder"):
+        dispersion([SAMPLE, invalid], vectors)
+
+
+def test_quoted_concrete_arguments_and_wrapped_actions_still_score():
+    outputs = ['robot.grab("bread")', "robot.skill(grab(bread))", SAMPLE]
+    assert dispersion(outputs, VECTORS) == 0
+    assert keywords("robot.go_to(person wearing blue shirt)") == (
+        "go to",
+        "person wearing blue shirt",
+    )
 
 
 def test_runner_samples_only_new_tokens_and_uses_greedy_feasibility(monkeypatch):

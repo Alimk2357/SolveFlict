@@ -19,6 +19,7 @@ from solveflict.baselines.clara import (
     CONTEXT_COUNT,
     ROLES,
     SAMPLES_PER_CONTEXT,
+    WORD_TOKEN,
     Clara,
     calibration,
     dispersion,
@@ -47,7 +48,10 @@ def load_vectors(path: Path):
     vectors = KeyedVectors.load_word2vec_format(str(path), binary=True)
     if vectors.vector_size != 300:
         raise ValueError("Expected 300-dimensional embeddings")
-    return vectors
+    # Release unreachable multiword and mixed-case entries before loading Qwen.
+    # This depends only on the tokenizer, never on the evaluation vocabulary.
+    keys = (word for word in vectors.index_to_key if WORD_TOKEN.fullmatch(word))
+    return vectors.vectors_for_all(keys, allow_inference=False)
 
 
 def select_examples(manifest, source):
@@ -175,6 +179,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--source", type=Path, required=True)
     cli.add_argument("--vectors", type=Path)
+    cli.add_argument("--device", choices=("auto", "cpu", "cuda", "mps"), help="Override device map")
     cli.add_argument("--commit", help="Source commit verified by the caller")
     cli.add_argument("--check-input", action="store_true")
     cli.add_argument("--output", type=Path, default=Path(".cache/wp11"))
@@ -194,15 +199,26 @@ def main():
     import torch
 
     cfg = load_config("configs/default.yaml")
+    if opts.device:
+        cfg.models.premise_parser.device = opts.device
     vectors = load_vectors(opts.vectors)
     runner = QwenRunner(cfg.models.premise_parser)
     engine = Clara.from_runner(runner, vectors)
     device = runner.hf_model.device
+    placements = {str(p.device) for p in runner.hf_model.parameters()}
+    if opts.device == "mps" and any(d.split(":")[0] != "mps" for d in placements):
+        raise RuntimeError(f"Expected all model parameters on MPS, found {sorted(placements)}")
+    gpu = None
+    if device.type == "cuda":
+        gpu = torch.cuda.get_device_name(device)
+    elif device.type == "mps":
+        gpu = getattr(torch.backends.mps, "get_name", lambda: "Apple MPS")()
     meta = {
         "commit": opts.commit,
         "seed": cfg.seeds.torch_seed,
         "device": str(device),
-        "gpu": torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+        "parameter_devices": sorted(placements),
+        "gpu": gpu,
         "versions": {pkg: version(pkg) for pkg in ("torch", "transformers", "gensim", "numpy")},
         "batch_size": 1,
         "eos_token_id": runner.hf_model.generation_config.eos_token_id,
