@@ -1,0 +1,161 @@
+"""Synthetic checks of the WP-16 matched comparison; no test examples are read."""
+
+import json
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/aggregate_regime1.py"
+aggregate = runpy.run_path(str(SCRIPT))["aggregate"]
+
+
+def _reports():
+    protocol = {
+        "synthetic": True,
+        "seed": 42,
+        "checkpoint": "mock",
+        "freeze_sha256": None,
+        "software": {"torch": "mock"},
+        "dtype": "float16",
+        "batch_size": 1,
+        "warmup": 1,
+        "h": 15,
+    }
+    samples = [
+        ("cooking", "clear", "clear"),
+        ("cleaning", "ambiguous", "infeasible"),
+        ("massaging", "infeasible", "infeasible"),
+        ("cooking", "clear", "ambiguous"),
+    ]
+    reports = []
+    for slot in (1, 2, 3):
+        rows = []
+        for i, (role, truth, prediction) in enumerate(samples):
+            for method, scale in (("solveflict", slot), ("clara", 6), ("direct", 1)):
+                rows.append(
+                    {
+                        "id": f"mock-{i}",
+                        "role": role,
+                        "truth": truth,
+                        "method": method,
+                        "label": prediction if method == "solveflict" else truth,
+                        "cross_role_label": "clear",
+                        "gate_ms": (i + 1) * scale,
+                        "explanation_ms": 100 if method == "solveflict" else 0,
+                        "stage1_ms": 5 if method == "clara" else None,
+                    }
+                )
+        reports.append(
+            {
+                "device_id": slot,
+                "hardware": {"device_uid": f"uid-{slot}", "device_name": "same-model"},
+                "protocol": protocol.copy(),
+                "rows": rows if slot % 2 else rows[::-1],
+            }
+        )
+    return reports
+
+
+def test_gate_latency_excludes_explanations_and_uses_full_clara_time():
+    result = aggregate(_reports())
+    ratios = result["speedup"]["clara_over_solveflict"]
+    assert ratios["by_device"] == {"1": 6, "2": 3, "3": 2}
+    assert (ratios["min"], ratios["max"]) == (2, 6)
+    assert ratios["mean_of_ratios"] == pytest.approx(11 / 3)
+    assert ratios["ratio_of_means"] == pytest.approx(3)
+    methods = result["devices"]["1"]["methods"]
+    assert methods["clara"]["stage1_ms"]["mean"] == 5
+    assert methods["clara"]["gate_ms"]["mean"] == 15
+    assert methods["solveflict"]["explanation_ms"]["median"] == 100
+    assert methods["solveflict"]["gate_ms"] == pytest.approx(
+        {"mean": 2.5, "median": 2.5, "p95": 3.85}
+    )
+
+
+def test_matrices_and_transfer_keep_device_denominators_separate():
+    result = aggregate(_reports())
+    assert result["role_counts"] == {"cooking": 2, "cleaning": 1, "massaging": 1}
+    assert len(result["sample_ids"]) == 4
+    for device in result["devices"].values():
+        score = device["methods"]["solveflict"]
+        assert score["n"] == 4
+        assert score["three_class"]["confusion_matrix"] == [[1, 1, 0], [0, 0, 1], [0, 0, 1]]
+        assert score["three_class"]["macro_f1"] == pytest.approx(4 / 9)
+        assert score["binary"]["confusion_matrix"] == [[1, 1], [0, 2]]
+        assert score["binary"]["f1"] == pytest.approx({"execute": 2 / 3, "withhold": 4 / 5})
+        assert score["binary"]["macro_f1"] == pytest.approx(11 / 15)
+        assert score["cross_role"]["cooking"] == {"n": 2, "correct": 2, "accuracy": 1}
+        assert score["cross_role_accuracy"] == 0.5
+        assert score["cross_role_macro_accuracy"] == pytest.approx(1 / 3)
+        assert device["methods"]["direct"]["three_class"]["macro_f1"] == 1
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("label", "ignore"),
+        ("cross_role_label", None),
+        ("gate_ms", float("nan")),
+        ("gate_ms", 0),
+        ("explanation_ms", -1),
+        ("stage1_ms", 1),
+        ("role", "invalid"),
+        ("truth", "infeasible"),
+        ("id", "other"),
+    ],
+)
+def test_invalid_or_unmatched_rows_rejected(field, value):
+    reports = _reports()
+    reports[0]["rows"][0][field] = value
+    with pytest.raises(ValueError):
+        aggregate(reports)
+
+
+def test_incomplete_or_unmatched_logs_rejected():
+    reports = _reports()
+    with pytest.raises(ValueError, match="three"):
+        aggregate(reports[:2])
+    reports[1]["protocol"]["dtype"] = "bfloat16"
+    with pytest.raises(ValueError, match="protocol"):
+        aggregate(reports)
+    reports = _reports()
+    reports[1]["hardware"]["device_uid"] = "uid-1"
+    with pytest.raises(ValueError, match="duplicate hardware"):
+        aggregate(reports)
+    reports = _reports()
+    reports[2]["rows"].pop()
+    with pytest.raises(ValueError, match="Missing method"):
+        aggregate(reports)
+    reports[2]["rows"].pop()
+    reports[2]["rows"].pop()
+    with pytest.raises(ValueError, match="Unmatched sample IDs"):
+        aggregate(reports)
+    reports[2]["rows"].append(reports[2]["rows"][0])
+    with pytest.raises(ValueError, match="Duplicate"):
+        aggregate(reports)
+
+
+def test_non_synthetic_protocol_requires_freeze_and_full_counts():
+    reports = _reports()
+    for report in reports:
+        report["protocol"]["synthetic"] = False
+    with pytest.raises(ValueError, match="freeze"):
+        aggregate(reports)
+    for report in reports:
+        report["protocol"]["freeze_sha256"] = "a" * 64
+    with pytest.raises(ValueError, match="50 samples"):
+        aggregate(reports)
+
+
+def test_cli(tmp_path):
+    paths = []
+    for report in _reports():
+        path = tmp_path / f"device_{report['device_id']}_timing.json"
+        path.write_text(json.dumps(report), encoding="utf-8")
+        paths.append(path)
+    output = tmp_path / "synthetic" / "summary.json"
+    subprocess.run([sys.executable, SCRIPT, *paths, "--output", output], check=True)
+    assert json.loads(output.read_text("utf-8")) == aggregate(_reports())
