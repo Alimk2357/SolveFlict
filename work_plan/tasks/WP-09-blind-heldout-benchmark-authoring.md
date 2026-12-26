@@ -62,6 +62,9 @@ Construct the locked 100-episode Core Regime 2 held-out benchmark (`SolveFlict-B
 
 ## 5. Definition of Done & Verification Checklist
 
-- [ ] Exactly `100` episodes (`20` per split, `60` paired counterfactuals) + offline IK / scripted validity verification logs completed on branch `data/wp09-heldout-benchmark` by **2026-12-19**.
-- [ ] Run `scripts/verify_heldout_scenes.py --dry-run` confirming 100/100 valid schemas, 60 paired links to the 20 bases, visibility in `agentview` FOV, and zero overlap with $\mathcal{D}_{\text{val}}/\mathcal{D}_{\text{cal}}$.
-- [ ] Draft PR opened cleanly with **only Kerem** having write/read access to `author_key_private.json` until `WP-10` freeze.
+- [x] Exactly `100` episodes (`20` per split, `60` paired counterfactuals) + offline IK / scripted validity verification logs completed on branch `data/wp09-heldout-benchmark` by **2026-12-19**.
+- [x] Run `scripts/verify_heldout_scenes.py --dry-run` confirming 100/100 valid schemas, 60 paired links to the 20 bases, visibility in `agentview` FOV, and zero overlap with $\mathcal{D}_{\text{val}}/\mathcal{D}_{\text{cal}}$.
+- [x] Draft PR opened cleanly with **only Kerem** having write/read access to `author_key_private.json` until `WP-10` freeze.
+
+Draft implementation: [PR #27](https://github.com/Alimk2357/SolveFlict/pull/27).
+Private key remains local; review/merge stays held for WP-10 and WP-13.
