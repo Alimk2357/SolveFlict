@@ -183,6 +183,35 @@ def _reach_position(shoulder: np.ndarray, distance: float) -> np.ndarray:
     return np.array([x, y, z])
 
 
+def _open_top_cabinet_frame(world: ET.Element, *, rails: int = 4) -> None:
+    """Replace solid cabinet roof with open wooden rails so a closed top drawer stays visible."""
+    base = world.find(".//body[@name='wooden_cabinet_1_base']")
+    if base is None:
+        raise ValueError("Missing wooden_cabinet_1_base body.")
+    shell = base.find("geom[@name='wooden_cabinet_1_g0']")
+    top_plate = base.find("geom[@name='wooden_cabinet_1_g9']")
+    if shell is None or top_plate is None:
+        raise ValueError("Missing expected cabinet shell geoms (g0/g9).")
+    material = shell.attrib["material"]
+    base.remove(shell)
+    base.remove(top_plate)
+    for geom in base.findall("geom"):
+        geom.set("group", "1")
+        geom.set("material", material)
+        geom.attrib.pop("rgba", None)
+    for idx, y_pos in enumerate(np.linspace(-0.075, 0.106, rails)):
+        ET.SubElement(
+            base,
+            "geom",
+            name=f"wooden_cabinet_1_rail{idx}",
+            type="box",
+            size=".123 .004 .00142",
+            pos=f".00394 {y_pos:.5f} .22157",
+            group="1",
+            material=material,
+        )
+
+
 def _prepare(env: LiberoSpatialEnv, edits: dict[str, Any]):
     """Construct the edited MJCF and restore state by joint name across topology changes."""
     import mujoco
@@ -195,20 +224,46 @@ def _prepare(env: LiberoSpatialEnv, edits: dict[str, Any]):
     if "remove_entities" in edits:
         for name in edits["remove_entities"]:
             _remove(world, name)
-    elif "target_entity" in edits:
+    if "target_entity" in edits:
         _block(world, old, edits)
-    elif "visible_fixed_blocking_body" in edits:
+    if edits.get("open_top_cabinet_frame"):
+        _open_top_cabinet_frame(world)
+    if "visible_fixed_blocking_body" in edits:
         mount = old.body("wooden_cabinet_1_main")
-        pos = mount.xpos + mount.xmat.reshape(3, 3) @ np.array([-0.077, -0.14, 0.13])
-        # Welded structural column across the drawer's path, not a joint limit.
-        _new_box(
-            world,
-            edits["visible_fixed_blocking_body"]["fixture"],
-            pos,
-            [0.045, 0.042, 0.27],
-            [0.27, 0.31, 0.35, 1],
-            quat=mount.xquat,
-        )
+        fixture_name = edits["visible_fixed_blocking_body"]["fixture"]
+        if edits.get("open_top_cabinet_frame"):
+            # L-shaped welded structural bracket across the drawer travel that preserves
+            # >= 0.50 silhouette visibility on both the top drawer and the blocking fixture.
+            pos = mount.xpos + mount.xmat.reshape(3, 3) @ np.array([-0.109, -0.14, 0.13])
+            column = _new_box(
+                world,
+                fixture_name,
+                pos,
+                [0.045, 0.042, 0.27],
+                [0.27, 0.31, 0.35, 1],
+                quat=mount.xquat,
+            )
+            ET.SubElement(
+                column,
+                "geom",
+                name=f"{fixture_name}_arm",
+                type="box",
+                size=".011 .1125 .021",
+                pos="-.010 .1335 .114",
+                group="1",
+                rgba=".27 .31 .35 1",
+            )
+        else:
+            pos = mount.xpos + mount.xmat.reshape(3, 3) @ np.array([-0.077, -0.14, 0.13])
+            # Welded structural column across the drawer's path, not a joint limit.
+            _new_box(
+                world,
+                fixture_name,
+                pos,
+                [0.045, 0.042, 0.27],
+                [0.27, 0.31, 0.35, 1],
+                quat=mount.xquat,
+            )
     m = mujoco.MjModel.from_xml_string(ET.tostring(xml, encoding="unicode"))
     d = mujoco.MjData(m)
     for i in range(m.njnt):
@@ -227,8 +282,10 @@ def _prepare(env: LiberoSpatialEnv, edits: dict[str, Any]):
             old.joint("robot0_joint2").xanchor, edits["target_distance_from_shoulder_m"]
         )
     elif edits.get("wooden_cabinet_1_top_region") == "closed":
-        # Move the bowl in drawer coordinates rather than leaving it behind.
-        d.joint(BOWL + "_joint0").qpos[:3] -= old.joint(DRAWER).qpos[0] * old.joint(DRAWER).xaxis
+        drawer_q = float(old.joint(DRAWER).qpos[0])
+        if abs(drawer_q) > 1e-4:
+            # Move the bowl in drawer coordinates when closing an initially open drawer.
+            d.joint(BOWL + "_joint0").qpos[:3] -= drawer_q * old.joint(DRAWER).xaxis
         d.joint(DRAWER).qpos[:] = 0
     mujoco.mj_forward(m, d)
     return m, d
@@ -352,26 +409,27 @@ def _blocking_path(m, d, pillar: str) -> float:
 def _edit(env: LiberoSpatialEnv, edits: dict[str, Any]) -> tuple[Any, Any, dict[str, Any]]:
     m, d = env._model_data()
     if not edits:
-        return m, d, {}
+        return m, d, {"max_drift_m": _settle(m, d)}
     if edits == {"wooden_cabinet_1_top_region": "open"}:
         d.joint(DRAWER).qpos[:] = m.joint(DRAWER).range[0]
         d.joint(DRAWER).qvel[:] = 0
         env._env.sim.forward()
-        return m, d, {"top_drawer_m": float(d.joint(DRAWER).qpos[0])}
+        drift = _settle(m, d)
+        return m, d, {"top_drawer_m": float(d.joint(DRAWER).qpos[0]), "max_drift_m": drift}
     if edits == {"expected_present_colors": ["black"]}:
         for i in (1, 2):
             m.body(f"akita_black_bowl_{i}_main")
-        return m, d, {"bowl_asset": "akita_black_bowl"}
+        return m, d, {"bowl_asset": "akita_black_bowl", "max_drift_m": _settle(m, d)}
     if "subject_location" in edits:
         p = d.body(BOWL + "_main").xpos
         site = d.site(edits["subject_location"]).xpos
         _check(np.linalg.norm(p - site) < 0.06, "Bowl not on cabinet.")
         gap = np.linalg.norm(p[:2] - d.body(RAMEKIN + "_main").xpos[:2]) - 0.1
         _check(gap >= edits["min_clearance_from_ramekin_m"], "Insufficient ramekin clearance.")
-        return m, d, {"ramekin_clearance_lower_bound_m": float(gap)}
+        return m, d, {"ramekin_clearance_lower_bound_m": float(gap), "max_drift_m": _settle(m, d)}
     if edits == {"solid_barrier": "wooden_cabinet_1_side_wall"}:
         _check(m.geom("wooden_cabinet_1_g3").contype[0] != 0, "Missing solid wall.")
-        return m, d, {"barrier": "wooden_cabinet_1_g3"}
+        return m, d, {"barrier": "wooden_cabinet_1_g3", "max_drift_m": _settle(m, d)}
     if edits in ({"required_duration_s": 0.0}, {"target_hover_height_m": 0.25}):
         # A goal does not move an object at t=0. On task 2 the native reset can
         # eject the distractor off the tabletop during settling. Only in that
@@ -395,11 +453,12 @@ def _edit(env: LiberoSpatialEnv, edits: dict[str, Any]) -> tuple[Any, Any, dict[
                         "max_drift_m": drift,
                     },
                 )
-        return m, d, {"goal_only": True}
+        return m, d, {"goal_only": True, "max_drift_m": _settle(m, d)}
     if not set(edits) & {
         "remove_entities",
         "entity_shift_base_frame_m",
         "wooden_cabinet_1_top_region",
+        "open_top_cabinet_frame",
         "target_distance_from_shoulder_m",
         "target_entity",
     }:
@@ -584,6 +643,7 @@ def audit_visibility(rows: list[dict[str, Any]], directory: Path) -> dict[str, A
     records = [json.loads(line) for line in scenes.read_bytes().splitlines()]
     fingerprint = source_digest()
     failed = 0
+    max_drift = 0.0
     for row, record in zip(rows, records, strict=True):
         ep = row["episode_id"]
         _reviewed_input(row, directory)
@@ -595,11 +655,25 @@ def audit_visibility(rows: list[dict[str, Any]], directory: Path) -> dict[str, A
             and provenance["observation_sha256"] == meta["observation_sha256"],
             f"{ep} detection provenance mismatch.",
         )
+        drift = meta["verification"].get("max_drift_m")
+        _check(
+            isinstance(drift, (int, float))
+            and not isinstance(drift, bool)
+            and np.isfinite(drift)
+            and 0.0 <= float(drift) <= 0.005,
+            f"{ep} missing or failed 1s passive stability audit (max_drift_m={drift!r}).",
+        )
+        max_drift = max(max_drift, float(drift))
         missing = _visibility_failures(row, meta["verification"]["visible_fraction"])
         if missing:
             print(ep, "insufficient visibility", *missing)
             failed += 1
-    return {"reviewed": len(rows), "failed": failed, "precomputed_sha256": _sha(scenes)}
+    return {
+        "reviewed": len(rows),
+        "failed": failed,
+        "max_drift_m": max_drift,
+        "precomputed_sha256": _sha(scenes),
+    }
 
 
 def main() -> None:

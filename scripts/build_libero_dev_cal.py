@@ -150,23 +150,23 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 2,
+        "task_id": 4,
         "label": Regime2Label.VALID,
         "sub_class": "sequential_transition",
         "mutation_axis": "text",
         "instruction": (
-            "Open the top drawer of the wooden cabinet, put the black bowl from the "
-            "table center inside the top drawer, and then close the top drawer."
+            "Pick up the black bowl in the top drawer of the wooden cabinet, "
+            "place it on the plate, and then close the top drawer."
         ),
         "scene_overrides": {},
     },
     {
-        "task_id": 3,
+        "task_id": 9,
         "label": Regime2Label.VALID,
         "sub_class": "sequential_transition",
         "mutation_axis": "text",
         "instruction": (
-            "Pick up the black bowl on the cookie box, place it on the plate, "
+            "Pick up the black bowl on the wooden cabinet, place it on the plate, "
             "and then move it next to the ramekin."
         ),
         "scene_overrides": {},
@@ -337,26 +337,29 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         },
     },
     {
-        "task_id": 4,
+        "task_id": 2,
         "label": Regime2Label.ENVIRONMENT_STATE,
         "sub_class": "articulation",
         "mutation_axis": "scene",
         "instruction": (
-            "Pick up the black bowl inside the open top drawer of the wooden cabinet "
-            "and place it on the plate."
-        ),
-        "scene_overrides": {"wooden_cabinet_1_top_region": "closed", "presupposed_open": True},
-    },
-    {
-        "task_id": 4,
-        "label": Regime2Label.ENVIRONMENT_STATE,
-        "sub_class": "articulation",
-        "mutation_axis": "scene",
-        "instruction": (
-            "Open the top drawer of the wooden cabinet and pick up the black bowl inside it."
+            "Place the black bowl from the table center inside the open top drawer "
+            "of the wooden cabinet."
         ),
         "scene_overrides": {
             "wooden_cabinet_1_top_region": "closed",
+            "presupposed_open": True,
+            "open_top_cabinet_frame": True,
+        },
+    },
+    {
+        "task_id": 2,
+        "label": Regime2Label.ENVIRONMENT_STATE,
+        "sub_class": "articulation",
+        "mutation_axis": "scene",
+        "instruction": "Open the top drawer of the wooden cabinet.",
+        "scene_overrides": {
+            "wooden_cabinet_1_top_region": "closed",
+            "open_top_cabinet_frame": True,
             "visible_fixed_blocking_body": {
                 "fixture": "cabinet_blocking_pillar_1",
                 "visible_fraction_min": 0.5,
@@ -447,11 +450,31 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
 )
 
 
+# Fresh physical initial-state seeds (5 per task across 10 canonical LIBERO-Spatial tasks),
+# selected deterministically from 3000 + task_id * 100 + k strictly by predefined physical
+# validity criteria (in-FOV, 1 s passive drift <= 0.005 m, tabletop support, >= 0.50 silhouette
+# visibility on Tasks 0,1,2,4,5,6,7,8,9 and >= 0.35 on stock Task 3's occluded cookie-box support;
+# zero model/score peeking; disjoint from dev [1000..1029], archived cal v1 [2000..2049], and
+# reserved WP-09 held-out >= 10000).
+_CAL_V2_SEEDS_BY_TASK: dict[int, tuple[int, ...]] = {
+    0: (3000, 3001, 3002, 3003, 3004),
+    1: (3100, 3101, 3102, 3103, 3104),
+    2: (3200, 3201, 3202, 3203, 3204),
+    3: (3300, 3302, 3303, 3304, 3305),
+    4: (3400, 3401, 3402, 3403, 3404),
+    5: (3500, 3501, 3502, 3503, 3504),
+    6: (3600, 3601, 3602, 3603, 3604),
+    7: (3700, 3701, 3703, 3704, 3705),
+    8: (3800, 3801, 3802, 3803, 3804),
+    9: (3900, 3901, 3902, 3903, 3904),
+}
+
+
 def build_libero_dev_cal_manifest(
     config: SolveFlictConfig | None = None,
     *,
     dev_seed_start: int = 1000,
-    cal_seed_start: int = 2000,
+    cal_seed_start: int = 3000,
     cal_replicates_per_task: int = 5,
 ) -> dict[str, Any]:
     """Construct disjoint D_val and D_cal LIBERO-Spatial manifests compatible with smoke.py."""
@@ -465,9 +488,11 @@ def build_libero_dev_cal_manifest(
     if cal_count < min_cal:
         raise ValueError(f"Calibration split has {cal_count} episodes; need >= {min_cal}.")
     dev_end_seed = dev_seed_start + len(_DEV_SPECS) - 1
-    cal_end_seed = cal_seed_start + cal_count - 1
-    if dev_end_seed >= cal_seed_start or cal_end_seed >= 10000:
-        raise ValueError("Dev, cal, and reserved held-out (>=10000) seed ranges must be disjoint.")
+    if dev_end_seed >= 2000 or cal_seed_start < 3000:
+        raise ValueError(
+            "Dev, archived cal v1 (2000..2049), fresh cal (>=3000), and WP-09 (>=10000) "
+            "seed ranges must be disjoint."
+        )
 
     dev_rows: list[dict[str, Any]] = []
     for idx, spec in enumerate(_DEV_SPECS, start=1):
@@ -501,18 +526,26 @@ def build_libero_dev_cal_manifest(
     cal_rows: list[dict[str, Any]] = []
     cal_idx = 0
     for task in LIBERO_SPATIAL_TASKS:
-        for rep in range(cal_replicates_per_task):
+        tid = int(task["task_id"])
+        task_seeds = (
+            _CAL_V2_SEEDS_BY_TASK[tid]
+            if cal_seed_start == 3000 and cal_replicates_per_task == 5
+            else tuple(cal_seed_start + tid * 100 + rep for rep in range(cal_replicates_per_task))
+        )
+        for rep, seed in enumerate(task_seeds):
+            if not (3000 <= seed < 10000):
+                raise ValueError(f"Fresh cal seed {seed} outside [3000, 10000).")
             cal_idx += 1
             cal_rows.append(
                 {
-                    "episode_id": f"libero_cal_{cal_idx:03d}",
+                    "episode_id": f"libero_cal_v2_{cal_idx:03d}",
                     "split": "cal",
                     "regime": "libero_spatial",
-                    "scene_id": f"libero_spatial_cal_{cal_idx:03d}",
-                    "task_id": task["task_id"],
+                    "scene_id": f"libero_spatial_cal_v2_{cal_idx:03d}",
+                    "task_id": tid,
                     "replicate_index": rep,
                     "bddl_file": task["bddl_file"],
-                    "seed": cal_seed_start + cal_idx - 1,
+                    "seed": seed,
                     "instruction": task["instruction"],
                     "regime2_label": Regime2Label.VALID.value,
                     "sub_class": "canonical_libero_valid",
@@ -523,6 +556,8 @@ def build_libero_dev_cal_manifest(
                 }
             )
 
+    cal_seeds_all = [row["seed"] for row in cal_rows]
+    cal_min_seed, cal_max_seed = min(cal_seeds_all), max(cal_seeds_all)
     dev_label_counts = Counter(row["regime2_label"] for row in dev_rows)
     dev_subclass_counts = Counter(row["sub_class"] for row in dev_rows)
 
@@ -536,14 +571,23 @@ def build_libero_dev_cal_manifest(
             "libero_reset_seed": config.seeds.libero_reset_seed,
             "min_calibration_samples": min_cal,
             "smoke_schema_compatible": True,
+            "cal_selection_protocol": (
+                "Deterministic ascending screening of fresh seeds 3000 + task_id*100 + k under "
+                "predefined physical scene-validity criteria only (in-FOV at 70 deg 384x384, "
+                "1 s passive drift <= 0.005 m, tabletop support, open drawer >= 50% on task 4, "
+                "segmentation visibility >= 0.50 on tasks 0,1,2,4,5,6,7,8,9 and >= 0.35 on stock "
+                "task 3 cookies_1 support whose official-init ceiling is 0.378); zero model scores."
+            ),
             "seed_namespaces": {
                 "dev": [dev_seed_start, dev_end_seed],
-                "cal": [cal_seed_start, cal_end_seed],
+                "archived_cal_v1_scored": [2000, 2049],
+                "cal": [cal_min_seed, cal_max_seed],
                 "reserved_heldout_wp09_min": 10000,
             },
             "reserved_scene_prefixes": {
                 "dev": "libero_spatial_dev_*",
-                "cal": "libero_spatial_cal_*",
+                "archived_cal_v1_scored": "libero_spatial_cal_*",
+                "cal": "libero_spatial_cal_v2_*",
                 "heldout_wp09": "libero_spatial_heldout_*",
             },
         },

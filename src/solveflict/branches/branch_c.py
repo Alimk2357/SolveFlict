@@ -312,7 +312,11 @@ def _allowed_verbs_for_role(role_action_set: Sequence[str]) -> set[str]:
 
 
 def _action_supported_by_role(
-    action: str, allowed_verbs: set[str], *, target_object: str | None = None
+    action: str,
+    allowed_verbs: set[str],
+    *,
+    target_object: str | None = None,
+    source_phrase: str = "",
 ) -> bool:
     norm = action.strip().lower()
     if norm in allowed_verbs:
@@ -324,7 +328,11 @@ def _action_supported_by_role(
     if " ".join(words) in allowed_verbs:
         return True
     if words == ["go"] and "go to" in allowed_verbs:
-        return not re.match(r"^for\b", (target_object or "").strip(), re.IGNORECASE)
+        if re.match(r"^for\b", (target_object or "").strip(), re.IGNORECASE):
+            return False
+        if re.search(r"\bgo\s+for\b", source_phrase, re.IGNORECASE):
+            return False
+        return True
     if words[0] in allowed_verbs:
         return True
     if len(words) >= 2 and " ".join(words[:2]) in allowed_verbs:
@@ -348,8 +356,8 @@ def _action_supported_by_role(
             if "massage" in words:
                 return True
             if target_object is not None:
-                target_words = re.findall(r"[a-z]+", target_object.lower())
-                if "massage" in target_words:
+                ref = parse_referring_expression(target_object)
+                if bool(ref.head_stems) and ref.head_stems[-1] == "massage":
                     return True
     return False
 
@@ -965,7 +973,10 @@ class BranchCVerifier:
             if item.polarity == Polarity.NEGATED or item.action == "state":
                 continue
             if not _action_supported_by_role(
-                item.action, allowed, target_object=item.target_object
+                item.action,
+                allowed,
+                target_object=item.target_object,
+                source_phrase=item.source_phrase,
             ):
                 cited = (item.target_object,) if item.target_object is not None else (item.action,)
                 return BranchEvaluation(

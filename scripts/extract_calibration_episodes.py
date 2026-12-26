@@ -99,10 +99,14 @@ def load_and_validate_sagc_inputs(
     cal_rows: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
 
-    for split_name, target_list in (("dev", dev_rows), ("cal", cal_rows)):
-        rows = manifest.get("splits", {}).get(split_name, [])
+    cal_manifest_key = "cal_v2" if "cal_v2" in manifest.get("splits", {}) else "cal"
+    for split_name, manifest_key, target_list in (
+        ("dev", "dev", dev_rows),
+        ("cal", cal_manifest_key, cal_rows),
+    ):
+        rows = manifest.get("splits", {}).get(manifest_key, [])
         if not rows:
-            raise ValueError(f"SaGC manifest {manifest_path} has empty splits.{split_name}.")
+            raise ValueError(f"SaGC manifest {manifest_path} has empty splits.{manifest_key}.")
         for row in rows:
             ex_id = str(row["example_id"])
             scene_id = str(row["scene_id"])
@@ -145,10 +149,15 @@ def load_and_validate_sagc_inputs(
                 }
             )
 
+    unique_cal_role_goals = {
+        (r["role"], " ".join(str(r["record"]["goal"]).strip().lower().split())) for r in cal_rows
+    }
     summary = {
         "regime": "regime1_sagc",
+        "cal_manifest_split": cal_manifest_key,
         "dev_count": len(dev_rows),
         "cal_count": len(cal_rows),
+        "cal_unique_role_goal_count": len(unique_cal_role_goals),
         "dev_scenes": sorted({r["scene_id"] for r in dev_rows}),
         "cal_scenes": sorted({r["scene_id"] for r in cal_rows}),
     }

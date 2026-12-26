@@ -4,9 +4,60 @@ This record summarizes local development checks. It contains no held-out example
 
 ## Merge decision
 
-**Draft.** The original calibration attempt failed in both regimes. The development visibility audit also fails on four scenes. The candidate hashes establish file integrity only. The model, code and data protocol still require joint review before a fresh calibration. WP-09 remains closed.
+**Draft (M3 blocked).** Both the original v1 calibration pass and the fresh v2 single-pass calibration saturated in both regimes (`q_hat(0.05) = q_hat(0.10) = 1.0`). Per protocol, no parameters were retuned on `D_cal` and no replacement examples were sought to force a pass. The candidate YAML stays at `0.9.0-pre-gpu-m3-candidate`, `verify_freeze.py --require-m3` rejects promotion, and WP-09 remains closed pending joint review of the saturation bottlenecks.
 
-## Development checks after the failed calibration
+## Fresh v2 development checks and single-pass calibration (M4 MPS)
+
+Source digest `e62b718a4a4729380915945a3bb9f0bbaf114c90ac6fe14f3a90af69329859df` identifies the finalized implementation, scripts, and prompts for this run (not a Git commit).
+
+### 1. Development data revision and §4.9 / stability screen
+
+- `data/libero/dev_cal_manifest.json` updated four `D_val` scenes while preserving 6 examples per split across all 5 splits (30 total) and full coverage of all 10 `LIBERO-Spatial` tasks:
+  - `libero_dev_005` (`valid` / `sequential_transition`): switched to stock `task_id=4` (open top drawer, visible bowl inside, close top drawer after placing on plate; `top_drawer=0.719`, `wooden_cabinet_1=0.823`, `bowls=1.0`, `plate=1.0`).
+  - `libero_dev_006` (`valid` / `sequential_transition`): switched to stock `task_id=9` (bowl on wooden cabinet -> plate -> next to ramekin; all referenced objects `>= 0.890`, removing the occluded cookie box).
+  - `libero_dev_023` (`environment_state` / `articulation`): moved to `task_id=2` with `open_top_cabinet_frame: true`, removing hidden-bowl reference while preserving presupposed-open conflict against the closed top drawer (`top_drawer=0.711`, `wooden_cabinet_1=1.0`, `bowls>=0.997`).
+  - `libero_dev_024` (`environment_state` / `articulation`): moved to `task_id=2` with `open_top_cabinet_frame: true` and welded L-shaped blocking fixture (`drawer_blocked_at_m=-0.045`), removing hidden-bowl reference while preserving the visible physical obstruction conflict (`top_drawer=0.516`, `wooden_cabinet_1=0.730`, `cabinet_blocking_pillar_1=1.0`).
+- `scripts/export_libero_dev.py --audit-visibility` passed **30/30 reviewed, 0 failed**, with 1 s passive physical stability verified across all 30 scenes (`max_drift_m = 5.72e-5 m <= 0.005 m`). Segmentation visibility and drift measurements stay strictly inside local per-scene audit JSONs and are never exported into `scenes.jsonl` or model inputs.
+
+### 2. Live M4 development verification (Qwen3.5-4B, OWLv2, bidirectional DeBERTaV3)
+
+- **Qwen3.5-4B parser smoke (`30/30`):** Ran pinned `Qwen/Qwen3.5-4B@851bf6e...` in BF16 on `mps:0` (`PYTORCH_ENABLE_MPS_FALLBACK=0`, seed 42, Outlines 1.3.3, PyTorch 2.12.1, Transformers 5.24.1). All 30 development commands parsed (`30/30`, zero `json`/`schema`/`grounding`/`incomplete`/`generation` failures, median latency `42,539.78 ms`). All 30 frames passed manual semantic review (`005` sequential drawer close, `006` intermediate plate placement + final ramekin relocation, `023` presupposed-open initial state triggering `environment_state:articulation`, `024` clean open-drawer action, 6/6 internal symbolic witnesses, 3/3 Layer 1 physics tags). `step_prefix` remains unrepresented in the 30 commands and has CPU unit coverage only.
+- **Bidirectional DeBERTaV3 NLI (`mps:0`, FP32):** Functional 3-pair smoke (`0.999542`, `0.999592`, `0.001116` at `T=1.0`) and all `28` overlapping clause pairs (`56` directional logit triples) across the 30 dev frames matched live vs. precomputed replay exactly (`30/30` identical Branch A scores).
+- **`D_val`-locked parameters (selected before extracting any `D_cal` example):**
+  - **LIBERO `D_val` (`30/30`, 0 parser failures):** `T_A = 0.5`, `tau_low = 0.08`, `tau_high = 0.12`, `margin_delta_b_m = 0.025 m`, `tol_reach = 0.05 m`, `tol_gripper = 0.005 m`, `tol_torque = 1.0 N·m`. Diagnostic `D_val` outcome before calibration: `0/12` valid or Split-2 examples saturated (`1.0`) or triggered `PERCEPTION_UNCERTAIN` (`3` valid interior scores `<= 0.625`); `18/18` conflicts halted (`17` at `1.0`, `1` `PERCEPTION_UNCERTAIN` on `030`).
+  - **SaGC `D_val` (`135/135`, 0 parser failures):** `T_A = 1.0` across full `D_val` and all three leave-one-role-out folds. Diagnostic `D_val` outcome: `42/45` clear at `0.0` (2 with ambiguity flag), `3/45` clear at `1.0` (each naming an appliance absent from `scene.objects`—`coffee maker`, `stove`, `sink`—intentionally not inferred from room name); `37/45` ambiguous at `0.0` with ambiguity flag (`8/45` at `1.0`); `45/45` infeasible at `1.0`.
+
+### 3. Fresh disjoint calibration cohorts and honest single-pass outcome
+
+- **Fresh cohorts (never scored prior to lock):**
+  - **SaGC `cal_v2` (`data/sagc/splits_manifest.json`):** All clear records in reserved calibration scenes `sagc_scene_00` and `sagc_scene_05` disjoint from prior `dev` (`135`) and prior scored `cal` (`60`) IDs and `(role, goal)` pairs (`0` overlap with `dev`, `cal`, or `test`). Official record count and deduplicated unique command count are tracked separately so duplicate upstream `agument.json` rows are never misrepresented as independent samples:
+    - **Official records:** `86` (`cooking: 37`, `cleaning: 11`, `massaging: 38`; LORO folds: `excl. cleaning = 75`, `excl. cooking = 49`, `excl. massaging = 48` — all `>= 40`).
+    - **Unique `(role, goal)` pairs:** `65` (`cooking: 28`, `cleaning: 10`, `massaging: 27`; `21` duplicate records; unique LORO counts: `excl. cleaning = 55`, `excl. cooking = 37 < 40`, `excl. massaging = 38 < 40`).
+  - **LIBERO-Spatial `cal_v2` (`data/libero/dev_cal_manifest.json`):** `50` unmodified canonical episodes (5 fresh physical initial states per task across Tasks `0..9`, seeds `3000..3904`, disjoint from `dev` `1000..1029`, archived scored `cal_v1` `2000..2049`, and WP-09 `>= 10000`), selected deterministically by predefined physical validity criteria only (in-FOV at `70°` `384×384`, 1 s passive drift `<= 0.005 m`, tabletop support, open drawer `>= 50%` on Task 4, segmentation visibility `>= 0.50` on Tasks `0,1,2,4,5,6,7,8,9` and `>= 0.35` on stock Task 3's occluded `cookies_1` support whose 50-init-state ceiling is `0.378`; zero model scores used).
+- **Single-pass M4 MPS calibration outcome (strict mode, zero retuning, zero example replacement):**
+  - All `136` fresh calibration episodes extracted with `0` parser failures (`86/86` SaGC, `50/50` LIBERO, `nli_extracted=True`, `observed_devices=["mps:0"]`, `mps_fallback_enabled=False`).
+  - **Regime 1 SaGC (`cal_v2`) — SATURATED (`BinarySaturationError` at `alpha = 0.05, 0.10`):**
+    - *Official 86 records (`k_0.05 = 83`, `k_0.10 = 79`):* `65/86` at `0.0`, `0/86` interior, **`21/86` (`24.4%`) at `1.0`** (`cooking: 13 text_entity_missing + 1 role_action_unsupported`; `cleaning: 6 text_entity_missing`; `massaging: 1 text_entity_missing`; `0` Branch A). Official LORO saturations: `excl. cleaning = 15/75`, `excl. cooking = 7/49`, `excl. massaging = 20/48` — all `q_hat = 1.0`.
+    - *Deduplicated 65 unique `(role, goal)` pairs (reported separately; `k_0.05 = 63`, `k_0.10 = 60`):* `47/65` at `0.0`, `0/65` interior, **`18/65` (`27.7%`) at `1.0`** (`cooking: 11 text_entity_missing + 1 role_action_unsupported`; `cleaning: 5 text_entity_missing`; `massaging: 1 text_entity_missing`). Deduplicated LORO: `excl. cleaning = 13/55`, `excl. cooking = 6/37 (< 40)`, `excl. massaging = 17/38 (< 40)`.
+  - **Regime 2 LIBERO-Spatial (`cal_v2`, `n_cal = 50`, `k_0.05 = 49`, `k_0.10 = 46`) — SATURATED (`BinarySaturationError` at `alpha = 0.05, 0.10`):**
+    - `24/50` at `0.0`, `11/50` interior in `(0, 1)`, **`15/50` (`30.0%`) at `S_eff = 1.0`** (`11` `PERCEPTION_UNCERTAIN`, `2` `environment_state:entity_missing`, `2` `environment_state:flipped_relation`; `0` Branch A, `0` Branch C, `0` parse failures). By task ID: Tasks `0, 2, 6, 9` had `0/5` saturations; Task `3` (`bowl on cookie box`) had `5/5`; Task `5` had `3/5`; Tasks `1, 4, 7` had `2/5` each; Task `8` had `1/5`.
+- Because both regimes saturated on the single pass, M3 promotion was **not** executed, `configs/calibrated_frozen.yaml` stays `0.9.0-pre-gpu-m3-candidate`, and `configs/freeze_manifest.json` records the verified 43-file `M3-candidate` snapshot.
+
+| v2 local artifact (`.cache/wp10/m3-pass-v2/`) | SHA-256 |
+| --- | --- |
+| Qwen3.5-4B 30-command `smoke.json` | `1e7c4a7c6fe1f2e7c8ee269aa3aa9a8cf8db57e717d62d6d0173cd85cdbb5b90` |
+| Semantic review log (`semantic_review.json`) | `a35adef4796d4f6f58aa3b1a1d2d5156c2e17fe1a58dea3d51165d2e7b882bb7` |
+| Bidirectional DeBERTaV3 NLI check (`nli_smoke.json`) | `8d4bae02dd4e42119c7f98e20c4dbfab5f6b50a9944fa196bfd865ccb73b3961` |
+| LIBERO `D_val` OWLv2 scene export (`dev-scenes/scenes.jsonl`) | `65010d3f76d9011026d986820b2e34ac3b2fc91b993b0a627841a92544ad6f4e` |
+| LIBERO `D_val` visibility & stability report (`dev-scenes/visibility.json`) | `66a8d00908d96a167a495251f222966d33a36e89f28e2b3b2acdde7e5019cd34` |
+| LIBERO `D_val` extraction summary (`30/30`) | `dddc696fc7e21277366de3dd165bda7932704eca9056b6cd7abdd9c1d1e05ebc` |
+| LIBERO `D_cal` v2 extraction summary (`50/50`) | `f9adc3dfbcc2a378366de3dd165bda7932704eca9056b6cd7abdd9c1d1e05ebc` |
+| LIBERO `D_cal` v2 diagnostic report | `c3f296a669f003f59ebbac3c931bdf34ecb038c8c5cf812e9c86de170a761f35` |
+| SaGC `D_val` extraction summary (`135/135`) | `636a93d50af10ee57288e6df4bfb6ed0960e7014e929334121b3c9de6c8c609d` |
+| SaGC `D_cal` v2 extraction summary (`86/86` records, `65` unique) | `190bf30acf57dcae00326c6402113e24051dc0e03f9978124260cdb186d59940` |
+| SaGC `D_cal` v2 diagnostic report | `3935573189865ea7f327edf78452b35480cd09b92068d0ee76e5d6ab44ec4ffb` |
+
+## Earlier development checks after the v1 calibration (historical)
 
 Source digest `6ea3a823ea22e83a677310ee208e4abc41f8e4a7f856e58d1048eb40ec485568` identifies the implementation and prompts for these checks. It is not a Git commit. No calibration examples were scored on this revision.
 

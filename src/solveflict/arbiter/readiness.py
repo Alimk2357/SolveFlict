@@ -12,13 +12,41 @@ from typing import Any
 from solveflict.arbiter.calibration import LIBERO, ROLES, SAGC, CalibrationEpisode
 from solveflict.arbiter.conformal import ScoreDistributionStats, conformal_order_statistic
 from solveflict.arbiter.freeze import DEFAULT_FROZEN_PATHS, compute_file_sha256
-from solveflict.config import SolveFlictConfig
+from solveflict.config import BranchesConfig, SolveFlictConfig, load_config
+from solveflict.perception.scene_graph import PerceptionConfig
 from solveflict.schemas import PremiseFrame
 
 M3_CONFIG_VERSION = "1.0.0-m3-frozen"
 ROOT = Path(__file__).resolve().parents[3]
 MANIFESTS = {SAGC: "data/sagc/splits_manifest.json", LIBERO: "data/libero/dev_cal_manifest.json"}
-COUNTS = {SAGC: 60, LIBERO: 50, **{f"{SAGC}_loro_{role}": 40 for role in ROLES}}
+COUNTS = {
+    SAGC: 86,
+    LIBERO: 50,
+    f"{SAGC}_loro_cleaning": 75,
+    f"{SAGC}_loro_cooking": 49,
+    f"{SAGC}_loro_massaging": 48,
+}
+SAGC_CAL_UNIQUE_ROLE_GOALS = 65
+
+
+def calibration_lock_digest(
+    regime_key: str,
+    branches: BranchesConfig,
+    q_hat: dict[float, float | None],
+    p80: float | None,
+    score_distribution: dict[str, Any],
+    cal_episode_sha256: str,
+) -> str:
+    """Bind tuned branch parameters tightly to the calibrated thresholds they produced."""
+    payload = {
+        "regime_key": regime_key,
+        "branches": branches.model_dump(mode="json"),
+        "q_hat": {f"{float(k):.6g}": v for k, v in sorted(q_hat.items())},
+        "empirical_80th_percentile": p80,
+        "score_distribution": score_distribution,
+        "cal_episode_sha256": cal_episode_sha256,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 
 def _require(condition: bool, message: str) -> None:
@@ -119,7 +147,8 @@ def extraction_evidence(
     manifest = json.loads((ROOT / MANIFESTS[regime]).read_bytes())
     part = "dev" if split == "val" else "cal"
     if regime == SAGC:
-        rows = manifest["splits"][part]
+        cal_key = "cal_v2" if "cal_v2" in manifest["splits"] else "cal"
+        rows = manifest["splits"]["dev" if split == "val" else cal_key]
         ids = [f"sagc_{split}_{row['example_id']}" for row in rows]
         _require(
             report["source_sha256"] == manifest["metadata"]["source_sha256"], "Wrong SaGC source."
@@ -213,6 +242,14 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
         and c.calibrated_q_hat == c.regime_q_hat[LIBERO],
         "Primary must match LIBERO.",
     )
+    default_cfg = load_config(root / "configs/default.yaml")
+    score_floor = PerceptionConfig().detection_score_floor
+    audit = meta["m3_audit"]
+    cal_locks = audit.get("calibration_locks")
+    _require(
+        isinstance(cal_locks, dict) and set(cal_locks) == set(COUNTS),
+        "Missing or incomplete calibration parameter-threshold lock digests.",
+    )
     for regime, n in COUNTS.items():
         data = meta[regime]
         branches = c.regime_branches[regime]
@@ -222,6 +259,22 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
             and branches.branch_b.enable_uncertainty_band,
             "Ablated scoring function.",
         )
+        _require(
+            branches.branch_b.tau_low > score_floor
+            and branches.branch_b.min_visible_pixels
+            == default_cfg.branches.branch_b.min_visible_pixels
+            and branches.branch_c.impossible_speed_mps
+            == default_cfg.branches.branch_c.impossible_speed_mps,
+            f"Untuned or invalid fixed branch parameters for {regime}.",
+        )
+        if regime == SAGC or regime.startswith(f"{SAGC}_loro_"):
+            _require(
+                branches.branch_b == default_cfg.branches.branch_b
+                and branches.branch_c == default_cfg.branches.branch_c
+                and branches.branch_b == c.regime_branches[SAGC].branch_b
+                and branches.branch_c == c.regime_branches[SAGC].branch_c,
+                f"Text regime {regime} must not alter RGB-D Branch B/C parameters.",
+            )
         _require(
             data["calibration_mode"] == "live_calibrated"
             and data["n_cal"] == n
@@ -257,18 +310,43 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
                 and data["nli_logits_missing_count"] == 0,
                 "Incomplete D_val or NLI coverage.",
             )
+            if regime == SAGC:
+                _require(
+                    data.get("unique_role_goal_count") == SAGC_CAL_UNIQUE_ROLE_GOALS,
+                    "Missing or mismatched separate unique (role, goal) count for SaGC D_cal.",
+                )
             for split in ("val", "cal"):
                 report = data["extraction"][split]
                 _digest(report["summary_sha256"])
                 _check_extraction(cfg, regime, split, report, root)
-    audit = meta["m3_audit"]
+        parent = SAGC if regime.startswith(f"{SAGC}_loro_") else regime
+        cal_ep_sha = meta[parent]["extraction"]["cal"]["episode_sha256"]["cal"]
+        expected_lock = calibration_lock_digest(
+            regime,
+            branches,
+            q,
+            c.empirical_80th_percentile_threshold[regime],
+            data["score_distribution"],
+            cal_ep_sha,
+        )
+        recorded_lock = data.get("calibration_lock_sha256")
+        _digest(recorded_lock)
+        _digest(cal_locks[regime])
+        _require(
+            recorded_lock == expected_lock and cal_locks[regime] == expected_lock,
+            f"Calibrated parameters disagree with frozen thresholds for {regime}.",
+        )
     visibility = audit["libero_dev_visibility"]
+    drift = visibility.get("max_drift_m")
     _require(
         visibility["reviewed"] == 30
         and visibility["failed"] == 0
+        and isinstance(drift, (int, float))
+        and not isinstance(drift, bool)
+        and 0.0 <= float(drift) <= 0.005
         and visibility["precomputed_sha256"]
         == meta[LIBERO]["extraction"]["val"]["precomputed_sha256"],
-        "Missing, failed or mismatched LIBERO development visibility screen.",
+        "Missing, failed or mismatched LIBERO development visibility/stability screen.",
     )
     smoke = audit["parser_smoke"]
     _require(

@@ -623,14 +623,21 @@ def _make_calibration_episode(
 def test_tuning_counts_unusable_frames_as_mandatory_halts(monkeypatch, success):
     from solveflict.arbiter import calibration
 
+    specs = [
+        ("valid", False, None),
+        ("internal", True, ConflictType.INTERNAL),
+        ("env", True, ConflictType.ENVIRONMENT_STATE),
+        ("phys", True, ConflictType.PHYSICAL_APPLICABILITY),
+    ]
     episodes = []
-    for conflict in (False, True):
+    for name, conflict, ctype in specs:
         ep = _make_calibration_episode(
-            str(conflict),
+            name,
             "val",
-            scene_id=str(conflict),
+            scene_id=name,
             bowl_y=0.1,
             expected_conflict=conflict,
+            conflict_type=ctype,
             nli_logits={},
         )
         ep.frame = PremiseFrame(instruction="Test", parse_success=success, assertions=[])
@@ -638,9 +645,222 @@ def test_tuning_counts_unusable_frames_as_mandatory_halts(monkeypatch, success):
     objective = Mock(wraps=calibration._validation_objective)
     monkeypatch.setattr(calibration, "_validation_objective", objective)
     _, report = tune_branches_on_val(episodes, load_config(DEFAULT_CFG_PATH).branches)
-    assert report["n_val"] == 2 and report["parse_failed_count"] == 2
+    assert report["n_val"] == 4 and report["parse_failed_count"] == 4
     assert objective.call_count > 0
     assert all(call.args == ([1.0], [1.0]) for call in objective.call_args_list)
+
+
+def test_wrong_conflict_family_excluded_from_branch_tuning(monkeypatch) -> None:
+    from solveflict.arbiter import calibration
+
+    cfg = load_config(DEFAULT_CFG_PATH)
+    # 1. Contradictory conflict metadata rejected at schema validation.
+    with pytest.raises(ValidationError):
+        _make_calibration_episode(
+            "bad_valid_type",
+            "val",
+            scene_id="s_bv",
+            bowl_y=0.1,
+            expected_conflict=False,
+            conflict_type=ConflictType.INTERNAL,
+        )
+    with pytest.raises(ValidationError):
+        _make_calibration_episode(
+            "bad_none_type",
+            "val",
+            scene_id="s_bn",
+            bowl_y=0.1,
+            expected_conflict=True,
+            conflict_type=ConflictType.NONE,
+        )
+
+    # 2. Untyped RGB-D conflict rejected so it cannot enter wrong branches.
+    untyped = _make_calibration_episode(
+        "untyped_rgbd",
+        "val",
+        scene_id="s_untyped",
+        bowl_y=-0.1,
+        expected_conflict=True,
+        conflict_type=None,
+        nli_logits={},
+    )
+    with pytest.raises(ValueError, match="expected_conflict_type"):
+        tune_branches_on_val([untyped], cfg.branches)
+
+    # 3. Adversarial wrong-family conflicts must not enter Branch A, B, or C tuning.
+    pair_key = PrecomputedLogitNLIBackend.pair_key("Keep the tray dry", "splash water on the tray")
+    rev_key = PrecomputedLogitNLIBackend.pair_key("splash water on the tray", "Keep the tray dry")
+    frame_overlap = PremiseFrame(
+        instruction="Keep the tray dry and splash water on the tray.",
+        assertions=[
+            PremiseAssertion(
+                action="keep",
+                target_object="the tray",
+                temporal_scope=TemporalScope.THROUGHOUT,
+                source_phrase="Keep the tray dry",
+            ),
+            PremiseAssertion(
+                action="splash",
+                target_object="the tray",
+                temporal_scope=TemporalScope.INTERMEDIATE,
+                step_index=1,
+                source_phrase="splash water on the tray",
+            ),
+        ],
+    )
+    valid_ep = _make_calibration_episode(
+        "v_ok", "val", scene_id="sv_ok", bowl_y=0.09, expected_conflict=False, nli_logits={}
+    )
+    # Environment conflict with strong NLI contradiction logits must NOT trigger Branch A tuning.
+    env_with_nli = CalibrationEpisode(
+        episode_id="env_nli_trap",
+        split="val",
+        scene_id="s_env_trap",
+        expected_conflict=True,
+        expected_conflict_type=ConflictType.ENVIRONMENT_STATE,
+        frame=frame_overlap,
+        scene_graph=SceneGraph(
+            mode=SceneMode.RGBD_3D,
+            scene_id="s_env_trap",
+            objects=[_obj("tray_0", "tray", (0.5, 0.0, 0.05), confidence=0.92)],
+        ),
+        capability_profile=_panda_profile(),
+        nli_raw_logits={pair_key: (0.0, 0.2, 3.0), rev_key: (0.0, 0.2, 3.0)},
+    )
+    # Internal conflict with flipped spatial scene & low confidence must NOT enter Branch B or C.
+    internal_with_bad_scene = _make_calibration_episode(
+        "int_scene_trap",
+        "val",
+        scene_id="s_int_trap",
+        bowl_y=-0.12,
+        bowl_conf=0.30,
+        expected_conflict=True,
+        conflict_type=ConflictType.INTERNAL,
+        nli_logits={},
+    )
+    # Physical conflict with flipped spatial scene must NOT enter Branch B tuning.
+    phys_with_bad_scene = _make_calibration_episode(
+        "phys_scene_trap",
+        "val",
+        scene_id="s_phys_trap",
+        bowl_y=-0.12,
+        expected_conflict=True,
+        conflict_type=ConflictType.PHYSICAL_APPLICABILITY,
+        nli_logits={},
+    )
+
+    seen_a_frames: list[str] = []
+    seen_b_scenes: list[str] = []
+    seen_c_scenes: list[str] = []
+    orig_a = calibration.BranchAVerifier.verify
+    orig_b = calibration.BranchBVerifier.verify
+    orig_c = calibration.BranchCVerifier.verify
+
+    def spy_a(self, frame):
+        seen_a_frames.append(frame.instruction)
+        return orig_a(self, frame)
+
+    def spy_b(self, frame, sg):
+        seen_b_scenes.append(sg.scene_id)
+        return orig_b(self, frame, sg)
+
+    def spy_c(self, frame, sg, cap):
+        seen_c_scenes.append(sg.scene_id)
+        return orig_c(self, frame, sg, cap)
+
+    monkeypatch.setattr(calibration.BranchAVerifier, "verify", spy_a)
+    monkeypatch.setattr(calibration.BranchBVerifier, "verify", spy_b)
+    monkeypatch.setattr(calibration.BranchCVerifier, "verify", spy_c)
+
+    # Without any INTERNAL episode, env_with_nli must NOT trigger Branch A tuning.
+    locked_no_int, report_no_int = tune_branches_on_val(
+        [valid_ep, env_with_nli, phys_with_bad_scene],
+        cfg.branches,
+        grid=TuningGrid(
+            temperature_t_a=[0.5, 1.0, 2.0],
+            margin_delta_b_m=[0.05],
+            tau_pairs=[(0.20, 0.45)],
+            tolerance_reach_m=[0.05],
+            tolerance_gripper_m=[0.005],
+            tolerance_torque_nm=[1.0],
+        ),
+    )
+    assert report_no_int["blocks"]["branch_a"].get("skipped") == "insufficient_class_contrast"
+    assert locked_no_int.branch_a.temperature_t_a == cfg.branches.branch_a.temperature_t_a
+    assert seen_a_frames == []
+    assert set(seen_b_scenes) == {"sv_ok", "s_env_trap"}
+    assert set(seen_c_scenes) == {"sv_ok", "s_phys_trap"}
+
+    # With all three families present, each branch verifier sees ONLY valid + its own family.
+    seen_a_frames.clear()
+    seen_b_scenes.clear()
+    seen_c_scenes.clear()
+    tune_branches_on_val(
+        [valid_ep, env_with_nli, internal_with_bad_scene, phys_with_bad_scene],
+        cfg.branches,
+        grid=TuningGrid(
+            temperature_t_a=[0.5, 1.0, 2.0],
+            margin_delta_b_m=[0.05],
+            tau_pairs=[(0.20, 0.45)],
+            tolerance_reach_m=[0.05],
+            tolerance_gripper_m=[0.005],
+            tolerance_torque_nm=[1.0],
+        ),
+    )
+    assert frame_overlap.instruction not in seen_a_frames
+    assert set(seen_b_scenes) == {"sv_ok", "s_env_trap"}
+    assert set(seen_c_scenes) == {"sv_ok", "s_phys_trap"}
+
+
+def test_insufficient_loro_role_groups_rejected_before_scoring(monkeypatch) -> None:
+    from solveflict.arbiter import calibration
+    from solveflict.arbiter.calibration import SAGC
+
+    cfg = load_config(DEFAULT_CFG_PATH)
+    # 65 total episodes across 3 roles (28 cooking, 27 massaging, 10 cleaning):
+    # leave-out cooking has 37 < 40 and leave-out massaging has 38 < 40.
+    role_plan = ["cooking"] * 28 + ["massaging"] * 27 + ["cleaning"] * 10
+    cal_eps = []
+    for idx, role in enumerate(role_plan):
+        ep = _make_calibration_episode(
+            f"sagc_cal_{idx}",
+            "cal",
+            scene_id=f"sagc_s_{idx}",
+            bowl_y=0.1,
+            expected_conflict=False,
+            role=role,
+            nli_logits={},
+        )
+        ep.regime = SAGC
+        ep.scene_graph.mode = SceneMode.TEXT
+        ep.capability_profile.role_name = role
+        ep.capability_profile.role_action_set = ["pick"]
+        cal_eps.append(ep)
+
+    verifier_calls = 0
+
+    def fail_if_scored(*args, **kwargs):
+        nonlocal verifier_calls
+        verifier_calls += 1
+        raise AssertionError("Branch verifier must not score episodes before LORO check!")
+
+    monkeypatch.setattr(calibration.BranchAVerifier, "verify", fail_if_scored)
+    monkeypatch.setattr(calibration.BranchBVerifier, "verify", fail_if_scored)
+    monkeypatch.setattr(calibration.BranchCVerifier, "verify", fail_if_scored)
+
+    with pytest.raises(ValueError, match="Insufficient LORO"):
+        calibration.calibrate_on_cal(cal_eps, cfg.branches, min_calibration_samples=40)
+    assert verifier_calls == 0
+
+    with pytest.raises(ValueError, match="Insufficient LORO"):
+        recalibrate_from_episodes(cfg, [], cal_eps, regime=SAGC, set_as_primary=False)
+    assert verifier_calls == 0
+
+    # Missing a canonical SaGC role must also fail before scoring.
+    two_role_cal = [ep for ep in cal_eps if ep.role != "cleaning"]
+    with pytest.raises(ValueError, match="missing required canonical role"):
+        recalibrate_from_episodes(cfg, [], two_role_cal, regime=SAGC, set_as_primary=False)
+    assert verifier_calls == 0
 
 
 def test_disjointness_guards_and_dval_tuning_without_cal_peeking() -> None:

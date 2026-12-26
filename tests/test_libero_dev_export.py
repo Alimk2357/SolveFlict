@@ -96,7 +96,11 @@ def test_sensor_only_export_and_tamper_detection(tmp_path, dev_manifest, monkeyp
     cli.save_observation(obs, path)
     metadata = {
         **row,
-        "verification": {"secret": "privileged", "visible_fraction": {"plate_1": 0.5}},
+        "verification": {
+            "secret": "privileged",
+            "max_drift_m": 0.001,
+            "visible_fraction": {"plate_1": 0.5},
+        },
         "capability_profile": {"robot_name": "Panda"},
         "manifest_sha256": cli._sha(dev_manifest),
         "observation_sha256": cli._sha(path),
@@ -120,8 +124,16 @@ def test_sensor_only_export_and_tamper_detection(tmp_path, dev_manifest, monkeyp
     assert cli.audit_visibility([row], tmp_path) == {
         "reviewed": 1,
         "failed": 0,
+        "max_drift_m": 0.001,
         "precomputed_sha256": cli._sha(tmp_path / "scenes.jsonl"),
     }
+    bad_meta = json.loads((tmp_path / "libero_dev_001.json").read_text())
+    bad_meta["verification"]["max_drift_m"] = 0.01
+    (tmp_path / "libero_dev_001.json").write_text(json.dumps(bad_meta))
+    with pytest.raises(ValueError, match="stability audit"):
+        cli.audit_visibility([row], tmp_path)
+    bad_meta["verification"]["max_drift_m"] = 0.001
+    (tmp_path / "libero_dev_001.json").write_text(json.dumps(bad_meta))
     stale = json.loads(result)
     stale["provenance"]["observation_sha256"] = "f" * 64
     (tmp_path / "scenes.jsonl").write_text(json.dumps(stale))

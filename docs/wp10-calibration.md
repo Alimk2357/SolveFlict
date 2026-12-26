@@ -2,7 +2,7 @@
 
 Keep the PR in draft while the configuration is a candidate. A standard manifest check verifies the local snapshot. The main-branch CI gate requires `--require-m3`. A manual workflow run can check the candidate. WP-09 remains closed until M3 is reviewed and merged.
 
-**Stop before calibration.** The original WP-04 calibration cohorts have already been scored once and both saturated. Four development scenes also fail the visibility screen. Preserve the [failed run](wp10-verification.md) and resolve the WP-04 protocol with the reviewer. Do not feed the same calibration examples to changed rules, remove failed examples, or use `--allow-saturation` to promote a candidate.
+**Stop before calibration.** Both the original v1 calibration cohorts and the fresh v2 single-pass cohorts (`cal_v2`: 86 SaGC records / 65 unique commands, 50 fresh LIBERO initial states) have now been scored once and both saturated. Preserve both [failed runs](wp10-verification.md) and resolve the underlying perception/inventory saturation bottlenecks with the reviewer before authoring any further calibration protocol. Do not feed already-scored calibration examples to changed rules, remove failed examples, or use `--allow-saturation` to promote a candidate.
 
 Use the project's model environment and a fresh, ignored directory such as `.cache/wp10/run-001`. Keep raw data and logs there. Run from the repository root. Use the same pinned models, precision, prompts, branch implementation and seeds throughout. Record actual device placement. CUDA and MPS are eligible. CPU or disk offload and `--skip-nli` are diagnostics only.
 
@@ -73,13 +73,13 @@ python scripts/recalibrate.py --base-config "$RUN/sagc.yaml" --regime regime2_li
   --output "$RUN/both.yaml" --report "$RUN/libero/report.json"
 ```
 
-Use a separate matching precomputed calibration export if the simulator is unavailable. Require 135/60 SaGC and 30/50 LIBERO development/calibration rows, three 40-row folds and unsaturated thresholds. At runtime pass the same `regime` to `BranchRunner.from_config` and `SplitConformalArbiter.from_config`. Bare score files cannot establish M3 provenance.
+Use a separate matching precomputed calibration export if the simulator is unavailable. Under the v2 cohorts, require 135/86 SaGC official records (with 65 deduplicated unique `(role, goal)` pairs reported separately) and 30/50 LIBERO development/calibration rows, three LORO folds (`75`/`49`/`48` records), and unsaturated thresholds. At runtime pass the same `regime` to `BranchRunner.from_config` and `SplitConformalArbiter.from_config`. Bare score files cannot establish M3 provenance.
 
 ## 3. Review and promotion
 
 Verify CLARA on the merged sampling code for all 105 clear examples or demonstrate identical sample acceptance and retries. Preserve the corresponding 15 thresholds, prompt digest, source commit and device provenance. The reviewer should inspect the original reports and verify their hashes. The manifest protects the recorded evidence after review. It cannot establish that the experiments were conducted honestly.
 
-Prepare a local `audit.json` with `reviewed_commands` (30), `semantic_review_passed` (boolean), `semantic_review_sha256`, `nli_smoke_sha256`, `clara_report_sha256`, `clara_code_sha256` (current clara.py) and `clara_verification` (`reproduced` or `equivalent_acceptance_and_retries`). Set `libero_dev_visibility` to the JSON object emitted in `$RUN/dev-scenes/visibility.json`. M3 requires all 30 rows, zero failures and the same scene file digest as the development extraction. Only record a pass after inspecting the corresponding evidence.
+Prepare a local `audit.json` with `reviewed_commands` (30), `semantic_review_passed` (boolean), `semantic_review_sha256`, `nli_smoke_sha256`, `clara_report_sha256`, `clara_code_sha256` (current `clara.py`), `clara_verification` (`reproduced` or `equivalent_acceptance_and_retries`), and `calibration_locks` (mapping every regime and LORO fold key to its `calibration_lock_sha256` from the recalibration reports so parameters remain cryptographically bound to calibrated thresholds). Set `libero_dev_visibility` to the JSON object emitted in `$RUN/dev-scenes/visibility.json`. M3 requires all 30 rows, zero visibility failures, `max_drift_m <= 0.005`, and the same scene file digest as the development extraction. Only record a pass after inspecting the corresponding evidence.
 
 ```bash
 python scripts/recalibrate.py --base-config "$RUN/both.yaml" --parser-smoke "$RUN/smoke.json" \

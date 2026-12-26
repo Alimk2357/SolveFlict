@@ -16,9 +16,12 @@ from solveflict.arbiter.calibration import (
 from solveflict.arbiter.conformal import calibrate_split_conformal
 from solveflict.arbiter.freeze import compute_file_sha256
 from solveflict.arbiter.readiness import (
+    COUNTS,
     M3_CONFIG_VERSION,
     MANIFESTS,
     ROOT,
+    SAGC_CAL_UNIQUE_ROLE_GOALS,
+    calibration_lock_digest,
     source_digest,
     validate_m3,
 )
@@ -38,22 +41,32 @@ def test_synthetic_audit_and_rejections(tmp_path: Path):
     cfg = load_config(ROOT / "configs/calibrated_frozen.yaml")
     cfg.config_version = "0.9.0-pre-gpu-m3-candidate"
     cfg.conformal.calibration_metadata.clear()
-    for regime, n, dev in [(SAGC, 60, 135), (LIBERO, 50, 30)]:
+    cal_locks: dict[str, str] = {}
+    for regime, n, dev in [(SAGC, COUNTS[SAGC], 135), (LIBERO, COUNTS[LIBERO], 30)]:
+        loro_map = (
+            {
+                role: calibrate_split_conformal([0.2] * COUNTS[f"{SAGC}_loro_{role}"])
+                for role in ROLES
+            }
+            if regime == SAGC
+            else {}
+        )
+        extra = {
+            "n_val": dev,
+            "nli_logits_missing_count": 0,
+            "nli_logits_present_count": n,
+            "calibration_mode": "live_calibrated",
+        }
+        if regime == SAGC:
+            extra["unique_role_goal_count"] = SAGC_CAL_UNIQUE_ROLE_GOALS
         cfg = build_updated_config(
             cfg,
             locked_branches=cfg.branches,
             regime=regime,
             summary=calibrate_split_conformal([0.2] * n),
-            loro_summaries={role: calibrate_split_conformal([0.2] * 40) for role in ROLES}
-            if regime == SAGC
-            else {},
+            loro_summaries=loro_map,
             set_as_primary=regime == LIBERO,
-            extra_metadata={
-                "n_val": dev,
-                "nli_logits_missing_count": 0,
-                "nli_logits_present_count": n,
-                "calibration_mode": "live_calibrated",
-            },
+            extra_metadata=extra,
         )
         report = {
             "regime": regime,
@@ -76,15 +89,28 @@ def test_synthetic_audit_and_rejections(tmp_path: Path):
             "source_digest": source_digest(),
         }
         cfg.conformal.calibration_metadata[regime]["extraction"] = {"val": report, "cal": report}
+        for key in (regime, *(f"{regime}_loro_{r}" for r in loro_map)):
+            lock = calibration_lock_digest(
+                key,
+                cfg.conformal.regime_branches[key],
+                cfg.conformal.regime_q_hat[key],
+                cfg.conformal.empirical_80th_percentile_threshold[key],
+                cfg.conformal.calibration_metadata[key]["score_distribution"],
+                DIGEST,
+            )
+            cfg.conformal.calibration_metadata[key]["calibration_lock_sha256"] = lock
+            cal_locks[key] = lock
     base = dump_config_yaml(cfg, tmp_path / "base.yaml")
     audit = tmp_path / "audit.json"
     audit.write_text(
         json.dumps(
             {
                 "semantic_review_passed": True,
+                "calibration_locks": cal_locks,
                 "libero_dev_visibility": {
                     "reviewed": 30,
                     "failed": 0,
+                    "max_drift_m": 0.001,
                     "precomputed_sha256": DIGEST,
                 },
                 "reviewed_commands": 30,
@@ -156,7 +182,24 @@ def test_synthetic_audit_and_rejections(tmp_path: Path):
     assert '"frame"' not in final.read_text()
     cfg = load_config(final)
     validate_m3(cfg)
-    for mutation in ("placement", "fold", "saturation", "source", "semantic", "hidden", "stale"):
+    for mutation in (
+        "placement",
+        "fold",
+        "saturation",
+        "source",
+        "semantic",
+        "hidden",
+        "drift",
+        "stale",
+        "param_mismatch_primary",
+        "param_mismatch_synced_libero",
+        "param_mismatch_sagc_ta",
+        "param_mismatch_loro_ta",
+        "param_mismatch_sagc_rgbd",
+        "param_mismatch_qhat",
+        "param_tau_floor",
+        "missing_unique_count",
+    ):
         bad = cfg.model_copy(deep=True)
         meta = bad.conformal.calibration_metadata
         report = meta[LIBERO]["extraction"]["val"]
@@ -170,8 +213,29 @@ def test_synthetic_audit_and_rejections(tmp_path: Path):
             report["source_digest"] = DIGEST
         elif mutation == "hidden":
             meta["m3_audit"]["libero_dev_visibility"]["failed"] = 1
+        elif mutation == "drift":
+            meta["m3_audit"]["libero_dev_visibility"]["max_drift_m"] = 0.01
         elif mutation == "stale":
             report["precomputed_sha256"] = "1" * 64
+        elif mutation == "param_mismatch_primary":
+            bad.branches.branch_b.margin_delta_b_m = 0.09
+        elif mutation == "param_mismatch_synced_libero":
+            # Mutate both cfg.branches and regime_branches[LIBERO] without recalibrating q_hat.
+            bad.branches.branch_b.margin_delta_b_m = 0.09
+            bad.conformal.regime_branches[LIBERO].branch_b.margin_delta_b_m = 0.09
+        elif mutation == "param_mismatch_sagc_ta":
+            bad.conformal.regime_branches[SAGC].branch_a.temperature_t_a = 2.5
+        elif mutation == "param_mismatch_loro_ta":
+            bad.conformal.regime_branches[f"{SAGC}_loro_cooking"].branch_a.temperature_t_a = 2.5
+        elif mutation == "param_mismatch_sagc_rgbd":
+            bad.conformal.regime_branches[SAGC].branch_b.margin_delta_b_m = 0.09
+        elif mutation == "param_mismatch_qhat":
+            bad.conformal.regime_q_hat[SAGC][0.05] = 0.19
+        elif mutation == "param_tau_floor":
+            bad.branches.branch_b.tau_low = 0.05
+            bad.conformal.regime_branches[LIBERO].branch_b.tau_low = 0.05
+        elif mutation == "missing_unique_count":
+            meta[SAGC]["unique_role_goal_count"] = 86
         else:
             meta["m3_audit"]["semantic_review_passed"] = False
         with pytest.raises(ValueError):

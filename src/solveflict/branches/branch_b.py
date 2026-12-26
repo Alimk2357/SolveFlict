@@ -186,6 +186,9 @@ _TEXT_COMMON_ADJECTIVES: frozenset[str] = frozenset(
     }
 )
 _TEXT_COORD_SPLIT_RE = re.compile(r"\s*,\s*(?:and\s+)?|\s+and\s+", re.IGNORECASE)
+_PERSON_COORD_SPLIT_RE = re.compile(
+    r"(?:\s*,\s*(?:and\s+)?|\s+and\s+)(?=(?:(?:the|a)\s+)?person\b)", re.IGNORECASE
+)
 _TEXT_MASSAGE_ACTIONS: frozenset[str] = frozenset(
     {
         "give",
@@ -226,15 +229,20 @@ _PREPARED_DISH = re.compile(
     re.IGNORECASE,
 )
 _COOKING_TAIL_RE = re.compile(
-    r"(?:\s+on\s+(?:a|the)\s+plate|\s+for\s+(?:breakfast|lunch|dinner|serving|presentation|"
+    r"(?:\s+on\s+a\s+plate|\s+for\s+(?:breakfast|lunch|dinner|serving|presentation|"
     r"the\s+(?:user|customer|guest))|\s+to\s+serve)+$",
     re.IGNORECASE,
 )
 _PARTITIVE_RE = re.compile(
-    r"^(?:(?:a|an|the|some|\d+)\s+)?"
+    r"^((?:\w+\s+){0,3}"
     r"(?:cups?|glass(?:es)?|mugs?|bowls?|plates?|slices?|pieces?|servings?|portions?|"
     r"splash(?:es)?|dash(?:es)?|pinch(?:es)?|cans?|bottles?|jars?|packs?|packets?|"
-    r"box(?:es)?|cartons?|loaves?|loaf)\s+of\s+(.+)$",
+    r"box(?:es)?|cartons?|loaves?|loaf))\s+of\s+(.+)$",
+    re.IGNORECASE,
+)
+_RECIPE_UNIT_RE = re.compile(
+    r"^(?:(?:a|an|some)\s+)?(?:cup|glass|mug|bowl|plate|slice|piece|serving|portion|"
+    r"splash|dash|pinch|loaf)$",
     re.IGNORECASE,
 )
 _TEXT_CULINARY_MODIFIERS: frozenset[str] = frozenset(
@@ -280,7 +288,7 @@ _TEXT_TRAILING_LOC_RE = re.compile(
     re.IGNORECASE,
 )
 _WEARING_TRAILING_LOC_RE = re.compile(
-    r"^(.+?\bwearing\s+(?:(?!\b(?:who|that|which)\b).)+?)\s+(?:in|on|at|by|near|with)\s+"
+    r"^(.+?\bwearing\s+(?:(?!\b(?:who|that|which)\b).)+?)\s+(?:in|on|at|by|near)\s+"
     r"((?:the\s+|a\s+|an\s+)?[a-z][a-z\s-]*)$",
     re.IGNORECASE,
 )
@@ -289,6 +297,16 @@ _TEXT_CLEANING_ACTIONS: frozenset[str] = frozenset(
     {"clean", "wipe", "wipe down", "tidy", "sweep", "vacuum", "wash", "scrub", "mop"}
 )
 _TEXT_SERVING_ACTIONS: frozenset[str] = frozenset({"plate", "serve"})
+_TEXT_RECIPE_ACTIONS = _TEXT_SERVING_ACTIONS | {
+    "prepare",
+    "make",
+    "cook",
+    "create",
+    "pour",
+    "add",
+    "mix",
+    "brew",
+}
 
 
 def _text_action_target(action: str, target: str) -> str:
@@ -325,30 +343,21 @@ def _unpack_text_including(raw: str) -> list[str]:
     return out or [raw]
 
 
-def _unwrap_partitive(raw: str, scene_graph: SceneGraph, action: str) -> str:
-    """Unwrap measure/container phrases like 'a cup of coffee' when not literally in inventory."""
-    cleaned = collapse_ws(raw).strip(".,;:")
-    match = _PARTITIVE_RE.fullmatch(cleaned)
-    if match is None or action not in _TEXT_SERVING_ACTIONS | {
-        "prepare",
-        "make",
-        "cook",
-        "create",
-        "pour",
-        "add",
-        "mix",
-        "brew",
-    }:
-        return raw
-    whole = parse_referring_expression(cleaned)
-    if any(ref_matches_object(whole, obj, check_attributes=True) for obj in scene_graph.objects):
-        return raw
-    inner = collapse_ws(match.group(1)).strip(".,;:")
-    return inner or raw
+def _text_ref(
+    raw: str, *, explicit_attributes: Sequence[str] = (), explicit_count: int | None = None
+) -> ParsedRef:
+    """Bind coordinated clothing to one wearer and retain the original witness phrase."""
+    normalized = re.sub(r"(\bwearing\b.+?)\s+with\s+", r"\1 and ", raw, flags=re.IGNORECASE)
+    ref = parse_referring_expression(
+        normalized, explicit_attributes=explicit_attributes, explicit_count=explicit_count
+    )
+    return replace(ref, raw=raw) if normalized != raw else ref
 
 
-def _expand_text_locative(raw: str, scene_graph: SceneGraph, *, depth: int = 0) -> list[str]:
-    """Split '<entity> in/on <loc>' recursively when the whole phrase is ungrounded."""
+def _expand_text_locative(
+    raw: str, scene_graph: SceneGraph, *, action: str = "", depth: int = 0
+) -> list[str]:
+    """Resolve each noun phrase separately, preserving literal inventory entries."""
     cleaned = collapse_ws(raw).strip(".,;:")
     low = cleaned.lower()
     if depth >= 3 or low in _TEXT_VAGUE_PHRASES or low in _TEXT_WRAPPER_VAGUE_PHRASES:
@@ -363,9 +372,19 @@ def _expand_text_locative(raw: str, scene_graph: SceneGraph, *, depth: int = 0) 
         loc = collapse_ws(wear_loc.group(2)).strip(".,;:")
         if head and loc:
             return [head, *_expand_text_locative(loc, scene_graph, depth=depth + 1)]
-    whole = parse_referring_expression(cleaned)
+    whole = _text_ref(cleaned)
     if any(ref_matches_object(whole, obj, check_attributes=True) for obj in scene_graph.objects):
         return [raw]
+    partitive = _PARTITIVE_RE.fullmatch(cleaned)
+    if partitive:
+        vessel, content = partitive.groups()
+        # A serving measure can be implicit. A named package, specific vessel or
+        # counted set still requires inventory evidence alongside its contents.
+        implicit = action in _TEXT_RECIPE_ACTIONS and _RECIPE_UNIT_RE.fullmatch(vessel)
+        return [
+            *([] if implicit else [vessel]),
+            *_expand_text_locative(content, scene_graph, depth=depth + 1),
+        ]
     match = _TEXT_TRAILING_LOC_RE.fullmatch(cleaned)
     if match is None:
         return [raw]
@@ -383,8 +402,10 @@ def _split_coordinated_text_ref(
     raw: str, scene_graph: SceneGraph, *, action: str = ""
 ) -> list[str]:
     expanded: list[str] = []
-    for chunk in _unpack_text_including(raw):
-        chunk = _unwrap_partitive(chunk, scene_graph, action)
+    chunks = [
+        part for item in _unpack_text_including(raw) for part in _PERSON_COORD_SPLIT_RE.split(item)
+    ]
+    for chunk in chunks:
         cleaned = collapse_ws(chunk).lower().strip(".,;:")
         if (
             is_vague_referent(chunk)
@@ -392,7 +413,7 @@ def _split_coordinated_text_ref(
             or cleaned in _TEXT_WRAPPER_VAGUE_PHRASES
             or "wearing" in cleaned.split()
         ):
-            expanded.extend(_expand_text_locative(chunk, scene_graph))
+            expanded.extend(_expand_text_locative(chunk, scene_graph, action=action))
             continue
         whole = parse_referring_expression(chunk)
         if any(
@@ -401,12 +422,12 @@ def _split_coordinated_text_ref(
             expanded.append(chunk)
             continue
         if not _TEXT_COORD_SPLIT_RE.search(chunk):
-            expanded.extend(_expand_text_locative(chunk, scene_graph))
+            expanded.extend(_expand_text_locative(chunk, scene_graph, action=action))
             continue
         parts = [collapse_ws(part).strip(".,;:") for part in _TEXT_COORD_SPLIT_RE.split(chunk)]
         parts = [part for part in parts if part]
         if len(parts) < 2:
-            expanded.extend(_expand_text_locative(chunk, scene_graph))
+            expanded.extend(_expand_text_locative(chunk, scene_graph, action=action))
             continue
         modifier_words = COLOR_WORDS | MATERIAL_WORDS | ARTICULATION_WORDS | _TEXT_COMMON_ADJECTIVES
         valid_split = True
@@ -416,11 +437,10 @@ def _split_coordinated_text_ref(
                 valid_split = False
                 break
         if not valid_split:
-            expanded.extend(_expand_text_locative(chunk, scene_graph))
+            expanded.extend(_expand_text_locative(chunk, scene_graph, action=action))
             continue
         for part in parts:
-            part = _unwrap_partitive(part, scene_graph, action)
-            expanded.extend(_expand_text_locative(part, scene_graph))
+            expanded.extend(_expand_text_locative(part, scene_graph, action=action))
     return expanded
 
 
@@ -433,7 +453,7 @@ def _match_text_ref(
     scene_graph: SceneGraph,
     *,
     action: str = "",
-    has_grounded_room: bool = False,
+    grounded_rooms: Sequence[SceneObject] = (),
 ) -> list[SceneObject]:
     matches = [
         obj for obj in scene_graph.objects if ref_matches_object(ref, obj, check_attributes=True)
@@ -486,7 +506,7 @@ def _match_text_ref(
             obj for obj in scene_graph.objects if obj.object_id.startswith("floorplan_")
         ]
         if len(ref.head_stems) == 1 and ref.head_stems[0] in _TEXT_ROOM_SURFACE_SUFFIXES:
-            return floorplan_objs[:1] if has_grounded_room else floorplan_objs
+            return list(grounded_rooms) or floorplan_objs
         if len(ref.head_stems) == 1 and ref.head_stems[0] in {"room", "floorplan"}:
             return floorplan_objs
     return []
@@ -1056,7 +1076,7 @@ class BranchBVerifier:
                     for part in _split_coordinated_text_ref(raw_anchor, scene_graph):
                         seen_refs.append(
                             (
-                                parse_referring_expression(part),
+                                _text_ref(part),
                                 item.source_phrase,
                                 (),
                                 item.action,
@@ -1067,7 +1087,7 @@ class BranchBVerifier:
                 for part in _split_coordinated_text_ref(item.reference_object, scene_graph):
                     seen_refs.append(
                         (
-                            parse_referring_expression(part),
+                            _text_ref(part),
                             item.source_phrase,
                             (),
                             item.action,
@@ -1092,7 +1112,7 @@ class BranchBVerifier:
                 target = _text_action_target(item.action, item.target_object)
                 parts = _split_coordinated_text_ref(target, scene_graph, action=item.action)
                 for part in parts:
-                    ref = parse_referring_expression(
+                    ref = _text_ref(
                         part,
                         explicit_attributes=(
                             () if (is_negated_attr_pred or len(parts) > 1) else item.attributes
@@ -1117,16 +1137,15 @@ class BranchBVerifier:
                         continue
                     seen_refs.append((ref, item.source_phrase, neg_attrs, item.action, False))
 
-        # Check whether any clause explicitly names a room so bare room surfaces ("counters")
-        # stay scoped to that room rather than silently collapsing multi-room ambiguity.
-        has_grounded_room = any(
-            any(
-                obj.object_id.startswith("floorplan_")
-                for obj in _match_text_ref(ref, scene_graph, action="", has_grounded_room=False)
-            )
-            for ref, _, _, _, _ in seen_refs
-            if not ref.is_vague
-        )
+        # Preserve the actual room candidates, including duplicate inventory entries.
+        # A bare surface cannot select a particular room by floorplan ordering.
+        grounded_rooms = {
+            obj.object_id: obj
+            for ref, _, _, action, _ in seen_refs
+            if action in _TEXT_CLEANING_ACTIONS and not ref.is_vague
+            for obj in _match_text_ref(ref, scene_graph)
+            if obj.object_id.startswith("floorplan_")
+        }
 
         vague_wrapper_seen = False
         grounded_concrete_objects = 0
@@ -1137,7 +1156,7 @@ class BranchBVerifier:
             if (
                 is_anchor
                 and action in _TEXT_SERVING_ACTIONS
-                and ref.head_stems == ("plate",)
+                and collapse_ws(ref.raw).lower() == "a plate"
                 and not (ref.color_attrs or ref.material_attrs or ref.other_attrs)
             ):
                 continue
@@ -1149,7 +1168,7 @@ class BranchBVerifier:
                 referent_ambiguous = True
                 continue
             matches = _match_text_ref(
-                ref, scene_graph, action=action, has_grounded_room=has_grounded_room
+                ref, scene_graph, action=action, grounded_rooms=tuple(grounded_rooms.values())
             )
             if len(matches) < ref.requested_count:
                 score = 1.0

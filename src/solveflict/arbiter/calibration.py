@@ -90,6 +90,19 @@ class CalibrationEpisode(StrictModel):
                 f"Calibration episode {self.episode_id!r} has conflict or ambiguity; "
                 "D_cal must contain strictly valid (non-conflicting) episodes."
             )
+        if not self.expected_conflict and self.expected_conflict_type is not None:
+            raise ValueError(
+                f"Non-conflicting episode {self.episode_id!r} must not set "
+                f"expected_conflict_type={self.expected_conflict_type!r}."
+            )
+        if self.expected_conflict and self.expected_conflict_type in (
+            ConflictType.NONE,
+            ConflictType.PERCEPTION_UNCERTAIN,
+        ):
+            raise ValueError(
+                f"Conflicting episode {self.episode_id!r} cannot use non-conflict label "
+                f"expected_conflict_type={self.expected_conflict_type!r}."
+            )
         return self
 
 
@@ -198,8 +211,41 @@ def _check_cohort(episodes: Sequence[CalibrationEpisode], regime: str) -> None:
         if regime == SAGC:
             if ep.scene_graph.mode != SceneMode.TEXT or ep.role not in ROLES:
                 raise ValueError("SaGC requires a text scene and canonical role.")
-        elif ep.scene_graph.mode != SceneMode.RGBD_3D or ep.role is not None:
-            raise ValueError("LIBERO requires an RGB-D scene without a SaGC role.")
+        else:
+            if ep.scene_graph.mode != SceneMode.RGBD_3D or ep.role is not None:
+                raise ValueError("LIBERO requires an RGB-D scene without a SaGC role.")
+            if ep.expected_conflict and ep.expected_conflict_type is None:
+                raise ValueError(
+                    f"LIBERO conflict episode {ep.episode_id!r} must declare "
+                    "expected_conflict_type."
+                )
+
+
+def _validate_role_folds(
+    cal_episodes: Sequence[CalibrationEpisode],
+    *,
+    min_calibration_samples: int,
+    regime: str | None = None,
+    fold_roles: Sequence[str] | set[str] | None = None,
+) -> None:
+    """Fail before scoring if leave-one-role-out calibration groups are undersized."""
+    roles_present = {ep.role for ep in cal_episodes if ep.role is not None}
+    if regime == SAGC:
+        missing_roles = sorted(set(ROLES) - roles_present)
+        if missing_roles:
+            raise ValueError(f"SaGC D_cal is missing required canonical role(s): {missing_roles}.")
+        roles_to_check = set(ROLES)
+    else:
+        roles_to_check = set(fold_roles or ())
+        if len(roles_present) >= 2:
+            roles_to_check |= roles_present
+    for role in sorted(roles_to_check):
+        fold_count = sum(1 for ep in cal_episodes if ep.role != role)
+        if fold_count < min_calibration_samples:
+            raise ValueError(
+                f"Insufficient LORO calibration role group excluding {role!r}: "
+                f"{fold_count} < {min_calibration_samples}."
+            )
 
 
 def _check_logits(ep: CalibrationEpisode) -> None:
@@ -359,6 +405,15 @@ def tune_branches_on_val(
     for ep in val_episodes:
         if ep.split != "val":
             raise ValueError(f"tune_branches_on_val requires split='val', got {ep.split!r}.")
+        if (
+            ep.scene_graph.mode == SceneMode.RGBD_3D
+            and ep.expected_conflict
+            and ep.expected_conflict_type is None
+        ):
+            raise ValueError(
+                f"RGB-D validation conflict {ep.episode_id!r} must specify "
+                "expected_conflict_type so wrong conflict families cannot enter branch tuning."
+            )
         if base_config.branch_a.enable_nli and not base_config.branch_a.symbolic_only:
             _check_logits(ep)
     search = grid or TuningGrid()
@@ -371,18 +426,34 @@ def tune_branches_on_val(
     if not val_episodes:
         return base_config.model_copy(deep=True), report
 
+    def _is_branch_a_conflict(ep: CalibrationEpisode) -> bool:
+        if not ep.expected_conflict:
+            return False
+        if ep.expected_conflict_type == ConflictType.INTERNAL:
+            return True
+        return ep.expected_conflict_type is None and ep.scene_graph.mode == SceneMode.TEXT
+
+    def _is_branch_b_conflict(ep: CalibrationEpisode) -> bool:
+        return ep.expected_conflict and ep.expected_conflict_type == ConflictType.ENVIRONMENT_STATE
+
+    def _is_branch_c_conflict(ep: CalibrationEpisode) -> bool:
+        return (
+            ep.expected_conflict
+            and ep.expected_conflict_type == ConflictType.PHYSICAL_APPLICABILITY
+        )
+
     # --- Block 1: Branch A temperature T_A (when NLI enabled and raw logits available) ---
     best_t_a = base_config.branch_a.temperature_t_a
     nli_episodes = [ep for ep in val_episodes if ep.nli_raw_logits is not None]
-    has_a_valid = any(not ep.expected_conflict for ep in nli_episodes)
-    has_a_conf = any(
-        ep.expected_conflict and ep.expected_conflict_type in (None, ConflictType.INTERNAL)
-        for ep in nli_episodes
-    )
+    nli_eligible = [
+        ep for ep in nli_episodes if not ep.expected_conflict or _is_branch_a_conflict(ep)
+    ]
+    has_a_valid = any(not ep.expected_conflict for ep in nli_eligible)
+    has_a_conf = any(_is_branch_a_conflict(ep) for ep in nli_eligible)
     if (
         base_config.branch_a.enable_nli
         and not base_config.branch_a.symbolic_only
-        and nli_episodes
+        and nli_eligible
         and has_a_valid
         and has_a_conf
     ):
@@ -393,19 +464,15 @@ def tune_branches_on_val(
             cfg_a = base_config.branch_a.model_copy(update={"temperature_t_a": t_a})
             valid_scores: list[float] = []
             conflict_scores: list[float] = []
-            for ep in nli_episodes:
+            for ep in nli_eligible:
                 backend = _backend_for_episode(ep, enable_nli=True)
                 score = BranchAVerifier(cfg_a, nli_backend=backend).verify(ep.frame).score
                 score = effective_score(
                     score, parse_failed=ep.parse_failed, perception_uncertain=False
                 )
-                is_a_conf = ep.expected_conflict and ep.expected_conflict_type in (
-                    None,
-                    ConflictType.INTERNAL,
-                )
-                if is_a_conf:
+                if _is_branch_a_conflict(ep):
                     conflict_scores.append(score)
-                elif not ep.expected_conflict:
+                else:
                     valid_scores.append(score)
             dist = abs(math.log(t_a / base_config.branch_a.temperature_t_a))
             key = _validation_objective(valid_scores, conflict_scores, param_distance=dist)
@@ -464,21 +531,20 @@ def tune_branches_on_val(
                 valid_pu = 0
                 conflict_pu = 0
                 for ep in rgbd_val_episodes:
+                    is_b_conf = _is_branch_b_conflict(ep)
+                    if ep.expected_conflict and not is_b_conf:
+                        continue
                     res = verifier_b.verify(ep.frame, ep.scene_graph)
                     eff = effective_score(
                         res.score,
                         parse_failed=ep.parse_failed,
                         perception_uncertain=res.perception_uncertain,
                     )
-                    is_b_conf = ep.expected_conflict and ep.expected_conflict_type in (
-                        None,
-                        ConflictType.ENVIRONMENT_STATE,
-                    )
                     if is_b_conf:
                         conflict_scores.append(eff)
                         if res.perception_uncertain:
                             conflict_pu += 1
-                    elif not ep.expected_conflict:
+                    else:
                         valid_scores.append(eff)
                         if res.perception_uncertain:
                             valid_pu += 1
@@ -537,11 +603,7 @@ def tune_branches_on_val(
     min_px_c = tuned_b.min_visible_pixels if effective_uband else 0
     current_c = base_c.model_copy(deep=True)
     has_c_valid = any(not ep.expected_conflict for ep in rgbd_val_episodes)
-    has_c_conf = any(
-        ep.expected_conflict
-        and ep.expected_conflict_type in (None, ConflictType.PHYSICAL_APPLICABILITY)
-        for ep in rgbd_val_episodes
-    )
+    has_c_conf = any(_is_branch_c_conflict(ep) for ep in rgbd_val_episodes)
     if rgbd_val_episodes and has_c_valid and has_c_conf:
         evals_c: dict[str, Any] = {}
         for field_name, values in (
@@ -564,17 +626,16 @@ def tune_branches_on_val(
                 valid_scores = []
                 conflict_scores = []
                 for ep in rgbd_val_episodes:
+                    is_c_conf = _is_branch_c_conflict(ep)
+                    if ep.expected_conflict and not is_c_conf:
+                        continue
                     score = verifier_c.verify(ep.frame, ep.scene_graph, ep.capability_profile).score
                     score = effective_score(
                         score, parse_failed=ep.parse_failed, perception_uncertain=False
                     )
-                    is_c_conf = ep.expected_conflict and ep.expected_conflict_type in (
-                        None,
-                        ConflictType.PHYSICAL_APPLICABILITY,
-                    )
                     if is_c_conf:
                         conflict_scores.append(score)
-                    elif not ep.expected_conflict:
+                    else:
                         valid_scores.append(score)
                 dist = abs(cand - base_val)
                 key = _validation_objective(valid_scores, conflict_scores, param_distance=dist)
@@ -650,6 +711,11 @@ def calibrate_on_cal(
         )
 
     folds = fold_branches or {}
+    _validate_role_folds(
+        cal_episodes,
+        min_calibration_samples=min_calibration_samples,
+        fold_roles=folds.keys(),
+    )
     fold_scores_by_role: dict[str, list[float]] = {role: [] for role in folds}
     for branch in folds.values():
         if (
@@ -854,6 +920,7 @@ def recalibrate_from_episodes(
     validate_val_cal_disjointness(val_episodes, cal_episodes, min_calibration_samples=min_cal)
     _check_cohort(val_episodes, regime)
     _check_cohort(cal_episodes, regime)
+    _validate_role_folds(cal_episodes, min_calibration_samples=min_cal, regime=regime)
     if (
         regime in (SAGC, LIBERO)
         and base_config.branches.branch_a.enable_nli

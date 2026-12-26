@@ -34,6 +34,8 @@ from solveflict.arbiter.conformal import BinarySaturationError
 from solveflict.arbiter.freeze import compute_file_sha256
 from solveflict.arbiter.readiness import (
     M3_CONFIG_VERSION,
+    SAGC,
+    calibration_lock_digest,
     extraction_evidence,
     smoke_evidence,
     validate_m3,
@@ -378,11 +380,46 @@ def main(argv: list[str] | None = None) -> int:
             if all(summaries):
                 metadata = updated_cfg.conformal.calibration_metadata
                 metadata[args.regime]["extraction"] = evidence
+                cal_ep_sha = evidence["cal"]["episode_sha256"]["cal"]
+                if args.regime == SAGC:
+                    unique_pairs = {
+                        (
+                            ep.role,
+                            " ".join(ep.frame.instruction.strip().lower().split()),
+                        )
+                        for ep in cal_eps
+                    }
+                    unique_by_role: dict[str, int] = {}
+                    for role_name, _ in unique_pairs:
+                        if role_name is not None:
+                            unique_by_role[role_name] = unique_by_role.get(role_name, 0) + 1
+                    metadata[args.regime]["unique_role_goal_count"] = len(unique_pairs)
+                    metadata[args.regime]["unique_role_goal_by_role"] = dict(
+                        sorted(unique_by_role.items())
+                    )
+                    report["unique_command_audit"] = {
+                        "official_record_count": len(cal_eps),
+                        "unique_role_goal_count": len(unique_pairs),
+                        "duplicate_record_count": len(cal_eps) - len(unique_pairs),
+                        "unique_by_role": dict(sorted(unique_by_role.items())),
+                    }
+                locks: dict[str, str] = {}
                 for key in updated_cfg.conformal.regime_q_hat:
                     if key == args.regime or key.startswith(f"{args.regime}_loro_"):
                         if metadata[key]["calibration_mode"] != "precomputed_episodes":
                             raise ValueError("Cannot promote symbolic calibration.")
                         metadata[key]["calibration_mode"] = "live_calibrated"
+                        lock_sha = calibration_lock_digest(
+                            key,
+                            updated_cfg.conformal.regime_branches[key],
+                            updated_cfg.conformal.regime_q_hat[key],
+                            updated_cfg.conformal.empirical_80th_percentile_threshold[key],
+                            metadata[key]["score_distribution"],
+                            cal_ep_sha,
+                        )
+                        metadata[key]["calibration_lock_sha256"] = lock_sha
+                        locks[key] = lock_sha
+                report["calibration_locks"] = locks
         else:
             scores = _load_score_series(args.cal_scores)
             updated_cfg, report = recalibrate_from_scores(
