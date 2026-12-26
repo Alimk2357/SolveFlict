@@ -3,6 +3,8 @@
 import argparse
 import hashlib
 import json
+import os
+import sys
 from collections import Counter
 from importlib.metadata import version
 from importlib.util import find_spec
@@ -35,7 +37,7 @@ def development_commands(manifest: dict) -> list[str]:
     return commands
 
 
-def measure(parser: PremiseParser, commands: list[str]) -> dict:
+def measure(parser: PremiseParser, commands: list[str], *, include_frames: bool = False) -> dict:
     """Include failed attempts in the denominator and wall-clock summary."""
     if not commands:
         raise ValueError("Expected at least one command")
@@ -47,6 +49,9 @@ def measure(parser: PremiseParser, commands: list[str]) -> dict:
         counts[status] += 1
         relations.update(a.relation for a in frame.assertions if a.relation)
         rows.append({"index": index, "status": status, "latency_ms": frame.parser_latency_ms})
+        if include_frames:
+            print(f"D_val {index + 1}/{len(commands)}: {status}", file=sys.stderr, flush=True)
+            rows[-1]["frame"] = frame.model_dump(mode="json")
     return {
         "samples": len(rows),
         "relations": dict(relations),
@@ -66,6 +71,11 @@ def main() -> int:
     cli.add_argument("--output", type=Path, default=Path(".cache/wp06/smoke.json"))
     cli.add_argument(
         "--check-input", action="store_true", help="Validate input without loading weights"
+    )
+    cli.add_argument(
+        "--include-frames",
+        action="store_true",
+        help="Keep D_val frames for local semantic review only.",
     )
     cli.add_argument("--prompt-path", type=Path)
     args = cli.parse_args()
@@ -88,13 +98,26 @@ def main() -> int:
         cli.error("Report already exists. Choose a new --output path.")
     import torch
 
+    from solveflict.arbiter.readiness import source_digest
+
     seed = config.seeds.torch_seed
     torch.manual_seed(seed)
+    fingerprint = source_digest()
     runner = QwenRunner(slot)
     parser = PremiseParser(runner, prompt)
-    report = measure(parser, commands)
+    report = measure(parser, commands, include_frames=args.include_frames)
+    placement = getattr(runner.hf_model, "hf_device_map", None)
+    devices = (
+        {str(v) if not isinstance(v, int) else f"cuda:{v}" for v in placement.values()}
+        if isinstance(placement, dict)
+        else set()
+    )
+    devices.add(str(runner.hf_model.device))
     report.update(
         model=slot.model_dump(),
+        observed_devices=sorted(devices),
+        observed_dtype=str(runner.hf_model.dtype),
+        mps_fallback_enabled=os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") == "1",
         device=str(runner.hf_model.device),
         gpu_name=torch.cuda.get_device_name(runner.hf_model.device)
         if runner.hf_model.device.type == "cuda"
@@ -109,6 +132,7 @@ def main() -> int:
             pkg: version(pkg)
             for pkg in ("torch", "transformers", "outlines", "outlines-core", "pydantic")
         },
+        source_digest=fingerprint,
         manifest_sha256=hashlib.sha256(data).hexdigest(),
         prompt_sha256=hashlib.sha256(parser.prompt.encode()).hexdigest(),
     )

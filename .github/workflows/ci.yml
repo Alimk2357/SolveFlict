@@ -33,13 +33,52 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
-      - name: Install PyYAML for validation
-        run: pip install --quiet pyyaml
+      - name: Install CPU dependencies for validation
+        run: python -m pip install --quiet 'PyYAML>=6,<7' 'pydantic>=2.7,<3' 'numpy>=1.26,<3'
 
-      - name: Validate changed metadata/configs, weights/sizes, conflict markers, and freeze manifest
+      - name: Enforce the immutable M3 freeze
+        env:
+          FREEZE_BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          PYTHONPATH: src
+        shell: python
+        run: |
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import sys
+
+          manifest = Path("configs/freeze_manifest.json")
+          candidate = "0.9.0-pre-gpu-m3-candidate"
+          if not manifest.is_file() or manifest.is_symlink():
+              sys.exit("Missing or invalid configs/freeze_manifest.json")
+          base = os.environ.get("FREEZE_BASE_SHA")
+          if os.environ["GITHUB_EVENT_NAME"] == "pull_request" and (not base or base == "0" * 40):
+              sys.exit("Missing pull request base SHA")
+          # A first freeze may land on a branch without a manifest. A failed base lookup
+          # must still fail the job. The original pre-GPU candidate was labelled M3.
+          if base and base != "0" * 40 and subprocess.check_output(
+              ["git", "ls-tree", base, "--", str(manifest)]
+          ):
+              previous = subprocess.check_output(["git", "show", f"{base}:{manifest}"])
+              frozen = json.loads(previous)
+              if frozen.get("config_version") != candidate:
+                  if manifest.read_bytes() != previous:
+                      sys.exit("The base M3 freeze manifest is immutable")
+                  # Protect the verifier itself before executing code from the PR.
+                  subprocess.run(
+                      ["git", "diff", "--exit-code", "--name-only", base, "HEAD",
+                       "--", *frozen["files"]], check=True
+                  )
+
+          command = [sys.executable, "scripts/verify_freeze.py"]
+          if os.environ["GITHUB_EVENT_NAME"] != "workflow_dispatch" or json.loads(manifest.read_bytes()).get("config_version") != candidate:
+              command.append("--require-m3")
+          subprocess.run(command, check=True)
+
+      - name: Validate changed metadata/configs, weights/sizes and conflict markers
         run: |
           python - <<'PY'
-          import hashlib
           import json
           import os
           import pathlib
@@ -128,27 +167,6 @@ jobs:
                   content = path.read_text(encoding="utf-8", errors="replace")
                   if conflict_re.search(content):
                       errors.append(f"Unresolved merge-conflict marker found in {rel}")
-
-          # 4. Always enforce immutable hash-freeze gate once WP-10 lands configs/freeze_manifest.json
-          manifest_path = root / "configs" / "freeze_manifest.json"
-          if manifest_path.exists():
-              manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-              entries = manifest.get("files", manifest if isinstance(manifest, dict) else {})
-              if isinstance(entries, dict):
-                  for target_rel, expected_sha in entries.items():
-                      if target_rel in ("version", "created_at", "description", "notes"):
-                          continue
-                      if not isinstance(expected_sha, str) or len(expected_sha) != 64:
-                          continue
-                      target_file = root / target_rel
-                      if not target_file.exists():
-                          errors.append(f"Freeze manifest target missing: {target_rel}")
-                          continue
-                      actual_sha = hashlib.sha256(target_file.read_bytes()).hexdigest()
-                      if actual_sha != expected_sha.lower():
-                          errors.append(
-                              f"Freeze manifest mismatch for {target_rel}: expected {expected_sha}, got {actual_sha}"
-                          )
 
           if errors:
               for err in errors:
