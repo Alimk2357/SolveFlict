@@ -46,8 +46,11 @@ def test_counts_errors_without_dropping_attempts(monkeypatch):
     ticks = iter(range(14))
     monkeypatch.setattr("solveflict.parser.premise_parser.perf_counter", lambda: next(ticks))
     report = smoke.measure(
-        PremiseParser(runner, "prompt"), ["lift A"] * 3 + ["move B"] + ["lift A"] * 3
+        PremiseParser(runner, "prompt"),
+        ["lift A"] * 3 + ["move B"] + ["lift A"] * 3,
+        include_frames=True,
     )
+    assert report["rows"][0]["frame"]["assertions"][0]["action"] == "lift"
     assert report["samples"] == runner.call_count == 7
     assert report["successes"] == 1
     assert report["median_latency_ms"] == 1000

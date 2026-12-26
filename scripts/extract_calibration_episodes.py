@@ -16,25 +16,42 @@ Runs strictly over WP-04 non-test splits (SaGC ``dev`` + ``cal`` or LIBERO-Spati
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
+import os
+import platform
+import random
+import re
 import sys
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from importlib import metadata
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
+from pydantic import Field, StrictInt
 
 from solveflict.arbiter.calibration import CalibrationEpisode
-from solveflict.branches.branch_a import DebertaV3NLIBackend, extract_nli_candidate_pairs
-from solveflict.config import load_config
+from solveflict.arbiter.readiness import source_digest
+from solveflict.branches.branch_a import (
+    DebertaV3NLIBackend,
+    extract_nli_candidate_pairs,
+    validate_nli_slot,
+)
+from solveflict.config import ModelSlotConfig, SeedsConfig, load_config
+from solveflict.parser.premise_parser import PremiseParser, validate_slot
+from solveflict.perception.scene_graph import validate_detector_slot
 from solveflict.perception.text_adapter import adapt_sagc_record
 from solveflict.schemas import (
     ConflictType,
+    NonEmptyStr,
     PremiseFrame,
     RobotCapabilityProfile,
     SceneGraph,
+    SceneMode,
+    StrictModel,
 )
 
 ParseFn = Callable[[str], tuple[PremiseFrame, str | None]]
@@ -114,6 +131,10 @@ def load_and_validate_sagc_inputs(
             raw = source[ex_id]
             if raw.get("task") != role or int(raw.get("label", -1)) != label:
                 raise ValueError(f"SaGC source/manifest mismatch on example_id {ex_id!r}.")
+            # WP-04 groups by floorplan and people. Objects may differ within a scene.
+            for key in ("floorplan", "people"):
+                if key in scene_meta and sorted(raw["scene"][key]) != sorted(scene_meta[key]):
+                    raise ValueError(f"SaGC scene mismatch on example_id {ex_id!r} ({key}).")
             target_list.append(
                 {
                     "example_id": ex_id,
@@ -144,10 +165,13 @@ def load_and_validate_libero_inputs(
     if not dev_rows or not cal_rows:
         raise ValueError(f"LIBERO manifest {manifest_path} must have non-empty dev and cal lists.")
 
-    reserved_min_seed = int(
-        manifest.get("metadata", {})
-        .get("seed_namespaces", {})
-        .get("reserved_heldout_wp09_min", 10000)
+    reserved_min_seed = min(
+        10000,
+        int(
+            manifest.get("metadata", {})
+            .get("seed_namespaces", {})
+            .get("reserved_heldout_wp09_min", 10000)
+        ),
     )
     seen_ids: set[str] = set()
     seen_scenes: set[str] = set()
@@ -157,19 +181,26 @@ def load_and_validate_libero_inputs(
         for row in rows:
             ep_id = str(row["episode_id"])
             scene_id = str(row["scene_id"])
-            seed = int(row["seed"])
+            seed = row["seed"]
             split = str(row.get("split", expected_split))
             if split != expected_split:
                 raise ValueError(f"Row {ep_id!r} split {split!r} != {expected_split!r}.")
-            if "heldout" in scene_id.lower() or "heldout" in ep_id.lower():
+            if any(
+                re.search(r"held[-_ ]?out|(?:^|[_-])test(?:[_-]|$)", value, re.I)
+                for value in (scene_id, ep_id)
+            ):
                 raise ValueError(
                     f"Firewall violation: held-out identifier in {manifest_path}: {ep_id!r}."
                 )
-            if seed >= reserved_min_seed:
+            if type(seed) is not int or not 0 <= seed < reserved_min_seed:
                 raise ValueError(
-                    f"Firewall violation: seed {seed} on {ep_id!r} enters reserved WP-09 range "
-                    f"(>= {reserved_min_seed})."
+                    f"Firewall violation: seed {seed} on {ep_id!r} outside non-test range "
+                    f"[0, {reserved_min_seed})."
                 )
+            if type(row["task_id"]) is not int or not 0 <= row["task_id"] < 10:
+                raise ValueError(f"Invalid LIBERO-Spatial task_id on {ep_id!r}.")
+            if not isinstance(row.get("scene_overrides", {}), dict):
+                raise ValueError(f"Invalid scene_overrides on {ep_id!r}.")
             if ep_id in seen_ids:
                 raise ValueError(f"Duplicate episode_id {ep_id!r} in LIBERO manifest.")
             if scene_id in seen_scenes:
@@ -194,26 +225,73 @@ def load_and_validate_libero_inputs(
     return dev_rows, cal_rows, summary
 
 
+class _DetectorProvenance(StrictModel):
+    source: Literal["owlv2_rgbd"]
+    model_id: str
+    revision: str
+    observed_devices: list[NonEmptyStr] = Field(min_length=1)
+
+
+class _PrecomputedScene(StrictModel):
+    episode_id: str
+    scene_id: str
+    seed: StrictInt
+    task_id: StrictInt
+    scene_overrides: dict[str, Any]
+    scene_graph: SceneGraph
+    capability_profile: RobotCapabilityProfile
+    provenance: _DetectorProvenance
+
+
+def _all_gpu(devices: Sequence[str]) -> bool:
+    return bool(devices) and all(re.fullmatch(r"(cuda|mps)(:[0-9]+)?", d) for d in devices)
+
+
 def load_precomputed_libero_scenes(
     path: Path,
-) -> dict[str, tuple[SceneGraph, RobotCapabilityProfile]]:
-    """Load pre-extracted ``{episode_id, scene_graph, capability_profile}`` JSONL records."""
-    if not path.is_file():
-        raise FileNotFoundError(f"Precomputed LIBERO scene file not found: {path}")
-    mapping: dict[str, tuple[SceneGraph, RobotCapabilityProfile]] = {}
-    for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
-        stripped = line.strip()
-        if not stripped:
-            continue
-        raw = json.loads(stripped)
-        ep_id = str(raw["episode_id"])
-        if ep_id in mapping:
-            raise ValueError(f"Duplicate episode_id {ep_id!r} at {path}:{line_no}.")
-        mapping[ep_id] = (
-            SceneGraph.model_validate(raw["scene_graph"]),
-            RobotCapabilityProfile.model_validate(raw["capability_profile"]),
-        )
-    return mapping
+    rows: Sequence[Mapping[str, Any]],
+    detector: ModelSlotConfig,
+) -> dict[str, _PrecomputedScene]:
+    """Check the complete active manifest against RGB-D export records before inference."""
+    validate_detector_slot(detector)
+    expected = {row["episode_id"]: row for row in rows}
+    scenes: dict[str, _PrecomputedScene] = {}
+    with path.open(encoding="utf-8") as handle:
+        for line_no, line in enumerate(handle, start=1):
+            if not line.strip():
+                continue
+            scene = _PrecomputedScene.model_validate_json(line)
+            ep_id = scene.episode_id
+            if ep_id in scenes or ep_id not in expected:
+                raise ValueError(
+                    f"Duplicate or unexpected episode_id {ep_id!r} at {path}:{line_no}."
+                )
+            row = expected[ep_id]
+            for field in ("scene_id", "seed", "task_id"):
+                if getattr(scene, field) != row[field]:
+                    raise ValueError(f"Precomputed {field} mismatch for {ep_id!r}.")
+            # JSON distinguishes true and 1, which compare equal in Python dictionaries.
+            if json.dumps(scene.scene_overrides, sort_keys=True) != json.dumps(
+                row.get("scene_overrides", {}), sort_keys=True
+            ):
+                raise ValueError(f"Precomputed scene_overrides mismatch for {ep_id!r}.")
+            graph = scene.scene_graph
+            if (
+                graph.scene_id != row["scene_id"]
+                or graph.mode != SceneMode.RGBD_3D
+                or "mode" not in graph.model_fields_set
+            ):
+                raise ValueError(f"Precomputed graph scene_id or mode mismatch for {ep_id!r}.")
+            if graph.floorplan is not None or graph.people or scene.capability_profile.role_name:
+                raise ValueError(f"Unexpected text inventory in RGB-D scene {ep_id!r}.")
+            provenance = scene.provenance
+            if provenance.model_id != detector.model_id or provenance.revision != detector.revision:
+                raise ValueError(f"Precomputed OWLv2 checkpoint mismatch for {ep_id!r}.")
+            scenes[ep_id] = scene
+    missing = sorted(expected.keys() - scenes.keys())
+    if missing:
+        raise ValueError(f"Precomputed scenes missing episode_id(s): {missing[:5]}.")
+    return scenes
 
 
 def _extract_logits_for_frame(
@@ -245,7 +323,11 @@ def extract_sagc_calibration_episodes(
         ("val", dev_rows, val_episodes),
         ("cal", cal_rows, cal_episodes),
     ):
-        for row in rows:
+        for index, row in enumerate(rows, 1):
+            if index % 10 == 0 or index == len(rows):
+                print(
+                    f"Extracting SaGC {split_name} {index}/{len(rows)}", file=sys.stderr, flush=True
+                )
             adapted = adapt_sagc_record(
                 row["record"],
                 example_id=row["example_id"],
@@ -303,13 +385,21 @@ def extract_libero_calibration_episodes(
         ("val", dev_rows, val_episodes),
         ("cal", cal_rows, cal_episodes),
     ):
-        for row in rows:
+        for index, row in enumerate(rows, 1):
+            if index % 10 == 0 or index == len(rows):
+                print(
+                    f"Extracting LIBERO {split_name} {index}/{len(rows)}",
+                    file=sys.stderr,
+                    flush=True,
+                )
             frame, failure_kind = parse_fn(str(row["instruction"]))
             latencies_ms.append(float(frame.parser_latency_ms))
             if failure_kind is not None:
                 failure_counts[failure_kind] += 1
             raw_logits = _extract_logits_for_frame(frame, nli_logits_fn)
             scene_graph, capability = scene_provider(row)
+            if scene_graph.scene_id != row["scene_id"] or scene_graph.mode != SceneMode.RGBD_3D:
+                raise ValueError(f"Wrong LIBERO scene_id or mode for {row['episode_id']!r}.")
             label = str(row["regime2_label"])
             conflict_type = _REGIME2_TO_CONFLICT[label]
             out_list.append(
@@ -343,24 +433,57 @@ def extract_libero_calibration_episodes(
 def _write_episodes_jsonl(episodes: Sequence[CalibrationEpisode], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     rendered = "\n".join(ep.model_dump_json() for ep in episodes) + ("\n" if episodes else "")
-    path.write_text(rendered, encoding="utf-8", newline="\n")
+    with path.open("x", encoding="utf-8", newline="\n") as handle:
+        handle.write(rendered)
 
 
-def _build_live_parse_fn(config_path: Path) -> ParseFn:
-    from solveflict.parser.premise_parser import PremiseParser
+def _model_devices(model: Any) -> list[str]:
+    """Observe actual tensors and the Accelerate dispatch map, including offloaded layers."""
+    devices = {str(parameter.device) for parameter in model.parameters()}
+    devices.add(str(model.device))
+    for device in (getattr(model, "hf_device_map", None) or {}).values():
+        devices.add(f"cuda:{device}" if type(device) is int else str(device))
+    return sorted(devices)
 
-    parser = PremiseParser.from_config(config_path)
 
+def _seed_runtime(seeds: SeedsConfig) -> dict[str, str]:
+    import torch
+
+    random.seed(seeds.global_seed)
+    np.random.seed(seeds.numpy_seed)
+    torch.manual_seed(seeds.torch_seed)
+    return {
+        "python": platform.python_version(),
+        "numpy": np.__version__,
+        "torch": str(torch.__version__),
+        "cuda": str(torch.version.cuda),
+        **{pkg: metadata.version(pkg) for pkg in ("transformers", "outlines", "accelerate")},
+    }
+
+
+def _parse_adapter(parser: PremiseParser) -> ParseFn:
     def _parse(instruction: str) -> tuple[PremiseFrame, str | None]:
-        status = parser.parse_with_status(instruction)
-        return status.frame, status.failure
+        frame, status = parser.parse_with_status(instruction)
+        return frame, None if status == "ok" else status
 
     return _parse
 
 
-def _build_live_nli_fn(config_path: Path) -> NLILogitsFn:
-    cfg = load_config(config_path)
-    backend = DebertaV3NLIBackend(cfg.models.nli)
+def _build_live_parse_fn(
+    config_path: Path,
+    devices: dict[str, list[str]] | None = None,
+    *,
+    mode: SceneMode = SceneMode.RGBD_3D,
+) -> ParseFn:
+    parser = PremiseParser.from_config(config_path, mode=mode)
+    if devices is not None:
+        devices["premise_parser"] = _model_devices(parser.runner.hf_model)
+    return _parse_adapter(parser)
+
+
+def _build_live_nli_fn(slot: ModelSlotConfig, devices: dict[str, list[str]]) -> NLILogitsFn:
+    backend = DebertaV3NLIBackend(slot)
+    devices["nli"] = _model_devices(backend.model)
 
     def _logits(pairs: Sequence[tuple[str, str]]) -> dict[str, tuple[float, float, float]]:
         backend.synchronize()
@@ -374,32 +497,47 @@ def _build_live_nli_fn(config_path: Path) -> NLILogitsFn:
 
 def _build_live_libero_scene_provider(
     config_path: Path,
+    devices: dict[str, list[str]],
 ) -> tuple[LiberoSceneFn, Callable[[], None]]:
     from solveflict.perception.scene_graph import SceneGraphBuilder
     from solveflict.sim.libero_wrapper import LiberoSpatialEnv, SceneSpec
 
-    env = LiberoSpatialEnv()
     builder = SceneGraphBuilder.from_config(config_path)
+    devices["detector"] = _model_devices(builder.detector.model)
+    env = LiberoSpatialEnv()
 
     def _provide(row: Mapping[str, Any]) -> tuple[SceneGraph, RobotCapabilityProfile]:
-        overrides = row.get("scene_overrides")
-        if isinstance(overrides, Mapping) and overrides:
-            raise ValueError(
-                f"LIBERO row {row['episode_id']!r} declares non-empty scene_overrides "
-                f"{sorted(overrides)}; --scene-source env loads unmodified canonical BDDL "
-                "scenes only. Export mutated scenes with --scene-source precomputed or pass "
-                "--cal-only to extract canonical valid D_cal episodes directly."
-            )
         spec = SceneSpec(
             scene_id=str(row["scene_id"]),
             task_id=int(row["task_id"]),
         )
-        obs = env.reset(spec, seed=int(row["seed"]))
+        obs = env.gate_observation(env.reset(spec, seed=int(row["seed"])))
         capability = env.export_capability().profile
         scene_graph = builder.build(obs, scene_id=str(row["scene_id"]))
         return scene_graph, capability
 
     return _provide, env.close
+
+
+def _release_models(devices: dict[str, list[str]]) -> None:
+    gc.collect()
+    if "torch" in sys.modules and any(
+        d.startswith("mps") for placement in devices.values() for d in placement
+    ):
+        torch = sys.modules["torch"]
+        if torch.backends.mps.is_available():
+            torch.mps.empty_cache()
+
+
+def _capture_scenes(
+    rows: Sequence[Mapping[str, Any]], config_path: Path, devices: dict[str, list[str]]
+) -> dict[str, tuple[SceneGraph, RobotCapabilityProfile]]:
+    """Collect each t=0 view once. Release the detector before loading the decoder."""
+    provide, close = _build_live_libero_scene_provider(config_path, devices)
+    try:
+        return {row["episode_id"]: provide(row) for row in rows}
+    finally:
+        close()
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -431,15 +569,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     cli.add_argument(
         "--scene-source",
         choices=("env", "precomputed"),
-        default="env",
-        help="How to obtain 3D LIBERO SceneGraphs: live MuJoCo+OWLv2 or precomputed JSONL.",
+        help="Use env (extraction default) or precomputed JSONL. Omit for manifest-only checks.",
     )
     cli.add_argument(
         "--precomputed-scenes",
         type=Path,
         default=None,
         help=(
-            "JSONL of {episode_id, scene_graph, capability_profile} for --scene-source precomputed."
+            "One record per selected ID with episode_id, scene_id, seed, task_id, scene_overrides, "
+            "scene_graph, capability_profile and provenance (source=owlv2_rgbd, model_id, "
+            "revision, observed_devices)."
         ),
     )
     cli.add_argument(
@@ -447,8 +586,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=Path,
         default=None,
         help=(
-            "Directory to write val_episodes.jsonl, cal_episodes.jsonl, and "
-            "extraction_summary.json."
+            "Directory for selected episode JSONLs and [val_|cal_]extraction_summary.json. "
+            "Existing outputs are never overwritten."
         ),
     )
     cli.add_argument(
@@ -456,10 +595,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         action="store_true",
         help="Omit DeBERTaV3 raw logit extraction (offline diagnostic runs only).",
     )
-    cli.add_argument(
+    selection = cli.add_mutually_exclusive_group()
+    selection.add_argument(
         "--cal-only",
         action="store_true",
         help="Extract only the disjoint valid D_cal split (skips D_val rows).",
+    )
+    selection.add_argument(
+        "--val-only", action="store_true", help="Extract only D_val (skips D_cal rows)."
     )
     cli.add_argument(
         "--check-input",
@@ -490,23 +633,50 @@ def main(argv: list[str] | None = None) -> int:
         else:
             dev_rows, cal_rows, check_summary = load_and_validate_libero_inputs(manifest_path)
 
-        active_dev_rows = [] if args.cal_only else dev_rows
+        if args.cal_only:
+            dev_rows = []
+            check_summary["dev_count"] = 0
+            if args.regime == "sagc":
+                check_summary["dev_scenes"] = []
+        if args.val_only:
+            cal_rows = []
+            check_summary["cal_count"] = 0
+            if args.regime == "sagc":
+                check_summary["cal_scenes"] = []
+
+        # The original --check-input invocation audits the manifest only. An explicit
+        # --scene-source also audits readiness for that provider, for the selected rows.
+        devices: dict[str, list[str]] = {}
+        scenes: dict[str, _PrecomputedScene] = {}
+        scene_source = "text" if args.regime == "sagc" else (args.scene_source or "env")
+        if args.precomputed_scenes is not None and scene_source != "precomputed":
+            raise ValueError(
+                "--precomputed-scenes requires --regime libero --scene-source precomputed."
+            )
+        if scene_source == "precomputed":
+            if args.precomputed_scenes is None:
+                print(
+                    "Error: --scene-source precomputed requires --precomputed-scenes.",
+                    file=sys.stderr,
+                )
+                return 2
+            scenes = load_precomputed_libero_scenes(
+                args.precomputed_scenes,
+                dev_rows + cal_rows,
+                load_config(args.config).models.detector,
+            )
+            devices["detector"] = sorted(
+                {d for scene in scenes.values() for d in scene.provenance.observed_devices}
+            )
+            check_summary["precomputed_scenes_verified"] = len(scenes)
+        elif scene_source == "env" and (not args.check_input or args.scene_source):
+            overrides = [r["episode_id"] for r in dev_rows + cal_rows if r.get("scene_overrides")]
+            if overrides:
+                raise ValueError(
+                    f"--scene-source env cannot apply scene_overrides on {overrides[:5]}. "
+                    "Supply matching precomputed scenes or select canonical rows with --cal-only."
+                )
         if args.check_input:
-            if args.regime == "libero" and args.scene_source == "precomputed":
-                if args.precomputed_scenes is None:
-                    print(
-                        "Error: --scene-source precomputed requires --precomputed-scenes.",
-                        file=sys.stderr,
-                    )
-                    return 2
-                pre = load_precomputed_libero_scenes(args.precomputed_scenes)
-                expected_ids = {str(r["episode_id"]) for r in (*active_dev_rows, *cal_rows)}
-                missing = sorted(expected_ids - set(pre))
-                if missing:
-                    raise ValueError(f"Precomputed scenes missing episode_id(s): {missing[:5]}.")
-                check_summary["precomputed_scenes_verified"] = len(pre)
-            if args.cal_only:
-                check_summary["dev_count"] = 0
             print(json.dumps(check_summary, indent=2))
             return 0
 
@@ -514,57 +684,90 @@ def main(argv: list[str] | None = None) -> int:
             print("Error: --output-dir is required unless --check-input is set.", file=sys.stderr)
             return 2
 
-        parse_fn = _build_live_parse_fn(args.config)
-        nli_fn = None if args.skip_nli else _build_live_nli_fn(args.config)
+        splits = [name for name, rows in (("val", dev_rows), ("cal", cal_rows)) if rows]
+        paths = {split: args.output_dir / f"{split}_episodes.jsonl" for split in splits}
+        prefix = f"{splits[0]}_" if len(splits) == 1 else ""
+        summary_path = args.output_dir / f"{prefix}extraction_summary.json"
+        args.output_dir.mkdir(parents=True, exist_ok=True)
+        for output in (*paths.values(), summary_path):
+            if output.exists() or output.is_symlink():
+                raise FileExistsError(f"Refusing to overwrite {output}.")
 
+        cfg = load_config(args.config)
+        validate_slot(cfg.models.premise_parser)
+        slots = {"premise_parser": cfg.models.premise_parser}
+        if not args.skip_nli:
+            validate_nli_slot(cfg.models.nli)
+            slots["nli"] = cfg.models.nli
+        if args.regime == "libero":
+            validate_detector_slot(cfg.models.detector)
+            slots["detector"] = cfg.models.detector
+        inputs = {
+            "source_digest": source_digest(),
+            "mps_fallback_enabled": os.environ.get("PYTORCH_ENABLE_MPS_FALLBACK") == "1",
+            "manifest_sha256": _file_sha256(manifest_path),
+            "config_sha256": _file_sha256(args.config),
+        }
+        if args.regime == "sagc":
+            inputs["source_sha256"] = _file_sha256(args.sagc_source)
+        if scenes:
+            inputs["precomputed_sha256"] = _file_sha256(args.precomputed_scenes)
+
+        versions = _seed_runtime(cfg.seeds)
+        if scene_source == "env":
+            captured = _capture_scenes(dev_rows + cal_rows, args.config, devices)
+            _release_models(devices)
+            # Simulator resets use scene-specific seeds. Restore the shared model seed.
+            _seed_runtime(cfg.seeds)
+        mode = SceneMode.TEXT if args.regime == "sagc" else SceneMode.RGBD_3D
+        parse_fn = _build_live_parse_fn(args.config, devices, mode=mode)
         if args.regime == "sagc":
             val_eps, cal_eps, report = extract_sagc_calibration_episodes(
-                active_dev_rows, cal_rows, parse_fn=parse_fn, nli_logits_fn=nli_fn
+                dev_rows, cal_rows, parse_fn=parse_fn, nli_logits_fn=None
             )
         else:
 
-            def _noop_cleanup() -> None:
-                return None
+            def scene_fn(row: Mapping[str, Any]) -> tuple[SceneGraph, RobotCapabilityProfile]:
+                if scene_source == "env":
+                    return captured[row["episode_id"]]
+                scene = scenes[row["episode_id"]]
+                return scene.scene_graph, scene.capability_profile
 
-            cleanup: Callable[[], None] = _noop_cleanup
-            if args.scene_source == "precomputed":
-                if args.precomputed_scenes is None:
-                    print(
-                        "Error: --scene-source precomputed requires --precomputed-scenes.",
-                        file=sys.stderr,
-                    )
-                    return 2
-                scenes_by_id = load_precomputed_libero_scenes(args.precomputed_scenes)
+            val_eps, cal_eps, report = extract_libero_calibration_episodes(
+                dev_rows,
+                cal_rows,
+                parse_fn=parse_fn,
+                nli_logits_fn=None,
+                scene_provider=scene_fn,
+            )
 
-                def _from_pre(row: Mapping[str, Any]) -> tuple[SceneGraph, RobotCapabilityProfile]:
-                    ep_id = str(row["episode_id"])
-                    if ep_id not in scenes_by_id:
-                        raise KeyError(f"Episode {ep_id!r} missing from precomputed scenes.")
-                    return scenes_by_id[ep_id]
+        # Keep the 4B decoder and the NLI encoder out of memory at the same time.
+        # Each frame is decoded once, before any neural or symbolic calibration scores.
+        del parse_fn
+        if not args.skip_nli:
+            _release_models(devices)
+            nli_fn = _build_live_nli_fn(cfg.models.nli, devices)
+            for ep in val_eps + cal_eps:
+                ep.nli_raw_logits = _extract_logits_for_frame(ep.frame, nli_fn)
+            report["nli_extracted"] = True
 
-                scene_fn: LiberoSceneFn = _from_pre
-            else:
-                scene_fn, cleanup = _build_live_libero_scene_provider(args.config)
-            try:
-                val_eps, cal_eps, report = extract_libero_calibration_episodes(
-                    active_dev_rows,
-                    cal_rows,
-                    parse_fn=parse_fn,
-                    nli_logits_fn=nli_fn,
-                    scene_provider=scene_fn,
-                )
-            finally:
-                cleanup()
-
-        args.output_dir.mkdir(parents=True, exist_ok=True)
-        _write_episodes_jsonl(val_eps, args.output_dir / "val_episodes.jsonl")
-        _write_episodes_jsonl(cal_eps, args.output_dir / "cal_episodes.jsonl")
-        (args.output_dir / "extraction_summary.json").write_text(
-            json.dumps(report, indent=2, allow_nan=False) + "\n",
-            encoding="utf-8",
-            newline="\n",
+        episodes = {"val": val_eps, "cal": cal_eps}
+        for split, path in paths.items():
+            _write_episodes_jsonl(episodes[split], path)
+        report.update(
+            **inputs,
+            seeds=cfg.seeds.model_dump(),
+            versions=versions,
+            scene_source=scene_source,
+            models={name: slot.model_dump() for name, slot in slots.items()},
+            observed_devices=devices,
+            gpu_verified=not args.skip_nli and all(_all_gpu(devices.get(s, [])) for s in slots),
+            episode_ids={split: [ep.episode_id for ep in episodes[split]] for split in splits},
+            episode_sha256={split: _file_sha256(path) for split, path in paths.items()},
         )
-    except (OSError, ValueError, KeyError) as exc:
+        with summary_path.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    except (OSError, ValueError, KeyError, ImportError, RuntimeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

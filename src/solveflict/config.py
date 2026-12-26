@@ -101,6 +101,7 @@ class ConformalConfig(StrictModel):
     default_alpha: AlphaValue = 0.05
     min_calibration_samples: int = Field(default=40, ge=1)
     calibrated_q_hat: dict[float, float | None] = Field(default_factory=dict)
+    regime_branches: dict[str, BranchesConfig] = Field(default_factory=dict)
     regime_q_hat: dict[str, dict[float, float | None]] = Field(default_factory=dict)
     empirical_80th_percentile_threshold: dict[str, float | None] = Field(default_factory=dict)
     calibration_metadata: dict[str, Any] = Field(default_factory=dict)
@@ -198,6 +199,15 @@ class SolveFlictConfig(StrictModel):
     telemetry: TelemetryConfig
     paths: PathsConfig
     clara: ClaraCalibrationConfig | None = None
+
+    def branches_for_regime(self, regime: str | None = None) -> BranchesConfig:
+        """Resolve the same score function used for the requested calibration."""
+        if regime is None:
+            return self.branches
+        self.conformal.resolve_q_hat_map(regime)
+        if regime not in self.conformal.regime_branches:
+            raise ValueError(f"Missing locked branch parameters for {regime!r}.")
+        return self.conformal.regime_branches[regime]
 
 
 def load_config(path: str | Path) -> SolveFlictConfig:

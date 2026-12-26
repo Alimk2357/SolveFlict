@@ -37,7 +37,6 @@ from solveflict.branches._common import (
 )
 from solveflict.branches._spatial import candidate_relation_margins, narrow_by_initial
 from solveflict.config import BranchBConfig
-from solveflict.perception.scene_graph import PerceptionConfig
 from solveflict.schemas import (
     BranchId,
     BranchScore,
@@ -185,6 +184,30 @@ def _is_massage_action_complement(action: str, ref: ParsedRef) -> bool:
     if not (act in _TEXT_MASSAGE_ACTIONS or "massage" in act_words):
         return False
     return bool(ref.head_stems) and ref.head_stems[-1] == "massage"
+
+
+_PREPARED_DISH = re.compile(
+    r"^(?:(?:a|the) )?(?:(?:breakfast|lunch|dinner) )?(?:meal|dish) "
+    r"(?:consisting of|made (?:of|with)|using|with|that (?:contains|includes)) (.+)$",
+    re.IGNORECASE,
+)
+_SURFACE_LIST = re.compile(
+    r"^(?:all (?:the )?|the )?surfaces,? (?:including|such as) (.+)$", re.IGNORECASE
+)
+
+
+def _text_action_target(action: str, target: str) -> str:
+    """Extract an enumerated target without assuming any named item exists."""
+    cleaned = collapse_ws(target).strip(".,;:")
+    if action in {"prepare", "make", "cook", "create"}:
+        match = _PREPARED_DISH.fullmatch(cleaned)
+        if match:
+            return re.sub(r" for (?:breakfast|lunch|dinner)$", "", match[1], flags=re.I)
+    if action in {"clean", "wipe", "wipe down"}:
+        match = _SURFACE_LIST.fullmatch(cleaned)
+        if match:
+            return match[1]
+    return target
 
 
 def _split_coordinated_text_ref(raw: str, scene_graph: SceneGraph) -> list[str]:
@@ -642,12 +665,9 @@ class BranchBVerifier:
                     continue
                 else:
                     margin = sorted(cand_margins.values(), reverse=True)[required - 1]
-                # Support/containment margins cap at support_contact_tol_m (0.025 m).
-                effective_delta = (
-                    min(cfg.margin_delta_b_m, PerceptionConfig().support_contact_tol_m)
-                    if item.relation in ("on_top_of", "inside")
-                    else cfg.margin_delta_b_m
-                )
+                # Contact tolerance defines the geometric margin itself. The score
+                # uses the fitted delta_B for every relation (proposal IV-B).
+                effective_delta = cfg.margin_delta_b_m
                 e_k = relation_margin_to_score(margin, effective_delta)
                 rel_cited = tuple(
                     dict.fromkeys(
@@ -825,7 +845,8 @@ class BranchBVerifier:
                     if is_negated_attr_pred
                     else ()
                 )
-                parts = _split_coordinated_text_ref(item.target_object, scene_graph)
+                target = _text_action_target(item.action, item.target_object)
+                parts = _split_coordinated_text_ref(target, scene_graph)
                 for part in parts:
                     ref = parse_referring_expression(
                         part,

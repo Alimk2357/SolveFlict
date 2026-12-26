@@ -1,16 +1,15 @@
-# Calibrated and frozen SolveFlict configuration (WP-10 / M3 gate).
+# Pre-freeze SolveFlict candidate configuration (WP-10 / M3 gate).
 #
 # Scientific provenance:
-# - CLARA 80th-percentile thresholds (clara.*) come verbatim from the verified
-#   WP-11 NVIDIA L4 BF16 Qwen3.5-4B calibration run over 105/105 clear SaGC
-#   dev + cal items (commit 0895657ec475465e659ced583c92f0e084ec5461, merged
-#   at 508eeb7; prompt SHA-256 3f1ef1bb...ebad5ed).
+# - CLARA uses the local WP-11 BF16/MPS run (45 dev + 60 cal clear inputs).
+#   The sampled baseline, prompts and QwenRunner match the merge at 508eeb7.
+#   The original run label and score summary digest are retained under clara.
 # - SolveFlict branch tolerances and split conformal quantiles below reflect
 #   the deterministic offline symbolic calibration baseline over WP-04 D_val /
 #   D_cal splits (n_cal=60 for Regime 1 SaGC, n_cal=40 per LORO fold, n_cal=50
 #   for Regime 2 LIBERO-Spatial; zero held-out WP-09 / SaGC test access).
 # - IMPORTANT PRE-MERGE GATE: Before tagging M3 and unlocking held-out WP-09 /
-#   WP-13 evaluation, run the live CUDA/LIBERO pass (parser.smoke on 30 D_val
+#   WP-13 evaluation, run the live GPU/LIBERO pass (parser.smoke on 30 D_val
 #   commands + live OWLv2/Qwen3.5-4B/DeBERTaV3 recalibration via
 #   scripts/recalibrate.py) to populate live neural q_hat values and refresh
 #   configs/freeze_manifest.json via `python scripts/verify_freeze.py --write`.
@@ -111,9 +110,10 @@ conformal:
     regime1_sagc_loro_massaging: 0.0
     regime2_libero_spatial: 0.0
   calibration_metadata:
+    primary_regime: "regime2_libero_spatial"
     calibration_mode: "offline_symbolic_pre_gpu"
     live_gpu_models_executed: false
-    requires_live_cuda_recalibration_before_m3_merge: true
+    requires_live_recalibration_before_m3_merge: true
     regime1_sagc:
       calibration_mode: "offline_symbolic_pre_gpu"
       n_cal: 60
@@ -152,27 +152,27 @@ paths:
   freeze_manifest_path: "configs/freeze_manifest.json"
 
 clara:
-  # Verified WP-11 NVIDIA L4 BF16 calibration on 105/105 SaGC clear dev+cal items (seed 42).
   combined:
-    cooking: 0.7571963351
-    cleaning: 0.8106383558
-    massaging: 0.1761759676
-    global: 0.6340954288
+    cooking: 0.6466691458117909
+    cleaning: 0.6488689358712755
+    massaging: 0.1761759675550666
+    global: 0.5451813612471985
   cross_role:
-    cooking: 0.4398028443
-    cleaning: 0.5451813612
-    massaging: 0.7678847392
+    cooking: 0.4262679990229331
+    cleaning: 0.4867139939884569
+    massaging: 0.6466691458117909
   dev:
-    cooking: 0.5451813612
-    cleaning: 0.4761681387
-    massaging: 0.1761759676
-    global: 0.4262679990
+    cooking: 0.6150172273880291
+    cleaning: 0.4348386218989732
+    massaging: 0.1761759675550666
+    global: 0.42626799902293305
   cal:
-    cooking: 0.8300109735
-    cleaning: 0.8450274035
-    massaging: 0.1761759676
-    global: 0.7571963351
-  prompt_sha256: "3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed"
+    cooking: 0.6603176114120409
+    cleaning: 0.7753251761182457
+    massaging: 0.18350990054213545
+    global: 0.6128939482250019
+  prompt_sha256: 3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed
   calibration_count: 105
-  source_commit: "0895657ec475465e659ced583c92f0e084ec5461"
-  notes: "NVIDIA L4 BF16 Qwen3.5-4B + Google News Word2Vec (105 clear: 45 dev + 60 cal)."
+  source_commit: 0895657ec475465e659ced583c92f0e084ec5461
+  notes: Apple M4 BF16, seed 42, 0895657ec475465e659ced583c92f0e084ec5461-dirty. CLARA implementation
+    matches 508eeb7. 45 dev + 60 cal clear items. Summary SHA-256 b967e2196a5528a18914a5c4a09e7847541432e50f6fa29cacfd7b08fe097e4d.

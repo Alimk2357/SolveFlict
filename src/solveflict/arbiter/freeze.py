@@ -1,11 +1,4 @@
-"""Immutable M3 SHA-256 hash-freeze manifest builder and verifier (WP-10).
-
-Schema compatibility note:
-``.github/workflows/ci.yml`` (``repo-hygiene`` job) verifies ``configs/freeze_manifest.json``
-by reading ``manifest["files"]`` as a flat ``dict[str, str]`` mapping repository-relative POSIX
-paths to 64-character lowercase hexadecimal SHA-256 digests. All sibling metadata keys sit at
-top level outside ``files``.
-"""
+"""Build and verify the pre-M3 candidate and immutable M3 SHA-256 manifests (WP-10)."""
 
 from __future__ import annotations
 
@@ -20,30 +13,40 @@ from typing import Any
 from pydantic import Field
 
 from solveflict.baselines.clara_dev import VECTOR_MD5
-from solveflict.config import load_config
+from solveflict.config import SolveFlictConfig, load_config
 from solveflict.schemas import StrictModel
 from solveflict.sim.openvla_policy import OPENVLA_CODE_REPO, OPENVLA_CODE_REVISION
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_DEFAULT_CONFIG = "configs/calibrated_frozen.yaml"
+_DEFAULT_MANIFEST = "configs/freeze_manifest.json"
+_CANDIDATE_VERSION = "0.9.0-pre-gpu-m3-candidate"
 
 DEFAULT_FROZEN_PATHS: tuple[str, ...] = (
-    "configs/calibrated_frozen.yaml",
+    _DEFAULT_CONFIG,
     "configs/default.yaml",
     "configs/prompts/clara_sagc_prompts.yaml",
     "configs/prompts/direct_prompting_v1.txt",
     "configs/prompts/explainer_v1.txt",
     "configs/prompts/parser_v1.txt",
+    "configs/prompts/parser_text_v1.txt",
     "data/libero/dev_cal_manifest.json",
     "data/sagc/splits_manifest.json",
+    "scripts/extract_calibration_episodes.py",
+    "scripts/export_libero_dev.py",
+    "scripts/recalibrate.py",
+    "scripts/verify_freeze.py",
     "specs/annotation_rubric.md",
     "specs/task_specification.md",
     "src/solveflict/arbiter/__init__.py",
     "src/solveflict/arbiter/calibration.py",
     "src/solveflict/arbiter/conformal.py",
     "src/solveflict/arbiter/freeze.py",
+    "src/solveflict/arbiter/readiness.py",
     "src/solveflict/baselines/__init__.py",
     "src/solveflict/baselines/clara.py",
+    "src/solveflict/baselines/clara_dev.py",
     "src/solveflict/baselines/direct_prompting.py",
     "src/solveflict/branches/__init__.py",
     "src/solveflict/branches/_common.py",
@@ -56,11 +59,14 @@ DEFAULT_FROZEN_PATHS: tuple[str, ...] = (
     "src/solveflict/explainer/__init__.py",
     "src/solveflict/explainer/witness_explainer.py",
     "src/solveflict/parser/__init__.py",
+    "src/solveflict/parser/grounding.py",
     "src/solveflict/parser/premise_parser.py",
+    "src/solveflict/parser/smoke.py",
     "src/solveflict/perception/__init__.py",
     "src/solveflict/perception/scene_graph.py",
     "src/solveflict/perception/text_adapter.py",
     "src/solveflict/schemas.py",
+    "src/solveflict/sim/libero_wrapper.py",
 )
 
 
@@ -107,8 +113,17 @@ def _infer_repo_root(manifest_path: Path, repo_root: str | Path | None) -> Path:
     return resolved.parent
 
 
-def _extract_pinned_revisions(config_path: Path) -> dict[str, dict[str, str]]:
-    cfg = load_config(config_path)
+def _milestone(cfg: SolveFlictConfig) -> str:
+    if cfg.config_version == _CANDIDATE_VERSION:
+        return "M3-candidate"
+    from solveflict.arbiter.readiness import M3_CONFIG_VERSION
+
+    if cfg.config_version != M3_CONFIG_VERSION:
+        raise ValueError(f"Unrecognized freeze config_version {cfg.config_version!r}")
+    return "M3"
+
+
+def _extract_pinned_revisions(cfg: SolveFlictConfig) -> dict[str, dict[str, str]]:
     revisions: dict[str, dict[str, str]] = {}
     for slot_name in ("premise_parser", "explainer", "detector", "nli", "vla_policy"):
         slot = getattr(cfg.models, slot_name)
@@ -135,15 +150,10 @@ def _extract_pinned_revisions(config_path: Path) -> dict[str, dict[str, str]]:
 def build_freeze_manifest(
     repo_root: str | Path,
     *,
-    config_rel_path: str = "configs/calibrated_frozen.yaml",
+    config_rel_path: str = _DEFAULT_CONFIG,
     frozen_paths: Sequence[str] = DEFAULT_FROZEN_PATHS,
     version: str = "1.0.0",
-    description: str = (
-        "M3 immutable SHA-256 freeze manifest locking SolveFlict verification rules, "
-        "perception, parser, arbiter, explainer, baseline modules, prompt templates, "
-        "public task/rubric specs, split manifests, pinned model revisions, and calibrated "
-        "thresholds prior to held-out WP-09/WP-13 benchmark access."
-    ),
+    description: str | None = None,
     created_at: str | None = None,
 ) -> dict[str, Any]:
     """Construct the JSON-serializable M3 hash-freeze manifest payload."""
@@ -176,13 +186,23 @@ def build_freeze_manifest(
 
     config_path = (root / config_rel_path).resolve()
     cfg = load_config(config_path)
-    pinned_revisions = _extract_pinned_revisions(config_path)
+    pinned_revisions = _extract_pinned_revisions(cfg)
 
+    milestone = _milestone(cfg)
+    if milestone == "M3":
+        from solveflict.arbiter.readiness import validate_m3
+
+        validate_m3(cfg, root=root)
     payload: dict[str, Any] = {
         "version": version,
-        "milestone": "M3",
+        "milestone": milestone,
         "created_at": created_at or datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "description": description,
+        "description": description
+        or (
+            "Pre-GPU candidate snapshot. Held-out access remains blocked."
+            if milestone == "M3-candidate"
+            else "Immutable M3 SHA-256 freeze of calibrated SolveFlict artifacts."
+        ),
         "config_path": config_rel_path,
         "config_version": cfg.config_version,
         "pinned_model_revisions": pinned_revisions,
@@ -196,10 +216,10 @@ def build_freeze_manifest(
 
 
 def write_freeze_manifest(
-    manifest_path: str | Path = "configs/freeze_manifest.json",
+    manifest_path: str | Path = _DEFAULT_MANIFEST,
     *,
     repo_root: str | Path | None = None,
-    config_rel_path: str = "configs/calibrated_frozen.yaml",
+    config_rel_path: str = _DEFAULT_CONFIG,
     frozen_paths: Sequence[str] = DEFAULT_FROZEN_PATHS,
     created_at: str | None = None,
 ) -> dict[str, Any]:
@@ -220,11 +240,78 @@ def write_freeze_manifest(
     return payload
 
 
+def _check_config(root: Path, raw: dict[str, Any], *, require_m3: bool) -> list[str]:
+    """Compare manifest metadata to the hashed configuration and runtime revision pins."""
+    entries = raw["files"]
+    config_rel = raw.get("config_path")
+    if (
+        not isinstance(config_rel, str)
+        or not _is_safe_relative_posix(config_rel)
+        or config_rel not in entries
+    ):
+        return [f"config_path {config_rel!r} must be present in files"]
+    cfg_file = (root / config_rel).resolve()
+    if not cfg_file.is_relative_to(root):
+        return [f"config_path {config_rel!r} escapes repo root"]
+    try:
+        cfg = load_config(cfg_file)
+        actual_revs = _extract_pinned_revisions(cfg)
+        expected = _milestone(cfg)
+    except Exception as exc:
+        return [f"config_revision_error: {exc}"]
+
+    errors = []
+    if raw.get("config_version") != cfg.config_version:
+        errors.append("config_version disagrees with calibrated config")
+    if raw.get("milestone") != expected:
+        errors.append(f"milestone must be {expected} for config_version {cfg.config_version}")
+    if require_m3 and expected != "M3":
+        errors.append(
+            "M3 readiness check failed: pre-GPU candidate cannot authorize held-out access"
+        )
+    elif expected == "M3":
+        from solveflict.arbiter.readiness import validate_m3
+
+        try:
+            validate_m3(cfg, root=root)
+        except ValueError as exc:
+            errors.append(f"M3 readiness check failed: {exc}")
+
+    pinned = raw.get("pinned_model_revisions")
+    if "pinned_model_revisions" not in raw:
+        errors.append("missing required pinned_model_revisions section")
+    elif not isinstance(pinned, dict):
+        errors.append("pinned_model_revisions must be a JSON object")
+    else:
+        unexpected = sorted(set(pinned) - set(actual_revs))
+        if unexpected:
+            errors.append(f"unexpected pinned_model_revisions keys: {unexpected}")
+        for slot_name, actual_info in actual_revs.items():
+            if pinned.get(slot_name) != actual_info:
+                errors.append(
+                    f"{slot_name}: expected {pinned.get(slot_name)!r}, got {actual_info!r}"
+                )
+
+    prompt = "configs/prompts/clara_sagc_prompts.yaml"
+    if (
+        cfg.clara is not None
+        and cfg.clara.prompt_sha256 is not None
+        and prompt in entries
+        and cfg.clara.prompt_sha256 != entries[prompt]
+    ):
+        errors.append(f"clara.prompt_sha256 disagrees with frozen {prompt} digest")
+    actual_clara = cfg.clara.model_dump(mode="json") if cfg.clara is not None else None
+    if raw.get("clara_calibrated_epsilon") != actual_clara:
+        errors.append("clara_calibrated_epsilon disagrees with config clara block")
+    return errors
+
+
 def verify_freeze_manifest(
-    manifest_path: str | Path = "configs/freeze_manifest.json",
+    manifest_path: str | Path = _DEFAULT_MANIFEST,
     *,
     repo_root: str | Path | None = None,
     check_model_revisions: bool = True,
+    require_m3: bool = False,
     raise_on_error: bool = False,
 ) -> FreezeCheckResult:
     """Verify every SHA-256 entry and pinned model revision in ``configs/freeze_manifest.json``."""
@@ -289,6 +376,20 @@ def verify_freeze_manifest(
     revision_mismatches: list[str] = []
     checked_count = 0
 
+    # Explicit custom manifests can describe subsets. Never take the required set from
+    # the manifest itself when checking the repository snapshot or granting M3 readiness.
+    strict = require_m3 or target.resolve() in {
+        Path(_DEFAULT_MANIFEST).resolve(),
+        Path(__file__).resolve().parents[3] / _DEFAULT_MANIFEST,
+    }
+    if strict:
+        for rel in sorted(set(DEFAULT_FROZEN_PATHS) - entries.keys()):
+            invalid_entries.append(f"missing_required_path:{rel}")
+        if raw.get("config_path") != _DEFAULT_CONFIG:
+            invalid_entries.append(f"config_path must be {_DEFAULT_CONFIG}")
+        if raw.get("file_count") != len(entries):
+            invalid_entries.append("file_count disagrees with files")
+
     for rel_path, expected_sha in entries.items():
         if not isinstance(rel_path, str) or not _is_safe_relative_posix(rel_path):
             invalid_entries.append(f"unsafe_path:{rel_path!r}")
@@ -313,73 +414,8 @@ def verify_freeze_manifest(
                 "actual": actual_sha,
             }
 
-    if check_model_revisions:
-        if "pinned_model_revisions" not in raw:
-            revision_mismatches.append("missing required pinned_model_revisions section")
-        else:
-            pinned = raw.get("pinned_model_revisions")
-            config_rel = raw.get("config_path", "configs/calibrated_frozen.yaml")
-            if not isinstance(pinned, dict):
-                revision_mismatches.append("pinned_model_revisions must be a JSON object")
-            elif (
-                not isinstance(config_rel, str)
-                or not _is_safe_relative_posix(config_rel)
-                or config_rel not in entries
-            ):
-                revision_mismatches.append(f"config_path {config_rel!r} must be present in files")
-            else:
-                cfg_file = (root / config_rel).resolve()
-                try:
-                    cfg_file.relative_to(root)
-                except ValueError:
-                    revision_mismatches.append(f"config_path {config_rel!r} escapes repo root")
-                else:
-                    if cfg_file.is_file():
-                        try:
-                            actual_revs = _extract_pinned_revisions(cfg_file)
-                        except Exception as exc:
-                            revision_mismatches.append(f"config_revision_error: {exc}")
-                        else:
-                            unexpected = sorted(set(pinned) - set(actual_revs))
-                            if unexpected:
-                                revision_mismatches.append(
-                                    f"unexpected pinned_model_revisions keys: {unexpected}"
-                                )
-                            for slot_name, actual_info in actual_revs.items():
-                                expected_info = pinned.get(slot_name)
-                                if expected_info != actual_info:
-                                    revision_mismatches.append(
-                                        f"{slot_name}: expected {expected_info!r}, "
-                                        f"got {actual_info!r}"
-                                    )
-                        # Verify CLARA prompt hash and calibrated epsilon parity when configured.
-                        try:
-                            cfg = load_config(cfg_file)
-                        except Exception as exc:
-                            revision_mismatches.append(f"config_load_error: {exc}")
-                        else:
-                            if (
-                                cfg.clara is not None
-                                and cfg.clara.prompt_sha256 is not None
-                                and "configs/prompts/clara_sagc_prompts.yaml" in entries
-                                and cfg.clara.prompt_sha256
-                                != entries["configs/prompts/clara_sagc_prompts.yaml"]
-                            ):
-                                revision_mismatches.append(
-                                    "clara.prompt_sha256 disagrees with frozen "
-                                    "configs/prompts/clara_sagc_prompts.yaml digest"
-                                )
-                            if "clara_calibrated_epsilon" in raw or cfg.clara is not None:
-                                expected_clara = raw.get("clara_calibrated_epsilon")
-                                actual_clara = (
-                                    cfg.clara.model_dump(mode="json")
-                                    if cfg.clara is not None
-                                    else None
-                                )
-                                if expected_clara != actual_clara:
-                                    revision_mismatches.append(
-                                        "clara_calibrated_epsilon disagrees with config clara block"
-                                    )
+    if check_model_revisions or require_m3:
+        revision_mismatches = _check_config(root, raw, require_m3=require_m3)
 
     ok = not (missing_files or mismatched_files or invalid_entries or revision_mismatches)
     result = FreezeCheckResult(

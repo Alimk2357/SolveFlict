@@ -25,11 +25,19 @@ from typing import Any
 from solveflict.arbiter.calibration import (
     TuningGrid,
     dump_config_yaml,
+    effective_score,
     load_calibration_episodes,
     recalibrate_from_episodes,
     recalibrate_from_scores,
 )
 from solveflict.arbiter.conformal import BinarySaturationError
+from solveflict.arbiter.freeze import compute_file_sha256
+from solveflict.arbiter.readiness import (
+    M3_CONFIG_VERSION,
+    extraction_evidence,
+    smoke_evidence,
+    validate_m3,
+)
 from solveflict.config import BranchesConfig, ConformalConfig, load_config
 
 
@@ -46,18 +54,28 @@ def _load_score_series(path: Path) -> list[float]:
         if isinstance(item, (int, float)):
             return float(item)
         if isinstance(item, dict):
-            for key in ("unified_score", "score", "S"):
-                if key in item:
-                    val = item[key]
+            sources = [item]
+            if isinstance(item.get("decision"), dict):
+                sources.append(item["decision"])
+            for source in sources:
+                for field in ("parse_failed", "perception_uncertain", "parse_success"):
+                    if field in source and not isinstance(source[field], bool):
+                        raise ValueError(f"Invalid {field} at index {idx}.")
+            for source in sources:
+                for key in ("unified_score", "score", "S"):
+                    if key not in source:
+                        continue
+                    val = source[key]
                     if isinstance(val, bool) or not isinstance(val, (int, float)):
                         raise ValueError(f"Non-numeric {key!r} at index {idx}: {val!r}.")
-                    return float(val)
-            decision = item.get("decision")
-            if isinstance(decision, dict) and "unified_score" in decision:
-                val = decision["unified_score"]
-                if isinstance(val, bool) or not isinstance(val, (int, float)):
-                    raise ValueError(f"Non-numeric decision.unified_score at index {idx}: {val!r}.")
-                return float(val)
+                    return effective_score(
+                        float(val),
+                        parse_failed=any(
+                            d.get("parse_failed") or d.get("parse_success") is False
+                            for d in sources
+                        ),
+                        perception_uncertain=any(d.get("perception_uncertain") for d in sources),
+                    )
         raise ValueError(f"Unsupported score entry at index {idx}: {item!r}.")
 
     if text.startswith("[") or text.startswith("{"):
@@ -106,6 +124,18 @@ def _build_branch_overrides(args: argparse.Namespace) -> dict[str, dict[str, Any
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("--val-extraction", type=Path, help="D_val GPU extraction summary.")
+    cli.add_argument("--cal-extraction", type=Path, help="D_cal GPU extraction summary.")
+    cli.add_argument(
+        "--m3-audit",
+        type=Path,
+        help="Finalize an already calibrated base with an audited evidence JSON.",
+    )
+    cli.add_argument(
+        "--parser-smoke",
+        type=Path,
+        help="Local 30-command smoke report with frames for --m3-audit.",
+    )
     cli.add_argument(
         "--base-config",
         type=Path,
@@ -209,6 +239,62 @@ def main(argv: list[str] | None = None) -> int:
     use_episodes = args.cal_episodes is not None or args.val_episodes is not None
     use_scores = args.cal_scores is not None
 
+    summaries = (args.val_extraction, args.cal_extraction)
+    if args.m3_audit or args.parser_smoke:
+        if (
+            not (args.m3_audit and args.parser_smoke)
+            or use_scores
+            or use_episodes
+            or any(summaries)
+            or _build_branch_overrides(args)
+            or args.grid
+            or args.alphas
+            or args.min_cal
+            or args.allow_saturation
+            or args.allow_missing_nli_logits
+            or args.no_primary
+            or args.config_version
+            or args.report
+        ):
+            print(
+                "Finalize with --base-config, --m3-audit, --parser-smoke and --output only.",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            cfg = load_config(args.base_config)
+            audit = json.loads(args.m3_audit.read_bytes())
+            smoke = smoke_evidence(args.parser_smoke)
+            audit.update(
+                parser_smoke=smoke, parser_smoke_sha256=compute_file_sha256(args.parser_smoke)
+            )
+            meta = cfg.conformal.calibration_metadata
+            meta.update(
+                m3_audit=audit, calibration_mode="live_calibrated", live_gpu_models_executed=True
+            )
+            meta.pop("requires_live_recalibration_before_m3_merge", None)
+            cfg = cfg.model_copy(update={"config_version": M3_CONFIG_VERSION})
+            validate_m3(cfg)
+            dump_config_yaml(cfg, args.output)
+        except (ValueError, KeyError, TypeError, OSError, AttributeError) as exc:
+            print(f"M3 audit failed: {exc}", file=sys.stderr)
+            return 2
+        return 0
+    if any(summaries) and (
+        not all(summaries)
+        or not args.val_episodes
+        or not args.cal_episodes
+        or args.allow_missing_nli_logits
+        or args.allow_saturation
+    ):
+        print(
+            "Live calibration needs both episode files and both reports in strict mode.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.config_version == M3_CONFIG_VERSION:
+        print("Use --m3-audit to authorize the M3 version.", file=sys.stderr)
+        return 2
     if use_episodes and use_scores:
         print(
             "Error: specify either --val-episodes/--cal-episodes OR --cal-scores, not both.",
@@ -253,6 +339,7 @@ def main(argv: list[str] | None = None) -> int:
         cfg = cfg.model_copy(update={"conformal": validated_conformal})
 
         strict_sat = not args.allow_saturation
+        primary_branches = cfg.branches
         if use_episodes:
             if overrides:
                 merged_branches = cfg.branches.model_dump()
@@ -268,6 +355,15 @@ def main(argv: list[str] | None = None) -> int:
                 if args.grid is not None
                 else None
             )
+            if all(summaries):
+                evidence = {
+                    "val": extraction_evidence(
+                        cfg, args.regime, "val", args.val_extraction, args.val_episodes, val_eps
+                    ),
+                    "cal": extraction_evidence(
+                        cfg, args.regime, "cal", args.cal_extraction, args.cal_episodes, cal_eps
+                    ),
+                }
             updated_cfg, report = recalibrate_from_episodes(
                 cfg,
                 val_eps,
@@ -279,6 +375,14 @@ def main(argv: list[str] | None = None) -> int:
                 config_version=args.config_version,
                 allow_missing_nli_logits=args.allow_missing_nli_logits,
             )
+            if all(summaries):
+                metadata = updated_cfg.conformal.calibration_metadata
+                metadata[args.regime]["extraction"] = evidence
+                for key in updated_cfg.conformal.regime_q_hat:
+                    if key == args.regime or key.startswith(f"{args.regime}_loro_"):
+                        if metadata[key]["calibration_mode"] != "precomputed_episodes":
+                            raise ValueError("Cannot promote symbolic calibration.")
+                        metadata[key]["calibration_mode"] = "live_calibrated"
         else:
             scores = _load_score_series(args.cal_scores)
             updated_cfg, report = recalibrate_from_scores(
@@ -291,6 +395,8 @@ def main(argv: list[str] | None = None) -> int:
                 config_version=args.config_version,
             )
 
+        if args.no_primary:
+            updated_cfg = updated_cfg.model_copy(update={"branches": primary_branches})
         dump_config_yaml(updated_cfg, args.output)
         if args.report is not None:
             args.report.parent.mkdir(parents=True, exist_ok=True)
@@ -302,7 +408,7 @@ def main(argv: list[str] | None = None) -> int:
     except BinarySaturationError as exc:
         print(f"SATURATION_ERROR: {exc}", file=sys.stderr)
         return 1
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         return 1
 

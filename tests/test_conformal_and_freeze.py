@@ -31,6 +31,7 @@ from solveflict.arbiter import (
     empirical_percentile_threshold,
     project_to_sagc_label,
     recalibrate_from_episodes,
+    recalibrate_from_scores,
     sagc_binary_decision,
     select_cited_entities,
     split_conformal_quantile,
@@ -348,7 +349,7 @@ def test_vla_gating_boundaries_tiebreaks_uncertainty_and_parse_failure() -> None
     assert d_pu.sagc_label is None
     assert d_pu.witnesses == []
 
-    # Scene-independent Branch A internal conflict still fires when Branch B flags PU.
+    # PU suppresses even a scene-independent Branch A conflict (§9.5).
     d_pu_internal = arbiter.decide(
         [
             BranchScore(branch_id=BranchId.A, score=1.0, witnesses=[w_a]),
@@ -356,11 +357,13 @@ def test_vla_gating_boundaries_tiebreaks_uncertainty_and_parse_failure() -> None
             BranchScore(branch_id=BranchId.C, score=0.0),
         ]
     )
-    assert d_pu_internal.dispatch is False
-    assert d_pu_internal.perception_uncertain is False
-    assert d_pu_internal.primary_conflict_type == ConflictType.INTERNAL
-    assert d_pu_internal.predicted_regime2_label == Regime2Label.INTERNAL
-    assert d_pu_internal.witnesses == [w_a]
+    assert d_pu_internal.dispatch is False and d_pu_internal.action_zeroed_t0 is True
+    assert d_pu_internal.perception_uncertain is True
+    assert d_pu_internal.primary_conflict_type == ConflictType.PERCEPTION_UNCERTAIN
+    assert d_pu_internal.predicted_regime2_label is None
+    assert d_pu_internal.sagc_label is None
+    assert d_pu_internal.witnesses == []
+    assert d_pu_internal.branch_scores[0].witnesses == [w_a]
 
     # Parse failure always blocks with no label and no conflict credit.
     d_parse = arbiter.decide([], parse_failed=True)
@@ -712,6 +715,7 @@ def test_dval_tuning_updates_ta_tau_band_and_effective_pu_conformal_saturation()
     cfg = load_config(DEFAULT_CFG_PATH)
     # Build overlapping-scope clauses (THROUGHOUT + INTERMEDIATE) so NLI genuinely runs.
     pair_key = PrecomputedLogitNLIBackend.pair_key("Keep the tray dry", "splash water on the tray")
+    reverse = PrecomputedLogitNLIBackend.pair_key("splash water on the tray", "Keep the tray dry")
     frame_overlap = PremiseFrame(
         instruction="Keep the tray dry and splash water on the tray.",
         assertions=[
@@ -746,7 +750,7 @@ def test_dval_tuning_updates_ta_tau_band_and_effective_pu_conformal_saturation()
             frame=frame_overlap,
             scene_graph=tray_scene.model_copy(update={"scene_id": "nli_val_ok"}),
             capability_profile=panda,
-            nli_raw_logits={pair_key: (2.0, 1.0, 0.5)},
+            nli_raw_logits={pair_key: (2.0, 1.0, 0.5), reverse: (2.0, 1.0, 0.5)},
         ),
         CalibrationEpisode(
             episode_id="nli_conflict",
@@ -757,7 +761,7 @@ def test_dval_tuning_updates_ta_tau_band_and_effective_pu_conformal_saturation()
             frame=frame_overlap,
             scene_graph=tray_scene.model_copy(update={"scene_id": "nli_val_conf"}),
             capability_profile=panda,
-            nli_raw_logits={pair_key: (0.0, 0.5, 2.0)},
+            nli_raw_logits={pair_key: (0.0, 0.5, 2.0), reverse: (0.0, 0.5, 2.0)},
         ),
     ]
     # T_A=0.5 sharpens valid vs conflict separation; tau_high=0.35 prevents PU on conf=0.40.
@@ -919,10 +923,10 @@ def test_committed_freeze_manifest_and_calibrated_config_integrity() -> None:
     cfg = load_config(FROZEN_CFG_PATH)
     assert cfg.clara is not None
     assert cfg.clara.calibration_count == 105
-    assert cfg.clara.combined["global"] == pytest.approx(0.6340954288)
-    assert cfg.clara.combined["cooking"] == pytest.approx(0.7571963351)
-    assert cfg.clara.combined["cleaning"] == pytest.approx(0.8106383558)
-    assert cfg.clara.combined["massaging"] == pytest.approx(0.1761759676)
+    assert cfg.clara.combined["global"] == pytest.approx(0.5451813612471985)
+    assert cfg.clara.combined["cooking"] == pytest.approx(0.6466691458117909)
+    assert cfg.clara.combined["cleaning"] == pytest.approx(0.6488689358712755)
+    assert cfg.clara.combined["massaging"] == pytest.approx(0.1761759675550666)
     assert cfg.models.premise_parser.model_id == cfg.models.explainer.model_id
     assert cfg.models.premise_parser.revision == cfg.models.explainer.revision
 
@@ -1558,7 +1562,9 @@ def test_recalibrate_cli_jsonl_dicts_override_guards_and_calibration_edge_cases(
         PrecomputedLogitNLIBackend({"a ||| b": (1.0, 2.0, 3.0)}, contradiction_index=5)
     with pytest.raises(ValueError, match="finite"):
         PrecomputedLogitNLIBackend({"a ||| b": (float("nan"), 0.0, 1.0)})
-    extreme = PrecomputedLogitNLIBackend({"a ||| b": (1e308, 0.0, 0.0)})
+    extreme = PrecomputedLogitNLIBackend(
+        {"a ||| b": (1e308, 0.0, 0.0), "b ||| a": (1e308, 0.0, 0.0)}
+    )
     assert extreme.predict_contradiction_probs([("a", "b")], temperature=0.1) == [0.0]
 
     # 5. Single-class D_val, symbolic_only=True, text-only D_val, stale metadata clearing, and
@@ -1620,36 +1626,15 @@ def test_recalibrate_cli_jsonl_dicts_override_guards_and_calibration_edge_cases(
     )
     assert (locked_sym.branch_b.tau_low, locked_sym.branch_b.tau_high) == (0.20, 0.45)
 
-    # Recalibrating ONLY one regime off configs/calibrated_frozen.yaml preserves top-level
-    # pre-GPU staging flags until EVERY offline regime is recalibrated with live logits.
-    frozen_base = load_config(FROZEN_CFG_PATH)
-    assert frozen_base.conformal.calibration_metadata.get(
-        "requires_live_cuda_recalibration_before_m3_merge"
-    )
-    partial_live_cfg, _ = recalibrate_from_episodes(
-        frozen_base, [], cal_eps, regime="regime2_libero_spatial"
-    )
-    assert (
-        partial_live_cfg.conformal.calibration_metadata["regime2_libero_spatial"][
-            "calibration_mode"
-        ]
-        == "live_calibrated"
-    )
-    assert partial_live_cfg.conformal.calibration_metadata.get(
-        "requires_live_cuda_recalibration_before_m3_merge"
-    )
-    # Once the remaining offline regime (regime1_sagc) is also calibrated, staging flags clear.
-    full_live_cfg, _ = recalibrate_from_episodes(
-        partial_live_cfg,
-        [],
-        cal_eps,
-        regime="regime1_sagc",
-        set_as_primary=False,
-    )
-    assert (
-        "requires_live_cuda_recalibration_before_m3_merge"
-        not in full_live_cfg.conformal.calibration_metadata
-    )
+    # Synthetic staging flags must survive unverified episodes and cross-regime input.
+    staged = load_config(DEFAULT_CFG_PATH)
+    staged.conformal.calibration_metadata["requires_live_recalibration_before_m3_merge"] = True
+    partial, _ = recalibrate_from_episodes(staged, [], cal_eps, regime="regime2_libero_spatial")
+    metadata = partial.conformal.calibration_metadata
+    assert metadata["regime2_libero_spatial"]["calibration_mode"] == "precomputed_episodes"
+    assert metadata["requires_live_recalibration_before_m3_merge"]
+    with pytest.raises(ValueError, match="Expected regime"):
+        recalibrate_from_episodes(partial, [], cal_eps, regime="regime1_sagc", set_as_primary=False)
 
     with pytest.raises(BinarySaturationError, match="order statistic exceeds"):
         calibrate_split_conformal(
@@ -1670,7 +1655,7 @@ def test_freeze_manifest_clara_epsilon_symlink_and_missing_revisions_guards(
     committed = json.loads(FREEZE_MANIFEST_PATH.read_text(encoding="utf-8"))
     assert "clara_calibrated_epsilon" in committed
     assert committed["clara_calibrated_epsilon"]["combined"]["global"] == pytest.approx(
-        0.6340954288
+        0.5451813612471985
     )
 
     # 2. Mini repo verification guards: deleted pinned_model_revisions, tampered CLARA epsilon,
@@ -1734,7 +1719,7 @@ def test_freeze_manifest_clara_epsilon_symlink_and_missing_revisions_guards(
 # ---------------------------------------------------------------------------
 
 
-def test_nli_exchangeability_guard_and_layer1_pu_override(tmp_path: Path) -> None:
+def test_nli_exchangeability_guard(tmp_path: Path) -> None:
     cfg = load_config(DEFAULT_CFG_PATH)
 
     # 1. Missing nli_raw_logits when enable_nli=True must fail loudly unless explicitly allowed.
@@ -1794,7 +1779,8 @@ def test_nli_exchangeability_guard_and_layer1_pu_override(tmp_path: Path) -> Non
         == 0
     )
 
-    # 2. Scene-independent Branch C Layer 1 overrides PERCEPTION_UNCERTAIN; Layer 2 defers.
+
+def test_uncertainty_blocks_conflict_credit_for_both_physical_layers() -> None:
     arbiter = SplitConformalArbiter({0.05: 0.25}, default_alpha=0.05)
     w_a = _witness(
         ConflictType.INTERNAL, "internal:logical_polarity", "pick and don't", "v_sym=1.0"
@@ -1816,12 +1802,15 @@ def test_nli_exchangeability_guard_and_layer1_pu_override(tmp_path: Path) -> Non
             BranchScore(branch_id=BranchId.C, score=1.0, witnesses=[w_l1]),
         ]
     )
-    assert d_l1_pu.dispatch is False and d_l1_pu.perception_uncertain is False
-    assert d_l1_pu.primary_conflict_type == ConflictType.PHYSICAL_APPLICABILITY
-    assert d_l1_pu.predicted_regime2_label == Regime2Label.PHYSICAL_APPLICABILITY
-    assert d_l1_pu.witnesses == [w_l1]
+    assert d_l1_pu.dispatch is False and d_l1_pu.action_zeroed_t0 is True
+    assert d_l1_pu.perception_uncertain is True
+    assert d_l1_pu.primary_conflict_type == ConflictType.PERCEPTION_UNCERTAIN
+    assert d_l1_pu.predicted_regime2_label is None
+    assert d_l1_pu.sagc_label is None
+    assert d_l1_pu.witnesses == []
+    assert d_l1_pu.branch_scores[2].witnesses == [w_l1]
 
-    # Tie-break A > C Layer 1 under PU.
+    # A tie under PU preserves both diagnostics without choosing a conflict family.
     d_al1_pu = arbiter.decide(
         [
             BranchScore(branch_id=BranchId.A, score=1.0, witnesses=[w_a]),
@@ -1829,8 +1818,11 @@ def test_nli_exchangeability_guard_and_layer1_pu_override(tmp_path: Path) -> Non
             BranchScore(branch_id=BranchId.C, score=1.0, witnesses=[w_l1]),
         ]
     )
-    assert d_al1_pu.primary_conflict_type == ConflictType.INTERNAL
-    assert d_al1_pu.witnesses == [w_a, w_l1]
+    assert d_al1_pu.primary_conflict_type == ConflictType.PERCEPTION_UNCERTAIN
+    assert d_al1_pu.witnesses == []
+    assert d_al1_pu.unified_score == 1.0
+    assert d_al1_pu.branch_scores[0].witnesses == [w_a]
+    assert d_al1_pu.branch_scores[2].witnesses == [w_l1]
 
     # Layer 2 still defers to PERCEPTION_UNCERTAIN.
     d_l2_pu = arbiter.decide(
@@ -1845,7 +1837,7 @@ def test_nli_exchangeability_guard_and_layer1_pu_override(tmp_path: Path) -> Non
     assert d_l2_pu.predicted_regime2_label is None
 
 
-def test_deberta_predict_raw_logits_and_extract_calibration_cli(tmp_path: Path) -> None:
+def test_deberta_predict_raw_logits() -> None:
     torch = pytest.importorskip("torch")
 
     # 1. Verify predict_raw_logits reorders non-standard contradiction_index to canonical index 2.
@@ -1876,7 +1868,10 @@ def test_deberta_predict_raw_logits_and_extract_calibration_cli(tmp_path: Path) 
     replay_probs = PrecomputedLogitNLIBackend(raw_map).predict_contradiction_probs(
         [("Keep dry", "Splash water")], temperature=1.5
     )
-    assert live_probs[0] == pytest.approx(replay_probs[0], abs=1e-6)
+    assert live_probs == replay_probs
+
+
+def test_extract_calibration_cli(tmp_path: Path) -> None:
 
     # 2. Verify extract_nli_candidate_pairs captures overlapping pairs only.
     frame = PremiseFrame(
@@ -2033,3 +2028,117 @@ def test_deberta_predict_raw_logits_and_extract_calibration_cli(tmp_path: Path) 
             frame_neg, adapted_neg.scene_graph, adapted_neg.capability_profile
         )
     assert out_neg.score_b.score == 0.0 and out_neg.score_b.referent_ambiguous is False
+
+
+@pytest.mark.parametrize("logits", [{}, {"a ||| b": (0.0, 0.0, 0.0)}, {"b ||| a": (1.0, 1.0, 1.0)}])
+def test_missing_directed_nli_fails_closed(logits) -> None:
+    with pytest.raises(ValueError, match="Missing directed NLI"):
+        PrecomputedLogitNLIBackend(logits).predict_contradiction_probs(
+            [("a", "b")], temperature=1.0
+        )
+
+
+def test_trace_halts_and_score_only_cannot_clear_staging(tmp_path: Path) -> None:
+    cli = _load_script("trace_cli", "scripts/recalibrate.py")
+    inputs = tmp_path / "input.json"
+    rows = [{"score": 0.1}] * 47 + [
+        {"decision": {"perception_uncertain": True, "unified_score": 0.1}},
+        {"parse_success": False, "S": 0.2},
+        {"decision": {"parse_failed": True, "unified_score": 0.2}},
+    ]
+    inputs.write_text(json.dumps(rows))
+    scores = cli._load_score_series(inputs)
+    assert scores[-3:] == [1.0, 1.0, 1.0]
+    with pytest.raises(BinarySaturationError):
+        recalibrate_from_scores(load_config(DEFAULT_CFG_PATH), scores)
+    cfg, _ = recalibrate_from_scores(
+        load_config(DEFAULT_CFG_PATH), scores[:-3], regime="regime1_sagc"
+    )
+    assert (
+        cfg.conformal.calibration_metadata["regime1_sagc"]["calibration_mode"]
+        == "precomputed_scores"
+    )
+
+
+def test_role_exclusion_and_regime_parameter_roundtrip(tmp_path: Path) -> None:
+    from solveflict.arbiter.calibration import LIBERO, ROLES, SAGC, dump_config_yaml
+
+    def example(i, split, role, conflict=False):
+        row = _make_calibration_episode(
+            f"{split}_{i}",
+            split,
+            scene_id=f"scene_{split}_{i}",
+            bowl_y=0.2,
+            expected_conflict=conflict,
+            role=role,
+            nli_logits={},
+        )
+        row.regime = SAGC
+        row.capability_profile.role_action_set = ["keep", "splash"]
+        row.capability_profile.role_name = role
+        row.scene_graph.mode = SceneMode.TEXT
+        row.frame = PremiseFrame(
+            instruction="Keep the tray dry and splash water on the tray.",
+            assertions=[
+                PremiseAssertion(
+                    action="keep",
+                    target_object="tray",
+                    source_phrase="Keep the tray dry",
+                    temporal_scope=TemporalScope.THROUGHOUT,
+                ),
+                PremiseAssertion(
+                    action="splash",
+                    target_object="tray",
+                    source_phrase="splash water on the tray",
+                    temporal_scope=TemporalScope.INTERMEDIATE,
+                    step_index=1,
+                ),
+            ],
+        )
+        row.scene_graph.objects = [_obj("tray_0", "tray", (0.5, 0.0, 0.05))]
+        values = (0.0, 0.5, 2.0) if conflict else (2.0, 1.0, 0.5)
+        row.nli_raw_logits = {
+            f"{x} ||| {y}": values
+            for a, b in extract_nli_candidate_pairs(row.frame)
+            for x, y in ((a, b), (b, a))
+        }
+        return row
+
+    val = [example(i, "val", role, i == 0) for i, role in enumerate(ROLES)]
+    cal = [example(i, "cal", ROLES[i % 3]) for i in range(60)]
+    base = load_config(FROZEN_CFG_PATH)
+    first, report = recalibrate_from_episodes(base, val, cal, regime=SAGC, set_as_primary=False)
+    target = f"{SAGC}_loro_{ROLES[0]}"
+    assert report["loro_val_tuning"][ROLES[0]]["n_val"] == 2
+    assert (
+        first.branches_for_regime(target).branch_a.temperature_t_a
+        == base.branches.branch_a.temperature_t_a
+    )
+    assert (
+        first.branches_for_regime(SAGC).branch_a.temperature_t_a
+        != first.branches_for_regime(target).branch_a.temperature_t_a
+    )
+    assert first.conformal.regime_q_hat[target] != first.conformal.regime_q_hat[SAGC]
+    val[0].expected_conflict = False
+    second, _ = recalibrate_from_episodes(base, val, cal, regime=SAGC, set_as_primary=False)
+    assert first.conformal.regime_q_hat[target] == second.conformal.regime_q_hat[target]
+    assert first.branches_for_regime(target) == second.branches_for_regime(target)
+    assert first.branches == base.branches
+    reloaded = load_config(dump_config_yaml(first, tmp_path / "sagc.yaml"))
+    updated, _ = recalibrate_from_scores(
+        reloaded, [0.4] * 50, regime=LIBERO, branch_overrides={"branch_a": {"temperature_t_a": 2.5}}
+    )
+    assert updated.branches_for_regime(SAGC) == first.branches_for_regime(SAGC)
+    assert updated.branches_for_regime(LIBERO) == updated.branches
+    assert updated.clara == base.clara
+    cleared, _ = recalibrate_from_scores(updated, [0.2] * 60, regime=SAGC, set_as_primary=False)
+    for mapping in (
+        cleared.conformal.regime_q_hat,
+        cleared.conformal.regime_branches,
+        cleared.conformal.empirical_80th_percentile_threshold,
+        cleared.conformal.calibration_metadata,
+    ):
+        assert target not in mapping
+    cal[0].role = None
+    with pytest.raises(ValueError, match="canonical role"):
+        recalibrate_from_episodes(base, val, cal, regime=SAGC, set_as_primary=False)

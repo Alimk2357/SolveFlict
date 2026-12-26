@@ -261,20 +261,29 @@ class DebertaV3NLIBackend:
         if not pairs:
             return []
 
-        _, raw_rows = self._forward_pair_logits(pairs)
-        logits_tensor = self._torch.tensor(raw_rows, dtype=self._torch.float32)
-        scaled = logits_tensor / float(temperature)
-        probs = self._torch.softmax(scaled, dim=-1)[:, self.contradiction_index]
+        return symmetric_probabilities(self.predict_raw_logits(pairs), pairs, temperature)
 
-        flat = [float(v) for v in probs.tolist()]
-        if not all(math.isfinite(value) for value in flat):
-            raise ValueError("NLI model returned non-finite probabilities.")
-        symmetric: list[float] = []
-        for idx in range(0, len(flat), 2):
-            p_ab = min(max(flat[idx], 0.0), 1.0)
-            p_ba = min(max(flat[idx + 1], 0.0), 1.0)
-            symmetric.append(max(p_ab, p_ba))
-        return symmetric
+
+def symmetric_probabilities(
+    logits: Mapping[str, tuple[float, float, float]],
+    pairs: Sequence[tuple[str, str]],
+    temperature: float,
+    contradiction_index: int = 2,
+) -> list[float]:
+    """Use identical stable arithmetic for live and replayed NLI, including threshold ties."""
+    if not math.isfinite(temperature) or temperature <= 0:
+        raise ValueError("NLI temperature T_A must be finite and positive.")
+
+    def probability(first: str, second: str) -> float:
+        key = f"{first} ||| {second}"
+        if key not in logits:
+            raise ValueError(f"Missing directed NLI logits for {key!r}.")
+        row = logits[key]
+        peak = max(row)
+        weights = [math.exp((value - peak) / temperature) for value in row]
+        return weights[contradiction_index] / sum(weights)
+
+    return [max(probability(a, b), probability(b, a)) for a, b in pairs]
 
 
 def _canonical_action(action: str) -> str:

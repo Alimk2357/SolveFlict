@@ -7,8 +7,8 @@ Section 9:
   ``D_cal`` (``n_cal >= 40``) at ``alpha in {0.05, 0.10}`` using ``Decimal`` ceiling arithmetic
   for ``k = ceil((n_cal + 1) * (1 - alpha))``, preventing IEEE-754 boundary rounding drift.
 * Binary saturation guard verifying ``q_{0.95} < 1.0`` before freezing.
-* Pre-execution VLA gating rule (``S <= q_{1-alpha}`` and not ``PERCEPTION_UNCERTAIN`` ->
-  dispatch; otherwise halt ``a_0 = 0`` and optionally invoke ``WitnessExplainer``).
+* Pre-execution VLA gating requires a usable parse, no ``PERCEPTION_UNCERTAIN`` flag,
+  and ``S <= q_{1-alpha}``. Otherwise halt ``a_0 = 0`` and optionally invoke ``WitnessExplainer``.
 * Exact ``SolveFlict-Text`` many-to-one projection onto CLARA's native SaGC labels
   (``infeasible``, ``ambiguous``, ``clear``) and binary ``execute`` vs. ``withhold`` parity.
 """
@@ -448,11 +448,13 @@ class SplitConformalArbiter:
         start = perf_counter()
         resolved_mode = SceneMode(mode)
         resolved_alpha, q_hat = self.threshold_for(alpha)
-        branch_scores = (
-            list(branches_output.branch_scores)
-            if isinstance(branches_output, BranchesOutput)
-            else list(branches_output)
-        )
+        if isinstance(branches_output, BranchesOutput):
+            branch_scores = list(branches_output.branch_scores)
+            parse_failed = parse_failed or branches_output.parse_failed
+            runner_pu = branches_output.perception_uncertain
+        else:
+            branch_scores = list(branches_output)
+            runner_pu = False
 
         try:
             if parse_failed:
@@ -473,26 +475,12 @@ class SplitConformalArbiter:
                     predicted_regime2_label=None,
                 )
 
+            if {bs.branch_id for bs in branch_scores} != set(BranchId):
+                raise ValueError("A gate decision requires one score per branch (A, B, C).")
             unified = compute_unified_score(branch_scores)
-            by_id = {bs.branch_id: bs for bs in branch_scores}
-            any_pu = any(bs.perception_uncertain for bs in branch_scores)
-            any_amb = any(bs.referent_ambiguous for bs in branch_scores)
-            exceeding = [bs for bs in branch_scores if bs.score > q_hat]
-            branch_a_conflict = BranchId.A in by_id and by_id[BranchId.A].score > q_hat
-            branch_c_layer1_conflict = (
-                BranchId.C in by_id
-                and by_id[BranchId.C].score > q_hat
-                and any(
-                    w.violated_invariant.startswith("physical:layer1_")
-                    for w in by_id[BranchId.C].witnesses
-                )
-            )
-            scene_independent_conflict = branch_a_conflict or branch_c_layer1_conflict
 
-            # Scene-independent internal contradictions (Branch A) and universal physical-law
-            # violations (Branch C Layer 1, Spec §6.5.1) remain valid even when passive RGB-D
-            # flags sensor uncertainty on an object in Branch B (Spec §6.0).
-            if any_pu and not scene_independent_conflict:
+            # Under §9.5 all branch evidence remains diagnostic on a PU halt.
+            if runner_pu or any(bs.perception_uncertain for bs in branch_scores):
                 return GateDecision(
                     unified_score=unified,
                     threshold_q_hat=q_hat,
@@ -509,28 +497,12 @@ class SplitConformalArbiter:
                     predicted_regime2_label=None,
                 )
 
-            if exceeding:
-                # If perception is uncertain, restrict exceeding candidates to scene-independent
-                # branches (Branch A and Branch C Layer 1).
-                if any_pu:
-                    candidates = [
-                        bs
-                        for bs in (
-                            by_id[BranchId.A] if branch_a_conflict else None,
-                            by_id[BranchId.C] if branch_c_layer1_conflict else None,
-                        )
-                        if bs is not None
-                    ]
-                else:
-                    candidates = exceeding
-                winner = max(
-                    candidates,
-                    key=lambda bs: (bs.score, -_BRANCH_PRIORITY[bs.branch_id]),
-                )
-                ordered_exceeding = sorted(
-                    candidates,
-                    key=lambda bs: (-bs.score, _BRANCH_PRIORITY[bs.branch_id]),
-                )
+            ordered_exceeding = sorted(
+                (bs for bs in branch_scores if bs.score > q_hat),
+                key=lambda bs: (-bs.score, _BRANCH_PRIORITY[bs.branch_id]),
+            )
+            if ordered_exceeding:
+                winner = ordered_exceeding[0]
                 witnesses: list[WitnessTuple] = []
                 for bs in ordered_exceeding:
                     witnesses.extend(bs.witnesses)
@@ -557,6 +529,7 @@ class SplitConformalArbiter:
                 )
 
             # No conflict and no perception uncertainty: S <= q_hat.
+            any_amb = any(bs.referent_ambiguous for bs in branch_scores)
             sagc_label = project_to_sagc_label(
                 unified_score=unified,
                 threshold_q_hat=q_hat,

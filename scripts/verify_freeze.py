@@ -42,6 +42,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     cli.add_argument(
+        "--require-m3",
+        action="store_true",
+        help="Require the full frozen artifact set, pinned revisions and final M3 readiness.",
+    )
+    cli.add_argument(
         "--skip-revision-check",
         action="store_true",
         help="Skip cross-checking pinned_model_revisions against the calibrated YAML config.",
@@ -52,7 +57,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         dest="emit_json",
         help="Emit machine-readable JSON output.",
     )
-    return cli.parse_args(argv)
+    args = cli.parse_args(argv)
+    if args.require_m3 and (args.write or args.skip_revision_check):
+        cli.error("--require-m3 cannot be combined with --write or --skip-revision-check")
+    return args
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -73,7 +81,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(
                 f"Wrote {args.manifest} with {payload['file_count']} SHA-256 frozen artifacts "
-                f"(config={payload['config_path']}, version={payload['config_version']})."
+                f"(milestone={payload['milestone']}, version={payload['config_version']})."
             )
         return 0
 
@@ -81,15 +89,20 @@ def main(argv: list[str] | None = None) -> int:
         args.manifest,
         repo_root=args.repo_root,
         check_model_revisions=not args.skip_revision_check,
+        require_m3=args.require_m3,
         raise_on_error=False,
     )
     if args.emit_json:
         print(result.model_dump_json(indent=2))
     elif result.ok:
         print(
-            f"Freeze manifest verified cleanly: {result.checked_count} file(s) matched 100% "
+            f"Freeze manifest integrity verified: {result.checked_count} file(s) matched 100% "
             f"({result.manifest_path})."
         )
+        if args.require_m3:
+            print("M3 readiness verified.")
+        else:
+            print("Run with --require-m3 to verify readiness before held-out access.")
     else:
         print(f"FREEZE VERIFICATION FAILED ({result.manifest_path}):", file=sys.stderr)
         for path in result.missing_files:

@@ -24,7 +24,12 @@ from solveflict.arbiter.conformal import (
     calibrate_split_conformal,
     compute_unified_score,
 )
-from solveflict.branches.branch_a import BranchAVerifier, NLIBackend
+from solveflict.branches.branch_a import (
+    BranchAVerifier,
+    NLIBackend,
+    extract_nli_candidate_pairs,
+    symmetric_probabilities,
+)
 from solveflict.branches.branch_b import BranchBVerifier
 from solveflict.branches.branch_c import BranchCVerifier
 from solveflict.config import (
@@ -72,9 +77,13 @@ class CalibrationEpisode(StrictModel):
 
     @model_validator(mode="after")
     def _validate_cal_must_be_valid(self) -> CalibrationEpisode:
-        if self.split == "cal" and self.expected_conflict:
+        if self.split == "cal" and (
+            self.expected_conflict
+            or self.expected_conflict_type is not None
+            or self.expected_referent_ambiguous
+        ):
             raise ValueError(
-                f"Calibration episode {self.episode_id!r} has expected_conflict=True; "
+                f"Calibration episode {self.episode_id!r} has conflict or ambiguity; "
                 "D_cal must contain strictly valid (non-conflicting) episodes."
             )
         return self
@@ -147,44 +156,47 @@ class PrecomputedLogitNLIBackend:
     def pair_key(premise: str, hypothesis: str) -> str:
         return f"{premise}{NLI_PAIR_KEY_SEP}{hypothesis}"
 
-    def _prob_from_logits(self, logits: tuple[float, float, float], temperature: float) -> float:
-        arr = np.asarray(logits, dtype=np.float64)
-        # Shift before dividing by temperature so the max term is always 0.0; any huge negative
-        # difference overflows strictly to -inf whose exp is exact 0.0 without NaN.
-        with np.errstate(over="ignore", under="ignore"):
-            shifted = (arr - float(np.max(arr))) / float(temperature)
-            exps = np.exp(shifted)
-        probs = exps / float(np.sum(exps))
-        return float(np.clip(probs[self.contradiction_index], 0.0, 1.0))
-
     def predict_contradiction_probs(
         self, pairs: Sequence[tuple[str, str]], *, temperature: float
     ) -> list[float]:
-        if not math.isfinite(temperature) or temperature <= 0.0:
-            raise ValueError(f"NLI temperature T_A must be finite and > 0, got {temperature!r}.")
-        out: list[float] = []
-        for first, second in pairs:
-            k_ab = self.pair_key(first, second)
-            k_ba = self.pair_key(second, first)
-            p_ab = (
-                self._prob_from_logits(self._logits[k_ab], temperature)
-                if k_ab in self._logits
-                else None
-            )
-            p_ba = (
-                self._prob_from_logits(self._logits[k_ba], temperature)
-                if k_ba in self._logits
-                else None
-            )
-            if p_ab is not None and p_ba is not None:
-                out.append(max(p_ab, p_ba))
-            elif p_ab is not None:
-                out.append(p_ab)
-            elif p_ba is not None:
-                out.append(p_ba)
-            else:
-                out.append(0.0)
-        return out
+        return symmetric_probabilities(self._logits, pairs, temperature, self.contradiction_index)
+
+
+def effective_score(score: float, *, parse_failed: bool, perception_uncertain: bool) -> float:
+    """Count mandatory halts in the valid false-refusal denominator."""
+    if not 0 <= score <= 1:
+        raise ValueError("Calibration score must lie in [0, 1].")
+    return 1.0 if parse_failed or perception_uncertain else score
+
+
+SAGC = "regime1_sagc"
+LIBERO = "regime2_libero_spatial"
+ROLES = ("cleaning", "cooking", "massaging")
+
+
+def _check_cohort(episodes: Sequence[CalibrationEpisode], regime: str) -> None:
+    for ep in episodes:
+        if ep.scene_id is not None and ep.scene_id != ep.scene_graph.scene_id:
+            raise ValueError(f"Scene ID mismatch for {ep.episode_id!r}.")
+        if regime not in (SAGC, LIBERO):
+            continue
+        if ep.regime != regime:
+            raise ValueError(f"Expected regime {regime!r}, got {ep.regime!r}.")
+        if regime == SAGC:
+            if ep.scene_graph.mode != SceneMode.TEXT or ep.role not in ROLES:
+                raise ValueError("SaGC requires a text scene and canonical role.")
+        elif ep.scene_graph.mode != SceneMode.RGBD_3D or ep.role is not None:
+            raise ValueError("LIBERO requires an RGB-D scene without a SaGC role.")
+
+
+def _check_logits(ep: CalibrationEpisode) -> None:
+    if ep.nli_raw_logits is None:
+        return
+    for a, b in extract_nli_candidate_pairs(ep.frame):
+        for first, second in ((a, b), (b, a)):
+            key = PrecomputedLogitNLIBackend.pair_key(first, second)
+            if key not in ep.nli_raw_logits:
+                raise ValueError(f"Missing directed NLI logits for {ep.episode_id!r}: {key!r}.")
 
 
 def _backend_for_episode(episode: CalibrationEpisode, *, enable_nli: bool) -> NLIBackend | None:
@@ -334,6 +346,8 @@ def tune_branches_on_val(
     for ep in val_episodes:
         if ep.split != "val":
             raise ValueError(f"tune_branches_on_val requires split='val', got {ep.split!r}.")
+        if base_config.branch_a.enable_nli and not base_config.branch_a.symbolic_only:
+            _check_logits(ep)
     search = grid or TuningGrid()
     report: dict[str, Any] = {"n_val": len(val_episodes), "blocks": {}}
 
@@ -568,6 +582,7 @@ def calibrate_on_cal(
     min_calibration_samples: int = DEFAULT_MIN_CALIBRATION_SAMPLES,
     strict_no_saturation: bool = True,
     allow_missing_nli_logits: bool = False,
+    fold_branches: Mapping[str, BranchesConfig] | None = None,
 ) -> tuple[
     ConformalCalibrationSummary, dict[str, ConformalCalibrationSummary], list[dict[str, Any]]
 ]:
@@ -606,6 +621,14 @@ def calibrate_on_cal(
             "pass allow_missing_nli_logits=True for offline symbolic-only staging, or disable NLI."
         )
 
+    folds = fold_branches or {}
+    fold_scores_by_role: dict[str, list[float]] = {role: [] for role in folds}
+    for branch in folds.values():
+        if (
+            branch.branch_b != locked_branches.branch_b
+            or branch.branch_c != locked_branches.branch_c
+        ):
+            raise ValueError("Text folds may only vary the NLI temperature.")
     effective_scores: list[float] = []
     per_episode: list[dict[str, Any]] = []
     roles_present: set[str] = set()
@@ -633,6 +656,8 @@ def calibrate_on_cal(
             and not locked_branches.branch_a.symbolic_only
             and ep.nli_raw_logits is not None
         )
+        if use_nli:
+            _check_logits(ep)
         cfg_a = locked_branches.branch_a
         if not use_nli and cfg_a.enable_nli:
             cfg_a = cfg_a.model_copy(update={"enable_nli": False})
@@ -642,9 +667,25 @@ def calibrate_on_cal(
         score_c = verifier_c.verify(ep.frame, ep.scene_graph, ep.capability_profile)
 
         raw_unified = compute_unified_score([score_a, score_b, score_c])
-        always_halts = score_b.perception_uncertain or (not ep.frame.parse_success)
-        effective = 1.0 if always_halts else raw_unified
+        parse_failed = not ep.frame.parse_success or not ep.frame.assertions
+        effective = effective_score(
+            raw_unified,
+            parse_failed=parse_failed,
+            perception_uncertain=score_b.perception_uncertain,
+        )
         effective_scores.append(effective)
+        for role, branch in folds.items():
+            if ep.role == role:
+                continue
+            fold_score = effective
+            if use_nli and branch.branch_a != cfg_a:
+                fold_a = BranchAVerifier(branch.branch_a, nli_backend=backend).verify(ep.frame)
+                fold_score = effective_score(
+                    compute_unified_score([fold_a, score_b, score_c]),
+                    parse_failed=parse_failed,
+                    perception_uncertain=score_b.perception_uncertain,
+                )
+            fold_scores_by_role[role].append(fold_score)
 
         if ep.role is not None:
             roles_present.add(ep.role)
@@ -660,7 +701,7 @@ def calibrate_on_cal(
                 "unified_score": effective,
                 "perception_uncertain": score_b.perception_uncertain,
                 "referent_ambiguous": score_b.referent_ambiguous,
-                "parse_success": ep.frame.parse_success,
+                "parse_success": not parse_failed,
             }
         )
 
@@ -675,9 +716,11 @@ def calibrate_on_cal(
     loro_summaries: dict[str, ConformalCalibrationSummary] = {}
     if len(roles_present) >= 2:
         for held_out_role in sorted(roles_present):
-            fold_scores = [
-                row["unified_score"] for row in per_episode if row["role"] != held_out_role
-            ]
+            fold_scores = fold_scores_by_role.get(held_out_role)
+            if fold_scores is None:
+                fold_scores = [
+                    row["unified_score"] for row in per_episode if row["role"] != held_out_role
+                ]
             if len(fold_scores) >= min_calibration_samples:
                 loro_summaries[held_out_role] = calibrate_split_conformal(
                     fold_scores,
@@ -696,53 +739,63 @@ def build_updated_config(
     regime: str,
     summary: ConformalCalibrationSummary,
     loro_summaries: Mapping[str, ConformalCalibrationSummary] | None = None,
+    fold_branches: Mapping[str, BranchesConfig] | None = None,
     set_as_primary: bool = True,
     config_version: str | None = None,
     extra_metadata: Mapping[str, Any] | None = None,
 ) -> SolveFlictConfig:
     """Return a validated ``SolveFlictConfig`` updated with tuned scales and calibrated q_hat."""
-    regime_q_hat = {k: dict(v) for k, v in base_config.conformal.regime_q_hat.items()}
-    regime_q_hat[regime] = dict(summary.quantiles)
-    emp_80 = dict(base_config.conformal.empirical_80th_percentile_threshold)
-    emp_80[regime] = summary.empirical_80th_percentile
+    conformal = base_config.conformal
+    regime_q_hat = dict(conformal.regime_q_hat)
+    locks = dict(conformal.regime_branches)
+    emp_80 = dict(conformal.empirical_80th_percentile_threshold)
+    meta = dict(conformal.calibration_metadata)
+    # A replacement cohort may no longer support all previously calibrated folds.
+    for mapping in (regime_q_hat, locks, emp_80, meta):
+        for previous in list(mapping):
+            if previous.startswith(f"{regime}_loro_"):
+                del mapping[previous]
 
-    for held_out_role, fold_summary in (loro_summaries or {}).items():
-        fold_key = f"{regime}_loro_{held_out_role}"
-        regime_q_hat[fold_key] = dict(fold_summary.quantiles)
-        emp_80[fold_key] = fold_summary.empirical_80th_percentile
+    extra = dict(extra_metadata or {})
+    mode = extra.pop("calibration_mode", "precomputed_scores")
 
-    primary_q_hat = (
-        dict(summary.quantiles) if set_as_primary else dict(base_config.conformal.calibrated_q_hat)
-    )
-    meta = dict(base_config.conformal.calibration_metadata)
-    extra_dict = dict(extra_metadata) if extra_metadata else {}
-    regime_mode = extra_dict.pop("calibration_mode", "live_calibrated")
-    meta[regime] = {
-        "calibration_mode": regime_mode,
-        "n_cal": summary.n_cal,
-        "order_statistics": {str(k): v for k, v in summary.order_statistics.items()},
-        "empirical_levels": {str(k): v for k, v in summary.empirical_levels.items()},
-        "binary_saturation_ok": summary.binary_saturation_ok,
-        "saturated_alphas": list(summary.saturated_alphas),
-        "score_distribution": summary.score_distribution.model_dump(mode="json"),
-        **extra_dict,
-    }
-    any_offline_remaining = any(
-        isinstance(entry, Mapping) and entry.get("calibration_mode") == "offline_symbolic_pre_gpu"
-        for entry in meta.values()
-    )
-    if not any_offline_remaining:
-        for stale_key in (
-            "calibration_mode",
-            "live_gpu_models_executed",
-            "requires_live_cuda_recalibration_before_m3_merge",
-        ):
-            meta.pop(stale_key, None)
+    def record(key: str, result: ConformalCalibrationSummary, branches: BranchesConfig) -> None:
+        regime_q_hat[key] = dict(result.quantiles)
+        locks[key] = branches.model_copy(deep=True)
+        emp_80[key] = result.empirical_80th_percentile
+        meta[key] = {
+            "calibration_mode": mode,
+            "n_cal": result.n_cal,
+            "order_statistics": {str(k): v for k, v in result.order_statistics.items()},
+            "empirical_levels": {str(k): v for k, v in result.empirical_levels.items()},
+            "binary_saturation_ok": result.binary_saturation_ok,
+            "saturated_alphas": list(result.saturated_alphas),
+            "score_distribution": result.score_distribution.model_dump(mode="json"),
+        }
+
+    record(regime, summary, locked_branches)
+    meta[regime].update(extra)
+    for role, result in (loro_summaries or {}).items():
+        record(f"{regime}_loro_{role}", result, (fold_branches or {}).get(role, locked_branches))
+
+    if not set_as_primary and meta.get("primary_regime") == regime:
+        raise ValueError("Cannot replace the current primary regime with --no-primary.")
+    if set_as_primary:
+        meta["primary_regime"] = regime
+    primary_q_hat = dict(summary.quantiles if set_as_primary else conformal.calibrated_q_hat)
+    # Recalibration always invalidates an existing sign-off. Only a fresh audit can promote it.
+    meta.pop("m3_audit", None)
+    if regime in (SAGC, LIBERO):
+        meta["calibration_mode"] = "pending_audit"
+        meta["live_gpu_models_executed"] = False
+        meta["requires_live_recalibration_before_m3_merge"] = True
+        meta.pop("requires_live_cuda_recalibration_before_m3_merge", None)
 
     updated_conformal = base_config.conformal.model_copy(
         update={
             "calibrated_q_hat": primary_q_hat,
             "regime_q_hat": regime_q_hat,
+            "regime_branches": locks,
             "empirical_80th_percentile_threshold": emp_80,
             "calibration_metadata": meta,
         }
@@ -750,7 +803,7 @@ def build_updated_config(
     return base_config.model_copy(
         update={
             "config_version": config_version or base_config.config_version,
-            "branches": locked_branches,
+            "branches": locked_branches if set_as_primary else base_config.branches,
             "conformal": updated_conformal,
         }
     )
@@ -771,9 +824,28 @@ def recalibrate_from_episodes(
     """Run full decision-tree recalibration: disjointness guard -> D_val tune -> D_cal pass."""
     min_cal = base_config.conformal.min_calibration_samples
     validate_val_cal_disjointness(val_episodes, cal_episodes, min_calibration_samples=min_cal)
+    _check_cohort(val_episodes, regime)
+    _check_cohort(cal_episodes, regime)
+    if (
+        regime in (SAGC, LIBERO)
+        and base_config.branches.branch_a.enable_nli
+        and not base_config.branches.branch_a.symbolic_only
+        and not allow_missing_nli_logits
+        and any(ep.nli_raw_logits is None for ep in val_episodes)
+    ):
+        raise ValueError("NLI-enabled tuning requires nli_raw_logits on every D_val episode.")
     locked_branches, val_report = tune_branches_on_val(
         val_episodes, base_config.branches, grid=grid
     )
+    fold_branches = {}
+    fold_reports = {}
+    if regime == SAGC:
+        # Fix all text temperatures before scoring the first D_cal example.
+        for role in ROLES:
+            source_val = [ep for ep in val_episodes if ep.role != role]
+            fold_branches[role], fold_reports[role] = tune_branches_on_val(
+                source_val, base_config.branches, grid=grid
+            )
     cal_summary, loro_summaries, cal_rows = calibrate_on_cal(
         cal_episodes,
         locked_branches,
@@ -781,12 +853,15 @@ def recalibrate_from_episodes(
         min_calibration_samples=min_cal,
         strict_no_saturation=strict_no_saturation,
         allow_missing_nli_logits=allow_missing_nli_logits,
+        fold_branches=fold_branches,
     )
     nli_present = sum(1 for ep in cal_episodes if ep.nli_raw_logits is not None)
     nli_missing = len(cal_episodes) - nli_present
     nli_active = locked_branches.branch_a.enable_nli and not locked_branches.branch_a.symbolic_only
     regime_mode = (
-        "offline_symbolic_pre_gpu" if (nli_active and nli_missing > 0) else "live_calibrated"
+        "offline_symbolic_pre_gpu"
+        if (not nli_active or nli_missing or any(ep.nli_raw_logits is None for ep in val_episodes))
+        else "precomputed_episodes"
     )
     updated_cfg = build_updated_config(
         base_config,
@@ -794,10 +869,12 @@ def recalibrate_from_episodes(
         regime=regime,
         summary=cal_summary,
         loro_summaries=loro_summaries,
+        fold_branches=fold_branches,
         set_as_primary=set_as_primary,
         config_version=config_version,
         extra_metadata={
             "calibration_mode": regime_mode,
+            "n_val": len(val_episodes),
             "nli_logits_present_count": nli_present,
             "nli_logits_missing_count": nli_missing,
         },
@@ -805,6 +882,7 @@ def recalibrate_from_episodes(
     full_report = {
         "regime": regime,
         "val_tuning": val_report,
+        "loro_val_tuning": fold_reports,
         "locked_branches": locked_branches.model_dump(mode="json"),
         "cal_summary": cal_summary.model_dump(mode="json"),
         "loro_summaries": {
