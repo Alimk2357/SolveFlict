@@ -122,9 +122,14 @@ class TuningGrid(StrictModel):
             (0.08, 0.12),
             (0.10, 0.15),
             (0.12, 0.20),
+            (0.15, 0.25),
+            (0.20, 0.30),
+            (0.25, 0.35),
+            (0.25, 0.40),
             (0.15, 0.40),
             (0.20, 0.45),
             (0.25, 0.50),
+            (0.30, 0.45),
         ]
     )
     tolerance_reach_m: list[PositiveFloat] = Field(default_factory=lambda: [0.03, 0.05, 0.08])
@@ -359,6 +364,7 @@ def _validation_objective(
     *,
     valid_pu_count: int = 0,
     conflict_pu_count: int = 0,
+    ambiguity_error_count: int = 0,
     param_distance: float = 0.0,
 ) -> tuple[float, float, float, float]:
     """Lexicographic D_val score (higher is better): separation, low saturation, proximity.
@@ -378,7 +384,14 @@ def _validation_objective(
     )
     valid_pu_rate = valid_pu_count / float(n_valid)
     conflict_pu_rate = conflict_pu_count / float(n_conf)
-    primary = auroc - 1.5 * valid_sat_rate - 1.0 * valid_pu_rate - 0.5 * conflict_pu_rate
+    amb_err_rate = ambiguity_error_count / float(n_valid)
+    primary = (
+        auroc
+        - 1.5 * valid_sat_rate
+        - 1.0 * valid_pu_rate
+        - 0.5 * conflict_pu_rate
+        - 0.25 * amb_err_rate
+    )
     margin_gap = (conflict_mean - valid_mean) if has_two_classes else 0.0
     valid_p95_term = (
         -float(np.percentile(valid_scores, 95.0)) if (has_two_classes and valid_scores) else 0.0
@@ -530,6 +543,7 @@ def tune_branches_on_val(
                 conflict_scores = []
                 valid_pu = 0
                 conflict_pu = 0
+                amb_errors = 0
                 for ep in rgbd_val_episodes:
                     is_b_conf = _is_branch_b_conflict(ep)
                     if ep.expected_conflict and not is_b_conf:
@@ -548,6 +562,8 @@ def tune_branches_on_val(
                         valid_scores.append(eff)
                         if res.perception_uncertain:
                             valid_pu += 1
+                        elif res.referent_ambiguous != ep.expected_referent_ambiguous:
+                            amb_errors += 1
                 dist = (
                     abs(tau_low - base_b.tau_low)
                     + abs(tau_high - base_b.tau_high)
@@ -558,6 +574,7 @@ def tune_branches_on_val(
                     conflict_scores,
                     valid_pu_count=valid_pu,
                     conflict_pu_count=conflict_pu,
+                    ambiguity_error_count=amb_errors,
                     param_distance=dist,
                 )
                 evals_b.append(

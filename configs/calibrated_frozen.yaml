@@ -4,14 +4,16 @@
 # - CLARA uses the local WP-11 BF16/MPS run (45 dev + 60 cal clear inputs).
 #   The sampled baseline, prompts and QwenRunner match the merge at 508eeb7.
 #   The original run label and score summary digest are retained under clara.
-# - SolveFlict branch tolerances and split conformal quantiles below reflect
-#   the deterministic offline symbolic calibration baseline over WP-04 D_val /
-#   D_cal splits (n_cal=60 for Regime 1 SaGC, n_cal=40 per LORO fold, n_cal=50
-#   for Regime 2 LIBERO-Spatial; zero held-out WP-09 / SaGC test access).
+# - SolveFlict branch tolerances and split conformal quantiles below are a
+#   pre-M3 candidate snapshot awaiting live GPU calibration on Colab NVIDIA GPU
+#   (Regime 1 SaGC cal_v2: 86 official records / 65 unique pairs with symbolic
+#   binary-gate protocol on saturation; Regime 2 LIBERO-Spatial cal_v3: 50 fresh
+#   physical initial states with openmmlab-community/mm_grounding_dino_large_all;
+#   zero held-out WP-09 / SaGC test access).
 # - IMPORTANT PRE-MERGE GATE: Before tagging M3 and unlocking held-out WP-09 /
 #   WP-13 evaluation, run the live GPU/LIBERO pass (parser.smoke on 30 D_val
-#   commands + live OWLv2/Qwen3.5-4B/DeBERTaV3 recalibration via
-#   scripts/recalibrate.py) to populate live neural q_hat values and refresh
+#   commands + live MM-Grounding-DINO/Qwen3.5-4B/DeBERTaV3 recalibration via
+#   scripts/recalibrate.py) to populate live frozen values and refresh
 #   configs/freeze_manifest.json via `python scripts/verify_freeze.py --write`.
 
 config_version: "0.9.0-pre-gpu-m3-candidate"
@@ -39,9 +41,9 @@ models:
     temperature: 0.0
     max_new_tokens: 256
   detector:
-    model_id: "google/owlv2-base-patch16-ensemble"
-    revision: "cfd3195ba4ea9592eec887ded089f4c08eff231d"
-    dtype: "float16"
+    model_id: "openmmlab-community/mm_grounding_dino_large_all"
+    revision: "0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0"
+    dtype: "float32"
     device: "auto"
     temperature: null
     max_new_tokens: null

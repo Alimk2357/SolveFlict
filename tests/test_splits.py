@@ -363,9 +363,11 @@ def test_committed_libero_manifest_and_smoke_compatibility() -> None:
     assert dev_scene_ids.isdisjoint(cal_scene_ids)
     assert dev_seeds.isdisjoint(cal_seeds)
     assert all(seed < 10000 for seed in dev_seeds | cal_seeds)
-    assert all(3000 <= seed < 10000 for seed in cal_seeds)
+    assert all(4000 <= seed < 10000 for seed in cal_seeds)
     assert cal_seeds.isdisjoint(set(range(2000, 2050)))
+    assert cal_seeds.isdisjoint(set(range(3000, 3906)))
     assert manifest["metadata"]["seed_namespaces"]["archived_cal_v1_scored"] == [2000, 2049]
+    assert manifest["metadata"]["seed_namespaces"]["archived_cal_v2_scored"] == [3000, 3904]
     assert manifest["metadata"]["seed_namespaces"]["reserved_heldout_wp09_min"] == 10000
 
     # Verify independent task_id -> BDDL parity with pinned LIBERO libero_suite_task_map.py.

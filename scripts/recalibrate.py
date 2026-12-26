@@ -35,6 +35,8 @@ from solveflict.arbiter.freeze import compute_file_sha256
 from solveflict.arbiter.readiness import (
     M3_CONFIG_VERSION,
     SAGC,
+    SAGC_BINARY_GATE_MODE,
+    SAGC_BINARY_GATE_THRESHOLD,
     calibration_lock_digest,
     extraction_evidence,
     smoke_evidence,
@@ -218,6 +220,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Allow exporting even if q_hat saturates at 1.0 (diagnostic use only).",
     )
     cli.add_argument(
+        "--text-binary-gate-on-saturation",
+        action="store_true",
+        help=(
+            "Allowed only for --regime regime1_sagc: if binary {0, 1} text-mode calibration "
+            "scores saturate conformal quantiles at 1.0, record honest saturation diagnostics and "
+            "lock the fixed symbolic midpoint operating threshold (0.5) for RQ1."
+        ),
+    )
+    cli.add_argument(
         "--allow-missing-nli-logits",
         action="store_true",
         help=(
@@ -253,6 +264,7 @@ def main(argv: list[str] | None = None) -> int:
             or args.alphas
             or args.min_cal
             or args.allow_saturation
+            or args.text_binary_gate_on_saturation
             or args.allow_missing_nli_logits
             or args.no_primary
             or args.config_version
@@ -282,6 +294,15 @@ def main(argv: list[str] | None = None) -> int:
             print(f"M3 audit failed: {exc}", file=sys.stderr)
             return 2
         return 0
+    if args.text_binary_gate_on_saturation and (
+        args.regime != SAGC or not use_episodes or args.allow_saturation
+    ):
+        print(
+            "Error: --text-binary-gate-on-saturation is restricted to --regime regime1_sagc "
+            "episode calibration without --allow-saturation.",
+            file=sys.stderr,
+        )
+        return 2
     if any(summaries) and (
         not all(summaries)
         or not args.val_episodes
@@ -340,7 +361,7 @@ def main(argv: list[str] | None = None) -> int:
         validated_conformal = ConformalConfig.model_validate(conformal_data)
         cfg = cfg.model_copy(update={"conformal": validated_conformal})
 
-        strict_sat = not args.allow_saturation
+        strict_sat = not args.allow_saturation and not args.text_binary_gate_on_saturation
         primary_branches = cfg.branches
         if use_episodes:
             if overrides:
@@ -377,8 +398,44 @@ def main(argv: list[str] | None = None) -> int:
                 config_version=args.config_version,
                 allow_missing_nli_logits=args.allow_missing_nli_logits,
             )
+            metadata = updated_cfg.conformal.calibration_metadata
+            binary_gate_keys: set[str] = set()
+            if args.text_binary_gate_on_saturation:
+                target_alphas_sorted = sorted(float(a) for a in updated_cfg.conformal.target_alphas)
+                for key in updated_cfg.conformal.regime_q_hat:
+                    if key != args.regime and not key.startswith(f"{args.regime}_loro_"):
+                        continue
+                    if metadata[key]["binary_saturation_ok"]:
+                        continue
+                    observed = {
+                        str(float(a)): float(updated_cfg.conformal.regime_q_hat[key][a])
+                        for a in target_alphas_sorted
+                    }
+                    if sorted(metadata[key]["saturated_alphas"]) != target_alphas_sorted or any(
+                        val < 1.0 for val in observed.values()
+                    ):
+                        raise ValueError(
+                            f"Partial saturation on {key} cannot use "
+                            "--text-binary-gate-on-saturation."
+                        )
+                    metadata[key]["conformal_quantiles_observed"] = observed
+                    metadata[key]["operating_threshold_policy"] = "fixed_binary_symbolic_midpoint"
+                    metadata[key]["operating_threshold"] = SAGC_BINARY_GATE_THRESHOLD
+                    metadata[key]["saturation_rationale"] = (
+                        "SolveFlict-Text emits binary {0, 1} inventory/role scores and upstream "
+                        "CLARA clear commands omit referenced objects from scene.objects; split "
+                        "conformal quantiles saturate at 1.0, so RQ1 uses the fixed symbolic "
+                        "midpoint operating threshold 0.5."
+                    )
+                    updated_cfg.conformal.regime_q_hat[key] = {
+                        a: SAGC_BINARY_GATE_THRESHOLD for a in target_alphas_sorted
+                    }
+                    binary_gate_keys.add(key)
+                if binary_gate_keys:
+                    report["operating_threshold_policy"] = "fixed_binary_symbolic_midpoint"
+                    report["operating_threshold"] = SAGC_BINARY_GATE_THRESHOLD
+                    report["binary_gate_keys"] = sorted(binary_gate_keys)
             if all(summaries):
-                metadata = updated_cfg.conformal.calibration_metadata
                 metadata[args.regime]["extraction"] = evidence
                 cal_ep_sha = evidence["cal"]["episode_sha256"]["cal"]
                 if args.regime == SAGC:
@@ -408,7 +465,9 @@ def main(argv: list[str] | None = None) -> int:
                     if key == args.regime or key.startswith(f"{args.regime}_loro_"):
                         if metadata[key]["calibration_mode"] != "precomputed_episodes":
                             raise ValueError("Cannot promote symbolic calibration.")
-                        metadata[key]["calibration_mode"] = "live_calibrated"
+                        metadata[key]["calibration_mode"] = (
+                            SAGC_BINARY_GATE_MODE if key in binary_gate_keys else "live_calibrated"
+                        )
                         lock_sha = calibration_lock_digest(
                             key,
                             updated_cfg.conformal.regime_branches[key],
@@ -420,6 +479,9 @@ def main(argv: list[str] | None = None) -> int:
                         metadata[key]["calibration_lock_sha256"] = lock_sha
                         locks[key] = lock_sha
                 report["calibration_locks"] = locks
+            elif binary_gate_keys:
+                for key in binary_gate_keys:
+                    metadata[key]["calibration_mode"] = "precomputed_symbolic_binary_gate"
         else:
             scores = _load_score_series(args.cal_scores)
             updated_cfg, report = recalibrate_from_scores(

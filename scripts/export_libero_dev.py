@@ -585,8 +585,15 @@ def detect(rows: list[dict[str, Any]], directory: Path, config: Path) -> None:
     builder = SceneGraphBuilder.from_config(config)
     detector = builder.detector
     devices = {str(p.device) for p in detector.model.parameters()}
+    model_id_l = detector.slot.model_id.lower()
+    if "owlv2" in model_id_l:
+        det_source = "owlv2_rgbd"
+    elif "grounding_dino" in model_id_l or "grounding-dino" in model_id_l:
+        det_source = "mm_grounding_dino_rgbd"
+    else:
+        det_source = "detector_rgbd"
     provenance = {
-        "source": "owlv2_rgbd",
+        "source": det_source,
         "model_id": detector.slot.model_id,
         "revision": detector.slot.revision,
         "observed_devices": sorted(devices),

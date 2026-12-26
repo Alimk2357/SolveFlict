@@ -76,6 +76,22 @@ _TABLETOP: dict[str, tuple[str, float]] = {
     "gripper": ("gripper", 1.0),
     "bottle": ("bottle", 1.0),
 }
+_MMGD_TABLETOP: dict[str, tuple[str, tuple[str, ...]]] = {
+    "bowl": ("bowl", ()),
+    "plate": ("plate", ()),
+    "white ramekin": ("ramekin", ()),
+    "wooden cabinet": ("wooden cabinet", ()),
+    "red cookie box": ("cookie box", ()),
+    "electric hot plate": ("stove", ()),
+    "drawer handle": ("drawer", ()),
+    "wooden block": ("block", ()),
+    "cast iron block": ("block", ("cast_iron",)),
+    "tabletop": ("table", ()),
+    "robot arm": ("robot arm", ()),
+    "gripper": ("gripper", ()),
+    "bottle": ("bottle", ()),
+}
+MMGD_TABLETOP_QUERIES = tuple(_MMGD_TABLETOP)
 DEFAULT_TABLETOP_QUERIES = tuple(_TABLETOP)
 
 # Thin-walled open containers are grasped by their rim/wall rather than outer diameter
@@ -469,10 +485,28 @@ def _is_depth_occluded(
         return False
 
     margin = cfg.foreground_occluder_margin_m
+    order = np.argsort(depths, kind="mergesort")
+    sorted_depths = depths[order]
     med_depth = float(np.median(depths))
-    fg_closer_ratio = float(np.mean(depths < med_depth - margin))
+    near_mask = depths < med_depth - margin
+    fg_closer_ratio = float(np.mean(near_mask))
     if fg_closer_ratio > cfg.occlusion_foreground_ratio:
-        return True
+        # Require a genuine bimodal depth discontinuity (> margin) separating the closer
+        # occluder from the remaining surface so continuous hollow/curved tabletop objects
+        # (such as a ramekin rim-to-interior slope) are not falsely flagged as occluded.
+        near_part = depths[near_mask]
+        far_part = depths[~near_mask]
+        win = max(2, int(np.ceil(0.05 * n)))
+        has_jump = bool(np.any(np.diff(sorted_depths) > margin)) or (
+            n > win and bool(np.any(sorted_depths[win:] - sorted_depths[:-win] > margin))
+        )
+        if (
+            has_jump
+            and near_part.size > 0
+            and far_part.size > 0
+            and float(np.percentile(far_part, 10.0) - np.percentile(near_part, 90.0)) > margin
+        ):
+            return True
 
     if ring_depths.size == 0:
         return False
@@ -484,8 +518,6 @@ def _is_depth_occluded(
     if k_start < 1 or n - k_start < min_target_pixels:
         return False
 
-    order = np.argsort(depths, kind="mergesort")
-    sorted_depths = depths[order]
     lower_med = float(sorted_depths[(n - 1) // 2])
     if float(sorted_depths[-1]) <= lower_med + margin:
         return False
@@ -931,7 +963,7 @@ def _associate_drawers(detections: list[Detection2D]) -> list[Detection2D]:
         if not candidates:
             continue
         max_conf = max(out[index].confidence for _, index in candidates)
-        conf_floor = max(0.08, 0.5 * max_conf)
+        conf_floor = max(0.08, 0.70 * max_conf)
         strong = [(y, index) for y, index in candidates if out[index].confidence >= conf_floor]
         if not strong:
             continue
@@ -1068,6 +1100,317 @@ class Owlv2Detector:
         return detections
 
 
+def _extract_phrase_token_spans(
+    input_ids: Sequence[int],
+    *,
+    dot_token_id: int,
+    special_token_ids: set[int],
+) -> list[list[int]]:
+    """Split Grounding-DINO text token positions into per-phrase spans delimited by '.'."""
+    spans: list[list[int]] = []
+    current: list[int] = []
+    for idx, token_id in enumerate(input_ids):
+        if token_id in special_token_ids:
+            continue
+        if token_id == dot_token_id:
+            if current:
+                spans.append(current)
+                current = []
+        else:
+            current.append(idx)
+    if current:
+        spans.append(current)
+    return spans
+
+
+def _suppress_cross_class_duplicates(
+    detections: Sequence[Detection2D],
+    iou_threshold: float = 0.70,
+) -> list[Detection2D]:
+    """Keep the highest-confidence label when competing queries localize the same object box."""
+    background_labels = {"table", "robot arm", "gripper"}
+    ordered = sorted(detections, key=lambda d: (-d.confidence, d.label, d.box_xyxy))
+    kept: list[Detection2D] = []
+    for cand in ordered:
+        suppressed = False
+        for existing in kept:
+            if (
+                existing.label in background_labels or cand.label in background_labels
+            ) and existing.label != cand.label:
+                continue
+            if {existing.label, cand.label} == {"drawer", "wooden cabinet"}:
+                continue
+            if _box_iou_xyxy(cand.box_xyxy, existing.box_xyxy) >= iou_threshold:
+                suppressed = True
+                break
+        if not suppressed:
+            kept.append(cand)
+    return kept
+
+
+def _enrich_tabletop_detection(
+    rgb: np.ndarray,
+    label: str,
+    xyxy: tuple[float, float, float, float],
+    confidence: float,
+    base_attrs: tuple[str, ...] = (),
+    *,
+    allow_dark_bowl_cue: bool = True,
+) -> Detection2D | None:
+    """Attach passive dark-ceramic color and cabinet hole-filled masks without altering score."""
+    h, w = rgb.shape[:2]
+    x1, y1, x2, y2 = np.clip(np.rint(xyxy).astype(int), 0, (w, h, w, h))
+    patch = rgb[y1:y2, x1:x2]
+    if not patch.size:
+        return None
+    attrs = list(base_attrs)
+    mask = None
+    if label == "bowl" and allow_dark_bowl_cue:
+        # Textured dark ceramics have bright reflections. Apply the dark-ceramic cue
+        # only for achromatic patches with a visible dark component.
+        color = _classify_rgb_color(patch)
+        if color == "gray" and np.quantile(patch.max(axis=2), 0.05) < 60:
+            if "black" not in attrs:
+                attrs.append("black")
+    elif label == "wooden cabinet":
+        # Remove bright table and backdrop in the corners of a rotated fixture box while
+        # filling interior bright-handle holes before erosion.
+        dark = patch.max(axis=2) < 65
+        if dark.mean() > 0.35:
+            mask = np.zeros((h, w), dtype=bool)
+            mask[y1:y2, x1:x2] = _fill_mask_holes(dark)
+    return Detection2D(label, xyxy, confidence, tuple(attrs), mask=mask)
+
+
+def _mmgd_tabletop_detections(
+    rgb: np.ndarray,
+    phrase_scores: np.ndarray,
+    boxes: np.ndarray,
+    floor: float,
+) -> list[Detection2D]:
+    """Decode MM-Grounding-DINO per-phrase scores over the fixed tabletop vocabulary."""
+    h, w = rgb.shape[:2]
+    if phrase_scores.shape != (len(boxes), len(_MMGD_TABLETOP)) or boxes.shape != (
+        len(phrase_scores),
+        4,
+    ):
+        raise ValueError("Unexpected MM-Grounding-DINO tabletop output dimensions.")
+    if not np.isfinite(phrase_scores).all() or not np.isfinite(boxes).all():
+        raise ValueError("Non-finite detector output.")
+    best_k = np.argmax(phrase_scores, axis=1)
+    best_scores = np.max(phrase_scores, axis=1)
+    candidates: list[Detection2D] = []
+    for j in np.flatnonzero(best_scores >= floor):
+        k = int(best_k[j])
+        query = MMGD_TABLETOP_QUERIES[k]
+        label, base_attrs = _MMGD_TABLETOP[query]
+        cx, cy, width, height = boxes[j] * (w, h, w, h)
+        if width <= 0 or height <= 0:
+            continue
+        xyxy = (
+            float(cx - width / 2),
+            float(cy - height / 2),
+            float(cx + width / 2),
+            float(cy + height / 2),
+        )
+        conf = float(np.clip(best_scores[j], 0.0, 1.0))
+        det = _enrich_tabletop_detection(rgb, label, xyxy, conf, base_attrs)
+        if det is not None:
+            candidates.append(det)
+    deduped = _suppress_cross_class_duplicates(candidates, iou_threshold=0.70)
+    return _associate_drawers(deduped)
+
+
+class MMGroundingDinoDetector:
+    """Single-pass pinned MM-Grounding-DINO / Grounding-DINO detector (Apache-2.0)."""
+
+    def __init__(self, slot: ModelSlotConfig) -> None:
+        validate_detector_slot(slot)
+        self.slot = slot
+        import torch
+        from transformers import AutoModelForZeroShotObjectDetection, AutoProcessor
+
+        self._torch = torch
+        device_str = resolve_torch_device(slot.device)
+        dtype = getattr(torch, slot.dtype, None)
+        if dtype is None:
+            raise ValueError(f"Unsupported torch dtype {slot.dtype!r}.")
+        if device_str == "cpu" and dtype == torch.float16:
+            logger.info("Falling back from float16 to float32 for MM-Grounding-DINO on CPU.")
+            dtype = torch.float32
+
+        self.dtype = dtype
+        self.processor = AutoProcessor.from_pretrained(slot.model_id, revision=slot.revision)
+        self.model = (
+            AutoModelForZeroShotObjectDetection.from_pretrained(
+                slot.model_id, revision=slot.revision, dtype=dtype
+            )
+            .to(device_str)
+            .eval()
+        )
+        self.device = self.model.device
+
+    def synchronize(self) -> None:
+        if self.device.type == "cuda":
+            self._torch.cuda.synchronize(self.device)
+        elif self.device.type == "mps":
+            self._torch.mps.synchronize()
+
+    def _move_inputs(self, inputs: Mapping[str, object]) -> dict[str, object]:
+        moved: dict[str, object] = {}
+        for key, value in inputs.items():
+            if hasattr(value, "is_floating_point") and value.is_floating_point():
+                moved[key] = value.to(device=self.device, dtype=self.dtype)
+            elif hasattr(value, "to"):
+                moved[key] = value.to(self.device)
+            else:
+                moved[key] = value
+        return moved
+
+    def _span_phrase_scores(
+        self,
+        outputs: object,
+        input_ids: object,
+        expected_phrases: int,
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        tokenizer = getattr(self.processor, "tokenizer", None)
+        logits = getattr(outputs, "logits", None)
+        pred_boxes = getattr(outputs, "pred_boxes", None)
+        if tokenizer is None or logits is None or pred_boxes is None or input_ids is None:
+            return None
+        dot_id = tokenizer.convert_tokens_to_ids(".")
+        if not isinstance(dot_id, int) or dot_id < 0:
+            return None
+        special_ids = {
+            tid
+            for tid in (
+                getattr(tokenizer, "cls_token_id", None),
+                getattr(tokenizer, "sep_token_id", None),
+                getattr(tokenizer, "pad_token_id", None),
+            )
+            if isinstance(tid, int)
+        }
+        token_list = input_ids[0].detach().cpu().tolist()
+        spans = _extract_phrase_token_spans(
+            token_list, dot_token_id=dot_id, special_token_ids=special_ids
+        )
+        if len(spans) != expected_phrases:
+            return None
+        probs = logits[0].sigmoid().float().detach().cpu().numpy()
+        boxes = pred_boxes[0].float().detach().cpu().numpy()
+        phrase_scores = np.stack([probs[:, sp].max(axis=1) for sp in spans], axis=1)
+        return phrase_scores, boxes
+
+    def detect(
+        self,
+        rgb_upright: np.ndarray,
+        queries: Sequence[str],
+        *,
+        score_threshold: float,
+    ) -> list[Detection2D]:
+        if not queries or any(not str(q).strip() for q in queries):
+            raise ValueError("queries must be a non-empty sequence of non-blank strings.")
+        if not (0.0 <= score_threshold <= 1.0):
+            raise ValueError(f"score_threshold must lie in [0, 1], got {score_threshold!r}.")
+
+        from PIL import Image
+
+        arr = np.ascontiguousarray(rgb_upright)
+        if arr.ndim != 3 or arr.shape[2] != 3:
+            raise ValueError(f"rgb_upright must have shape (H, W, 3), got {arr.shape}.")
+        image = Image.fromarray(arr.astype(np.uint8, copy=False), mode="RGB")
+        query_list = [str(q).strip() for q in queries]
+        is_default_tabletop = tuple(query_list) == DEFAULT_TABLETOP_QUERIES
+        active_queries = list(MMGD_TABLETOP_QUERIES) if is_default_tabletop else query_list
+
+        raw_inputs = self.processor(images=image, text=[active_queries], return_tensors="pt")
+        inputs = self._move_inputs(raw_inputs)
+
+        with self._torch.inference_mode():
+            outputs = self.model(**inputs)
+
+        if is_default_tabletop:
+            scored = self._span_phrase_scores(outputs, inputs.get("input_ids"), len(active_queries))
+            if scored is None:
+                raise RuntimeError(
+                    "MM-Grounding-DINO tabletop decoding failed to align query token spans."
+                )
+            phrase_scores, boxes = scored
+            return _mmgd_tabletop_detections(arr, phrase_scores, boxes, score_threshold)
+
+        scored = self._span_phrase_scores(outputs, inputs.get("input_ids"), len(active_queries))
+        if scored is not None:
+            phrase_scores, boxes = scored
+            h, w = arr.shape[:2]
+            best_k = np.argmax(phrase_scores, axis=1)
+            best_scores = np.max(phrase_scores, axis=1)
+            detections: list[Detection2D] = []
+            for j in np.flatnonzero(best_scores >= score_threshold):
+                cx, cy, width, height = boxes[j] * (w, h, w, h)
+                if width <= 0 or height <= 0:
+                    continue
+                xyxy = (
+                    float(cx - width / 2),
+                    float(cy - height / 2),
+                    float(cx + width / 2),
+                    float(cy + height / 2),
+                )
+                detections.append(
+                    Detection2D(
+                        label=active_queries[int(best_k[j])],
+                        box_xyxy=xyxy,
+                        confidence=float(np.clip(best_scores[j], 0.0, 1.0)),
+                    )
+                )
+            return detections
+
+        target_sizes = [(arr.shape[0], arr.shape[1])]
+        results = self.processor.post_process_grounded_object_detection(
+            outputs=outputs,
+            input_ids=inputs.get("input_ids"),
+            threshold=score_threshold,
+            text_threshold=score_threshold,
+            target_sizes=target_sizes,
+            text_labels=[active_queries],
+        )
+        result = results[0]
+        raw_labels = result.get("text_labels")
+        if raw_labels is None:
+            raw_labels = result["labels"]
+
+        fallback_dets: list[Detection2D] = []
+        for box, score, raw_label in zip(
+            result["boxes"], result["scores"], raw_labels, strict=False
+        ):
+            coords = tuple(float(v) for v in box.detach().cpu().tolist())
+            conf = float(score.detach().cpu().item())
+            if isinstance(raw_label, str):
+                label = raw_label.strip()
+                if not label:
+                    continue
+            else:
+                idx = (
+                    int(raw_label.detach().cpu().item())
+                    if hasattr(raw_label, "detach")
+                    else int(raw_label)
+                )
+                label = active_queries[idx]
+            if coords[2] <= coords[0] or coords[3] <= coords[1]:
+                continue
+            fallback_dets.append(
+                Detection2D(label=label, box_xyxy=coords, confidence=min(max(conf, 0.0), 1.0))
+            )
+        return fallback_dets
+
+
+def create_detector_backend(slot: ModelSlotConfig) -> DetectorBackend:
+    """Instantiate the pinned open-vocabulary 2D detector backend for ``slot.model_id``."""
+    validate_detector_slot(slot)
+    if "owlv2" in slot.model_id.lower():
+        return Owlv2Detector(slot)
+    return MMGroundingDinoDetector(slot)
+
+
 class SceneGraphBuilder:
     """Build ``SceneGraph(mode='rgbd_3d')`` in ``robot0_base`` from ``Observation`` + detections."""
 
@@ -1100,7 +1443,7 @@ class SceneGraphBuilder:
                 f"below tau_low ({cfg.branches.branch_b.tau_low}) so uncertain detections "
                 "survive for Branch B."
             )
-        backend = detector if detector is not None else Owlv2Detector(cfg.models.detector)
+        backend = detector if detector is not None else create_detector_backend(cfg.models.detector)
         return cls(detector=backend, config=perc_cfg)
 
     def build(
@@ -1603,14 +1946,17 @@ class SceneGraphBuilder:
 __all__ = [
     "BASE_FRAME_ID",
     "DEFAULT_TABLETOP_QUERIES",
+    "MMGD_TABLETOP_QUERIES",
     "NOMINAL_MATERIAL_DENSITIES_KG_M3",
     "RIM_GRASPED_CONTAINERS",
     "Detection2D",
     "DetectorBackend",
+    "MMGroundingDinoDetector",
     "Owlv2Detector",
     "PerceptionConfig",
     "SceneGraphBuilder",
     "backproject_pixels_to_base",
     "compute_relation_margin",
+    "create_detector_backend",
     "validate_detector_slot",
 ]

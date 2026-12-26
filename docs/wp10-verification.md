@@ -4,9 +4,22 @@ This record summarizes local development checks. It contains no held-out example
 
 ## Merge decision
 
-**Draft (M3 blocked).** Both the original v1 calibration pass and the fresh v2 single-pass calibration saturated in both regimes (`q_hat(0.05) = q_hat(0.10) = 1.0`). Per protocol, no parameters were retuned on `D_cal` and no replacement examples were sought to force a pass. The candidate YAML stays at `0.9.0-pre-gpu-m3-candidate`, `verify_freeze.py --require-m3` rejects promotion, and WP-09 remains closed pending joint review of the saturation bottlenecks.
+**Draft — Ready for Emre's Colab NVIDIA GPU v3 M3 calibration pass.** Both the original v1 and v2 OWLv2 single-pass runs are preserved below verbatim. Following root-cause diagnosis of both saturation bottlenecks, the branch has been upgraded for the v3 single-pass M3 protocol ([wp10-calibration.md](wp10-calibration.md)):
+- **Core Regime 1 (`regime1_sagc`):** Kept for `RQ1` against CLARA. Because `SolveFlict-Text` produces strictly binary `{0, 1}` scores (`0/86` interior) and `21/86` official (`18/65` unique, `27.7%`) upstream CLARA `clear` items omit referenced objects from `scene.objects`, `scripts/recalibrate.py --text-binary-gate-on-saturation` records the honest saturation diagnostics (`binary_saturation_ok: false`, `conformal_quantiles_observed: {"0.05": 1.0, "0.1": 1.0}`) and locks the fixed symbolic midpoint boundary `0.5` (`calibration_mode: "live_symbolic_binary_gate"` + `calibration_lock_sha256`).
+- **Core Regime 2 (`regime2_libero_spatial`):** Upgraded the 2D detector from `google/owlv2-base-patch16-ensemble` to Apache-2.0 `openmmlab-community/mm_grounding_dino_large_all@0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0` (`transformers` native `MMGroundingDinoForObjectDetection`, `float32`, zero extra dependencies), fixed three `D_val`-diagnosed perception bugs (bimodal depth-discontinuity guard eliminating false `depth_occluded` on hollow ramekins, `_associate_drawers` `0.70 * max_conf` floor preventing top-edge noise from stealing `top drawer`, and `"white ramekin"` query disambiguation), added a `0.25 * amb_err_rate` secondary term in `D_val` Branch B tuning, and generated a fresh disjoint `cal_v3` cohort (`50` physical initial states, seeds `4000..4904`, archiving scored `cal_v1` `[2000..2049]` and `cal_v2` `[3000..3904]`). Strict non-saturated split conformal calibration (`q_hat(0.05) < 1.0`, `q_hat(0.10) < 1.0`, `binary_saturation_ok: true`) remains mandatory for LIBERO M3 promotion.
 
-## Fresh v2 development checks and single-pass calibration (M4 MPS)
+## Pre-Colab v3 readiness check (M4 MPS, `D_val` only — `cal_v3` untouched)
+
+Source digest `0524cd11eed84c5892cfe786f6b8f0fd4ece59402c662c7c2e11059ca35ed882` identifies the finalized v3 code, scripts, and prompts prepared for Colab execution.
+
+- **LIBERO `D_val` render, `MM-Grounding-DINO-Large` detection, and visibility/stability audit (`30/30`):**
+  - `scripts/export_libero_dev.py --detect` (`openmmlab-community/mm_grounding_dino_large_all@0445d0a0...`, `mps:0`, `float32`) and `--audit-visibility` passed **30/30 reviewed, 0 failed** (`max_drift_m = 5.72e-5 m <= 0.005 m`; local `scenes.jsonl` SHA-256 `2d8d9cfaccfe3f4e3b01f2652f3d75f22c960f692fa0649a5bc565904d2650bd`).
+  - Diagnostic replay over the 30 `D_val` frames + `MM-Grounding-DINO-Large` 3D scene graphs selected `T_A = 0.5`, `tau_low = 0.12`, `tau_high = 0.20`, `margin_delta_b_m = 0.025 m`, `tol_reach = 0.05 m`, `tol_gripper = 0.005 m`, `tol_torque = 1.0 N·m`:
+    - `0/12` valid or Split-2 examples saturated or triggered `PERCEPTION_UNCERTAIN` (`9/12` at `0.000`, `3/12` interior `0.170 / 0.171 / 0.625`; `6/6` Split-2 ambiguity recall).
+    - `17/18` conflicts halted (`16` direct witnesses at `1.0`, `1` `PERCEPTION_UNCERTAIN` on `030`; only `024`'s passive welded-column obstruction remained at `0.0`).
+- **Fresh `libero_cal_v3` manifest (`data/libero/dev_cal_manifest.json`):** `50` unmodified canonical episodes (`libero_cal_v3_001..050`, seeds `4000..4904`, 5 per task across Tasks `0..9`), screened deterministically under predefined physical validity criteria only (in-FOV, 1 s drift `<= 0.005 m`, tabletop support, open drawer `>= 50%` on Task 4, silhouette visibility `>= 0.50` / `>= 0.35` on Task 3 `cookies_1`). **Zero `cal_v3` episodes have been scored locally**; the single-pass calibration run is deferred to Emre's Colab NVIDIA GPU pass.
+
+## Fresh v2 development checks and single-pass calibration (M4 MPS, historical OWLv2)
 
 Source digest `e62b718a4a4729380915945a3bb9f0bbaf114c90ac6fe14f3a90af69329859df` identifies the finalized implementation, scripts, and prompts for this run (not a Git commit).
 

@@ -235,7 +235,7 @@ def load_and_validate_libero_inputs(
 
 
 class _DetectorProvenance(StrictModel):
-    source: Literal["owlv2_rgbd"]
+    source: Literal["owlv2_rgbd", "mm_grounding_dino_rgbd", "detector_rgbd"]
     model_id: str
     revision: str
     observed_devices: list[NonEmptyStr] = Field(min_length=1)
@@ -535,10 +535,13 @@ def _build_live_libero_scene_provider(
 
 def _release_models(devices: dict[str, list[str]]) -> None:
     gc.collect()
-    if "torch" in sys.modules and any(
-        d.startswith("mps") for placement in devices.values() for d in placement
-    ):
-        torch = sys.modules["torch"]
+    if "torch" not in sys.modules:
+        return
+    torch = sys.modules["torch"]
+    if any(d.startswith("cuda") for placement in devices.values() for d in placement):
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    if any(d.startswith("mps") for placement in devices.values() for d in placement):
         if torch.backends.mps.is_available():
             torch.mps.empty_cache()
 

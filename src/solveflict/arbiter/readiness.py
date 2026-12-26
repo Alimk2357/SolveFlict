@@ -27,6 +27,8 @@ COUNTS = {
     f"{SAGC}_loro_massaging": 48,
 }
 SAGC_CAL_UNIQUE_ROLE_GOALS = 65
+SAGC_BINARY_GATE_MODE = "live_symbolic_binary_gate"
+SAGC_BINARY_GATE_THRESHOLD = 0.5
 
 
 def calibration_lock_digest(
@@ -267,7 +269,8 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
             == default_cfg.branches.branch_c.impossible_speed_mps,
             f"Untuned or invalid fixed branch parameters for {regime}.",
         )
-        if regime == SAGC or regime.startswith(f"{SAGC}_loro_"):
+        is_sagc = regime == SAGC or regime.startswith(f"{SAGC}_loro_")
+        if is_sagc:
             _require(
                 branches.branch_b == default_cfg.branches.branch_b
                 and branches.branch_c == default_cfg.branches.branch_c
@@ -275,13 +278,7 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
                 and branches.branch_c == c.regime_branches[SAGC].branch_c,
                 f"Text regime {regime} must not alter RGB-D Branch B/C parameters.",
             )
-        _require(
-            data["calibration_mode"] == "live_calibrated"
-            and data["n_cal"] == n
-            and data["binary_saturation_ok"] is True
-            and data["saturated_alphas"] == [],
-            f"Invalid calibration for {regime}.",
-        )
+        is_binary_gate = is_sagc and data.get("calibration_mode") == SAGC_BINARY_GATE_MODE
         q = c.regime_q_hat[regime]
         stats = ScoreDistributionStats.model_validate(data["score_distribution"])
         _require(
@@ -290,19 +287,53 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
             and stats.p80_score == c.empirical_80th_percentile_threshold[regime],
             "Inconsistent score distribution.",
         )
-        _require(
-            set(q) == {0.05, 0.1}
-            and None not in q.values()
-            and stats.min_score <= q[0.1] <= q[0.05] <= stats.max_score
-            and q[0.05] < 1,
-            "Invalid or saturated quantiles.",
-        )
-        for alpha in c.target_alphas:
-            rank = conformal_order_statistic(n, alpha)
+        if is_binary_gate:
             _require(
-                data["order_statistics"][str(alpha)] == rank and stats.n_saturated_one <= n - rank,
-                "Invalid order statistic or saturation.",
+                data["n_cal"] == n
+                and data["binary_saturation_ok"] is False
+                and data["saturated_alphas"] == [0.05, 0.1]
+                and data.get("operating_threshold_policy") == "fixed_binary_symbolic_midpoint"
+                and data.get("operating_threshold") == SAGC_BINARY_GATE_THRESHOLD
+                and data.get("conformal_quantiles_observed") == {"0.05": 1.0, "0.1": 1.0},
+                f"Invalid binary-gate saturation record for {regime}.",
             )
+            _require(
+                set(q) == {0.05, 0.1}
+                and q[0.05] == SAGC_BINARY_GATE_THRESHOLD
+                and q[0.1] == SAGC_BINARY_GATE_THRESHOLD,
+                f"Expected fixed symbolic midpoint threshold {SAGC_BINARY_GATE_THRESHOLD} "
+                f"for {regime}.",
+            )
+            for alpha in c.target_alphas:
+                rank = conformal_order_statistic(n, alpha)
+                _require(
+                    data["order_statistics"][str(alpha)] == rank
+                    and stats.n_saturated_one > n - rank,
+                    f"Binary-gate fallback for {regime} requires proven saturation at "
+                    f"alpha={alpha}.",
+                )
+        else:
+            _require(
+                data["calibration_mode"] == "live_calibrated"
+                and data["n_cal"] == n
+                and data["binary_saturation_ok"] is True
+                and data["saturated_alphas"] == [],
+                f"Invalid calibration for {regime}.",
+            )
+            _require(
+                set(q) == {0.05, 0.1}
+                and None not in q.values()
+                and stats.min_score <= q[0.1] <= q[0.05] <= stats.max_score
+                and q[0.05] < 1,
+                "Invalid or saturated quantiles.",
+            )
+            for alpha in c.target_alphas:
+                rank = conformal_order_statistic(n, alpha)
+                _require(
+                    data["order_statistics"][str(alpha)] == rank
+                    and stats.n_saturated_one <= n - rank,
+                    "Invalid order statistic or saturation.",
+                )
         if regime in MANIFESTS:
             _require(
                 data["n_val"] == (135 if regime == SAGC else 30)

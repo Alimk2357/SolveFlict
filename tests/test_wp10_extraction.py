@@ -88,7 +88,7 @@ def inputs(tmp_path, monkeypatch):
         "scene_graph": {"mode": "rgbd_3d", "scene_id": dev["scene_id"]},
         "capability_profile": {"robot_name": "Panda"},
         "provenance": {
-            "source": "owlv2_rgbd",
+            "source": "mm_grounding_dino_rgbd",
             "model_id": detector.model_id,
             "revision": detector.revision,
             "observed_devices": ["cuda:0"],

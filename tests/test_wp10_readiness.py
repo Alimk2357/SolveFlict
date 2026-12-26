@@ -20,6 +20,8 @@ from solveflict.arbiter.readiness import (
     M3_CONFIG_VERSION,
     MANIFESTS,
     ROOT,
+    SAGC_BINARY_GATE_MODE,
+    SAGC_BINARY_GATE_THRESHOLD,
     SAGC_CAL_UNIQUE_ROLE_GOALS,
     calibration_lock_digest,
     source_digest,
@@ -306,3 +308,174 @@ def test_extraction_identity_and_file_integrity(tmp_path, regime):
     path.write_text(path.read_text() + "\n")
     with pytest.raises(ValueError, match="hash mismatch"):
         extraction_evidence(cfg, regime, "val", evidence, path, episodes)
+
+
+def test_sagc_binary_gate_mode_passes_and_libero_remains_strict(tmp_path: Path):
+    """SaGC may use fixed midpoint 0.5 only with proven binary saturation; LIBERO cannot."""
+    cfg = load_config(ROOT / "configs/calibrated_frozen.yaml")
+    cfg.config_version = "0.9.0-pre-gpu-m3-candidate"
+    cfg.conformal.calibration_metadata.clear()
+    cal_locks: dict[str, str] = {}
+
+    # Saturated binary scores for SaGC (21/86 ones; LORO 15/75, 7/49, 20/48 -> all saturated).
+    sagc_scores = [0.0] * 65 + [1.0] * 21
+    sagc_loro_counts = {"cleaning": (60, 15), "cooking": (42, 7), "massaging": (28, 20)}
+    sagc_summary = calibrate_split_conformal(sagc_scores, strict_no_saturation=False)
+    sagc_loro = {
+        role: calibrate_split_conformal([0.0] * n0 + [1.0] * n1, strict_no_saturation=False)
+        for role, (n0, n1) in sagc_loro_counts.items()
+    }
+    cfg = build_updated_config(
+        cfg,
+        locked_branches=cfg.branches,
+        regime=SAGC,
+        summary=sagc_summary,
+        loro_summaries=sagc_loro,
+        set_as_primary=False,
+        extra_metadata={
+            "n_val": 135,
+            "nli_logits_missing_count": 0,
+            "nli_logits_present_count": COUNTS[SAGC],
+            "unique_role_goal_count": SAGC_CAL_UNIQUE_ROLE_GOALS,
+            "calibration_mode": SAGC_BINARY_GATE_MODE,
+        },
+    )
+    for key in (SAGC, *(f"{SAGC}_loro_{r}" for r in ROLES)):
+        meta_k = cfg.conformal.calibration_metadata[key]
+        meta_k["calibration_mode"] = SAGC_BINARY_GATE_MODE
+        meta_k["conformal_quantiles_observed"] = {"0.05": 1.0, "0.1": 1.0}
+        meta_k["operating_threshold_policy"] = "fixed_binary_symbolic_midpoint"
+        meta_k["operating_threshold"] = SAGC_BINARY_GATE_THRESHOLD
+        cfg.conformal.regime_q_hat[key] = {
+            0.05: SAGC_BINARY_GATE_THRESHOLD,
+            0.1: SAGC_BINARY_GATE_THRESHOLD,
+        }
+
+    # Unsaturated continuous scores for LIBERO.
+    libero_summary = calibrate_split_conformal([0.2] * COUNTS[LIBERO])
+    cfg = build_updated_config(
+        cfg,
+        locked_branches=cfg.branches,
+        regime=LIBERO,
+        summary=libero_summary,
+        set_as_primary=True,
+        extra_metadata={
+            "n_val": 30,
+            "nli_logits_missing_count": 0,
+            "nli_logits_present_count": COUNTS[LIBERO],
+            "calibration_mode": "live_calibrated",
+        },
+    )
+
+    for regime, n, dev in [(SAGC, COUNTS[SAGC], 135), (LIBERO, COUNTS[LIBERO], 30)]:
+        report = {
+            "regime": regime,
+            "val_count": dev,
+            "cal_count": n,
+            "nli_extracted": True,
+            "gpu_verified": True,
+            "mps_fallback_enabled": False,
+            "scene_source": "text" if regime == SAGC else "precomputed",
+            "models": cfg.models.model_dump(),
+            "observed_devices": {k: ["cuda:0"] for k in ("premise_parser", "nli", "detector")},
+            "source_sha256": DIGEST,
+            "precomputed_sha256": DIGEST,
+            "episode_sha256": {"val": DIGEST, "cal": DIGEST},
+            "config_sha256": DIGEST,
+            "summary_sha256": DIGEST,
+            "seeds": cfg.seeds.model_dump(),
+            "versions": {"torch": "test", "transformers": "test", "outlines": "test"},
+            "manifest_sha256": compute_file_sha256(ROOT / MANIFESTS[regime]),
+            "source_digest": source_digest(),
+        }
+        cfg.conformal.calibration_metadata[regime]["extraction"] = {"val": report, "cal": report}
+        keys = (SAGC, *(f"{SAGC}_loro_{r}" for r in ROLES)) if regime == SAGC else (LIBERO,)
+        for key in keys:
+            lock = calibration_lock_digest(
+                key,
+                cfg.conformal.regime_branches[key],
+                cfg.conformal.regime_q_hat[key],
+                cfg.conformal.empirical_80th_percentile_threshold[key],
+                cfg.conformal.calibration_metadata[key]["score_distribution"],
+                DIGEST,
+            )
+            cfg.conformal.calibration_metadata[key]["calibration_lock_sha256"] = lock
+            cal_locks[key] = lock
+
+    dev_rows = json.loads((ROOT / MANIFESTS[LIBERO]).read_bytes())["dev"]
+    cfg.conformal.calibration_metadata.update(
+        calibration_mode="live_calibrated",
+        live_gpu_models_executed=True,
+        m3_audit={
+            "semantic_review_passed": True,
+            "calibration_locks": cal_locks,
+            "libero_dev_visibility": {
+                "reviewed": 30,
+                "failed": 0,
+                "max_drift_m": 0.001,
+                "precomputed_sha256": DIGEST,
+            },
+            "reviewed_commands": 30,
+            "semantic_review_sha256": DIGEST,
+            "nli_smoke_sha256": DIGEST,
+            "clara_report_sha256": DIGEST,
+            "clara_verification": "reproduced",
+            "clara_code_sha256": compute_file_sha256(ROOT / "src/solveflict/baselines/clara.py"),
+            "parser_smoke_sha256": DIGEST,
+            "parser_smoke": {
+                "samples": 30,
+                "successes": 30,
+                "failures": dict.fromkeys(
+                    ("json", "schema", "grounding", "incomplete", "generation"), 0
+                ),
+                "observed_devices": ["cuda:0"],
+                "mps_fallback_enabled": False,
+                "model": cfg.models.premise_parser.model_dump(),
+                "observed_dtype": "torch." + cfg.models.premise_parser.dtype,
+                "torch_seed": cfg.seeds.torch_seed,
+                "manifest_sha256": compute_file_sha256(ROOT / MANIFESTS[LIBERO]),
+                "prompt_sha256": compute_file_sha256(ROOT / "configs/prompts/parser_v1.txt"),
+                "source_digest": source_digest(),
+            },
+        },
+    )
+    cfg.conformal.calibration_metadata.pop("requires_live_recalibration_before_m3_merge", None)
+    cfg = cfg.model_copy(update={"config_version": M3_CONFIG_VERSION})
+    assert len(dev_rows) == 30
+    validate_m3(cfg)
+
+    # LIBERO must NEVER be allowed to use live_symbolic_binary_gate.
+    bad_libero = cfg.model_copy(deep=True)
+    bad_libero.conformal.calibration_metadata[LIBERO]["calibration_mode"] = SAGC_BINARY_GATE_MODE
+    with pytest.raises(ValueError):
+        validate_m3(bad_libero)
+
+    # SaGC binary gate must fail if operating threshold is altered away from 0.5.
+    bad_thresh = cfg.model_copy(deep=True)
+    bad_thresh.conformal.regime_q_hat[SAGC][0.05] = 0.25
+    with pytest.raises(ValueError):
+        validate_m3(bad_thresh)
+
+    # SaGC binary gate must fail if scores were not actually saturated.
+    bad_unsat = cfg.model_copy(deep=True)
+    bad_unsat.conformal.calibration_metadata[SAGC]["score_distribution"]["n_saturated_one"] = 0
+    bad_unsat.conformal.calibration_metadata[SAGC]["score_distribution"]["n_zero"] = COUNTS[SAGC]
+    with pytest.raises(ValueError):
+        validate_m3(bad_unsat)
+
+    # recalibrate.py CLI must hard-reject --text-binary-gate-on-saturation on LIBERO.
+    main = runpy.run_path(str(ROOT / "scripts/recalibrate.py"))["main"]
+    assert (
+        main(
+            [
+                "--regime",
+                LIBERO,
+                "--cal-episodes",
+                str(tmp_path / "unused.jsonl"),
+                "--text-binary-gate-on-saturation",
+                "--output",
+                str(tmp_path / "out.yaml"),
+            ]
+        )
+        == 2
+    )
