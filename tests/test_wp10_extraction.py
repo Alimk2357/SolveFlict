@@ -92,6 +92,8 @@ def inputs(tmp_path, monkeypatch):
             "model_id": detector.model_id,
             "revision": detector.revision,
             "observed_devices": ["cuda:0"],
+            "source_digest": cli.source_digest(),
+            "observation_sha256": "a" * 64,
         },
     }
     scenes = tmp_path / "scenes.jsonl"
@@ -143,6 +145,8 @@ def test_active_overrides_checked_before_models(inputs):
         ("provenance.revision", "0" * 40),
         ("provenance.model_id", "unverified"),
         ("provenance.observed_devices", []),
+        ("provenance.source_digest", "0" * 64),
+        ("provenance.observation_sha256", "missing"),
         ("simulator_state", {}),
     ],
 )

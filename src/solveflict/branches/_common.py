@@ -182,6 +182,10 @@ _IRREGULAR_SINGULARS: Mapping[str, str] = {
     "leaves": "leaf",
     "loaves": "loaf",
     "cookies": "cookie",
+    "tomatoes": "tomato",
+    "potatoes": "potato",
+    "mangoes": "mango",
+    "avocadoes": "avocado",
 }
 
 _PRESERVE_TRAILING_S: frozenset[str] = frozenset(
@@ -210,8 +214,32 @@ _PRESERVE_TRAILING_S: frozenset[str] = frozenset(
     }
 )
 
+# A single view does not establish an absolute "wide" or "heavy" threshold.
+# Keep these modifiers when the inventory or detector supplies a discriminator.
+_DESCRIPTOR_GROUPS = (
+    frozenset({"wide", "narrow"}),
+    frozenset({"large", "big", "small"}),
+    frozenset({"tall", "short"}),
+    frozenset({"heavy", "light"}),
+)
+_DESCRIPTOR_GROUP = {word: group for group in _DESCRIPTOR_GROUPS for word in group}
+
 _NON_ATTRIBUTE_STOPWORDS: frozenset[str] = frozenset(
-    {"of", "in", "on", "at", "from", "to", "with", "wearing", "by", "and", "or", "for", "solid"}
+    {
+        "of",
+        "in",
+        "on",
+        "at",
+        "from",
+        "to",
+        "with",
+        "wearing",
+        "by",
+        "and",
+        "or",
+        "for",
+        "solid",
+    }
 )
 
 _LOCATIVE_CLAUSE_SPLIT_RE = re.compile(
@@ -514,7 +542,7 @@ def parse_referring_expression(
 
     # Handle SaGC "person wearing <garment>" descriptions as structured attribute constraints.
     wearing_match = re.search(
-        r"\bwearing\s+(?:(?:a|an|the)\s+)?(.+?)$",
+        r"\bwearing\s+(?:(?:a|an|the)\s+)?(.+?)(?:\s+(?:in|on|at|near|with|by)\b|$)",
         " ".join(raw_tokens),
         re.IGNORECASE,
     )
@@ -527,7 +555,9 @@ def parse_referring_expression(
         for tok in raw_tokens:
             if tok in _NON_ATTRIBUTE_STOPWORDS or tok in _ALL_DETERMINERS:
                 continue
-            if tok in COLOR_WORDS:
+            if tok in _DESCRIPTOR_GROUP:
+                _add(other_attrs, tok)
+            elif tok in COLOR_WORDS:
                 _add(color_attrs, normalize_color(tok))
             elif tok in MATERIAL_WORDS:
                 _add(material_attrs, normalize_material(tok))
@@ -600,6 +630,11 @@ def ref_matches_object(
     """Return True if ``obj`` matches ``ref``'s category (and optionally attributes/state)."""
     label_stems, colors, materials, all_stems = _object_tokens(obj)
 
+    # A cabinet qualifier lets "drawer of the cabinet" match a drawer. It
+    # cannot make that drawer a candidate for the parent cabinet itself.
+    if "drawer" in label_stems and "cabinet" in ref.head_stems and "drawer" not in ref.head_stems:
+        return False
+
     if ref.head_stems:
         # Match every head stem against label stems (or full token set when label is abbreviated).
         if not all(stem in label_stems or stem in all_stems for stem in ref.head_stems):
@@ -610,7 +645,15 @@ def ref_matches_object(
             return False
         if any(mat not in materials for mat in ref.material_attrs):
             return False
-        if any(other not in all_stems for other in ref.other_attrs):
+        for other in ref.other_attrs:
+            if other in all_stems:
+                continue
+            group = _DESCRIPTOR_GROUP.get(other)
+            if group and (
+                group.isdisjoint(all_stems)
+                or (other in {"large", "big"} and all_stems & {"large", "big"})
+            ):
+                continue
             return False
 
     if check_articulation and ref.articulation_attrs:

@@ -82,6 +82,11 @@ def test_synthetic_audit_and_rejections(tmp_path: Path):
         json.dumps(
             {
                 "semantic_review_passed": True,
+                "libero_dev_visibility": {
+                    "reviewed": 30,
+                    "failed": 0,
+                    "precomputed_sha256": DIGEST,
+                },
                 "reviewed_commands": 30,
                 "semantic_review_sha256": DIGEST,
                 "nli_smoke_sha256": DIGEST,
@@ -151,7 +156,7 @@ def test_synthetic_audit_and_rejections(tmp_path: Path):
     assert '"frame"' not in final.read_text()
     cfg = load_config(final)
     validate_m3(cfg)
-    for mutation in ("placement", "fold", "saturation", "source", "semantic"):
+    for mutation in ("placement", "fold", "saturation", "source", "semantic", "hidden", "stale"):
         bad = cfg.model_copy(deep=True)
         meta = bad.conformal.calibration_metadata
         report = meta[LIBERO]["extraction"]["val"]
@@ -163,6 +168,10 @@ def test_synthetic_audit_and_rejections(tmp_path: Path):
             bad.conformal.regime_q_hat[SAGC][0.05] = 1.0
         elif mutation == "source":
             report["source_digest"] = DIGEST
+        elif mutation == "hidden":
+            meta["m3_audit"]["libero_dev_visibility"]["failed"] = 1
+        elif mutation == "stale":
+            report["precomputed_sha256"] = "1" * 64
         else:
             meta["m3_audit"]["semantic_review_passed"] = False
         with pytest.raises(ValueError):

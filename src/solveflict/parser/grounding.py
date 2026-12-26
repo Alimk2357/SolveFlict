@@ -79,11 +79,36 @@ def _share_predicate(frame: PremiseFrame) -> None:
         del items[i + 2]
 
 
+# Adverbial/manner modifiers that are not visual attributes (spec §4.7); only genuine
+# physical-law violations map to a Layer 1 physical constraint tag.
+_ADVERBIAL_ATTR_PHYSICS_TAGS: dict[str, str | None] = {
+    "instantaneous": "speed",
+    "instantaneously": "speed",
+    "mid-air": "support",
+    "mid air": "support",
+    "immediately": None,
+    "motionless": None,
+    "quickly": None,
+    "slowly": None,
+}
+
+
 def _ground_physics(a: PremiseAssertion) -> None:
     phrase = a.source_phrase.lower()
     for pattern, tag in _PHYSICS:
         if re.search(pattern, phrase) and tag not in a.physical_constraints:
             a.physical_constraints.append(tag)
+    if a.attributes:
+        kept_attrs: list[str] = []
+        for attr in a.attributes:
+            low = attr.strip().lower()
+            if low in _ADVERBIAL_ATTR_PHYSICS_TAGS:
+                tag = _ADVERBIAL_ATTR_PHYSICS_TAGS[low]
+                if tag is not None and tag not in a.physical_constraints:
+                    a.physical_constraints.append(tag)
+            else:
+                kept_attrs.append(attr)
+        a.attributes = kept_attrs
     # The canonical vocabulary has no vertical-offset or through-path relation.
     if (
         (a.relation == "in_front_of" and re.match(r"^(?:above|below)\b", phrase))

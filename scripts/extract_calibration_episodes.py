@@ -230,6 +230,8 @@ class _DetectorProvenance(StrictModel):
     model_id: str
     revision: str
     observed_devices: list[NonEmptyStr] = Field(min_length=1)
+    source_digest: str
+    observation_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 class _PrecomputedScene(StrictModel):
@@ -254,6 +256,7 @@ def load_precomputed_libero_scenes(
 ) -> dict[str, _PrecomputedScene]:
     """Check the complete active manifest against RGB-D export records before inference."""
     validate_detector_slot(detector)
+    expected_digest = source_digest()
     expected = {row["episode_id"]: row for row in rows}
     scenes: dict[str, _PrecomputedScene] = {}
     with path.open(encoding="utf-8") as handle:
@@ -285,6 +288,8 @@ def load_precomputed_libero_scenes(
             if graph.floorplan is not None or graph.people or scene.capability_profile.role_name:
                 raise ValueError(f"Unexpected text inventory in RGB-D scene {ep_id!r}.")
             provenance = scene.provenance
+            if provenance.source_digest != expected_digest:
+                raise ValueError(f"Stale detector source for {ep_id!r}.")
             if provenance.model_id != detector.model_id or provenance.revision != detector.revision:
                 raise ValueError(f"Precomputed OWLv2 checkpoint mismatch for {ep_id!r}.")
             scenes[ep_id] = scene
@@ -578,7 +583,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help=(
             "One record per selected ID with episode_id, scene_id, seed, task_id, scene_overrides, "
             "scene_graph, capability_profile and provenance (source=owlv2_rgbd, model_id, "
-            "revision, observed_devices)."
+            "revision, observed_devices, source_digest, observation_sha256)."
         ),
     )
     cli.add_argument(

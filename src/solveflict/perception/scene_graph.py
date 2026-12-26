@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from time import perf_counter
 from typing import Protocol, runtime_checkable
@@ -51,21 +51,37 @@ _SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _ARTICULATION_PREFIX_RE = re.compile(r"^(open|closed)\s+(.+)$", re.IGNORECASE)
 _SLUG_RE = re.compile(r"[^a-z0-9]+")
 
-# Generic everyday manipulation object nouns (no held-out task/scene combinations).
-DEFAULT_TABLETOP_QUERIES: tuple[str, ...] = (
-    "bowl",
-    "plate",
-    "box",
-    "drawer",
-    "cabinet",
-    "cup",
-    "mug",
-    "block",
-    "bottle",
-    "stove",
-    "tray",
-    "basket",
-    "container",
+# Query -> (category, multiplier for competition between descriptions of the same
+# image patch). Selected on WP-04 development RGB-D only. OWLv2 scores passed to
+# the uncertainty band are unscaled. No command, task ID or object list is used.
+_TABLETOP: dict[str, tuple[str, float]] = {
+    "black bowl": ("bowl", 1.15),
+    "blue bowl": ("bowl", 0.9),
+    "white bowl": ("bowl", 1.0),
+    "a photo of a plate": ("plate", 0.7),
+    "ramekin": ("ramekin", 2.05),
+    "ceramic cup": ("ramekin", 1.65),
+    "dark wooden cabinet": ("wooden cabinet", 1.3),
+    "filing cabinet": ("wooden cabinet", 1.55),
+    "black furniture": ("wooden cabinet", 1.55),
+    "red cookie box": ("cookie box", 1.45),
+    "red package": ("cookie box", 1.45),
+    "electric hot plate": ("stove", 1.0),
+    "stove burner": ("stove", 0.5),
+    "drawer handle": ("drawer", 1.4),
+    "cabinet handle": ("drawer", 1.4),
+    "rectangular block": ("block", 0.95),
+    "tabletop": ("table", 1.0),
+    "robot arm": ("robot arm", 1.0),
+    "gripper": ("gripper", 1.0),
+    "bottle": ("bottle", 1.0),
+}
+DEFAULT_TABLETOP_QUERIES = tuple(_TABLETOP)
+
+# Thin-walled open containers are grasped by their rim/wall rather than outer diameter
+# (specs/task_specification.md §7.3). Single-view outer AABBs do not measure rim thickness.
+RIM_GRASPED_CONTAINERS: frozenset[str] = frozenset(
+    {"bowl", "plate", "ramekin", "cup", "mug", "basket", "tray", "pot", "pan", "bucket"}
 )
 
 # Standard engineering reference densities (kg/m^3), used only when a visible material
@@ -327,7 +343,9 @@ def _eroded_region_mask(
         if erosion_fraction <= 0.0:
             return full, full.copy()
         min_dim = min(int(ys.max() - ys.min() + 1), int(xs.max() - xs.min() + 1))
-        iters = max(1, int(round(min_dim * erosion_fraction)))
+        # Explicit pixel masks already separate the silhouette from rectangular corners; cap
+        # erosion to a thin anti-aliasing strip so large fixture footprints stay intact.
+        iters = min(3, max(1, int(round(min_dim * erosion_fraction))))
         eroded = full.copy()
         for _ in range(iters):
             next_mask = _erode_binary_mask_once(eroded)
@@ -702,6 +720,11 @@ def compute_relation_margin(
         return float(min(near_gap_threshold_m - xy_gap, next_to_max_z_sep_m - dz_gap))
 
     m_inside = _raw_inside_margin(a_c, a_e, a_lo, b_e, b_lo, b_hi, support_contact_tol_m)
+    if target.support_bbox_3d is not None:
+        support = target.support_bbox_3d
+        center = np.asarray(support.center_m)
+        half_extent = 0.5 * np.asarray(support.extent_m)
+        b_lo, b_hi = center - half_extent, center + half_extent
     m_on_top = _raw_on_top_margin(a_c, a_lo, a_hi, b_lo, b_hi, support_contact_tol_m)
     # Enforce domain axiom D2 mutual exclusivity between inside and on_top_of.
     if rel == "inside":
@@ -819,11 +842,121 @@ def _build_spatial_edges(
     return edges
 
 
+def _fill_mask_holes(mask: np.ndarray) -> np.ndarray:
+    """Pure-NumPy 4-connected hole fill so bright handles do not punch holes in dark fixtures."""
+    h, w = mask.shape
+    padded = np.zeros((h + 2, w + 2), dtype=bool)
+    padded[1:-1, 1:-1] = mask
+    bg = ~padded
+    outside = np.zeros_like(padded)
+    outside[0, :] = outside[-1, :] = outside[:, 0] = outside[:, -1] = True
+    while True:
+        nbr = outside.copy()
+        nbr[1:, :] |= outside[:-1, :]
+        nbr[:-1, :] |= outside[1:, :]
+        nbr[:, 1:] |= outside[:, :-1]
+        nbr[:, :-1] |= outside[:, 1:]
+        nxt = outside | (nbr & bg)
+        if np.array_equal(nxt, outside):
+            break
+        outside = nxt
+    return ~outside[1:-1, 1:-1]
+
+
+def _tabletop_detections(
+    rgb: np.ndarray, scores: np.ndarray, boxes: np.ndarray, floor: float
+) -> list[Detection2D]:
+    """Classify normalized OWLv2 patches using a fixed development vocabulary."""
+    h, w = rgb.shape[:2]
+    if scores.shape != (len(boxes), len(_TABLETOP)) or boxes.shape != (len(scores), 4):
+        raise ValueError("Unexpected tabletop detector output dimensions.")
+    if not np.isfinite(scores).all() or not np.isfinite(boxes).all():
+        raise ValueError("Non-finite detector output.")
+    priorities = np.asarray([weight for _, weight in _TABLETOP.values()])
+    winners = np.argmax(np.where(scores >= floor, scores * priorities, -1.0), axis=1)
+    detections = []
+    for j in np.flatnonzero(scores.max(axis=1) >= floor):
+        k = winners[j]
+        query = DEFAULT_TABLETOP_QUERIES[k]
+        label = _TABLETOP[query][0]
+        cx, cy, width, height = boxes[j] * (w, h, w, h)
+        if width <= 0 or height <= 0:
+            continue
+        xyxy = (cx - width / 2, cy - height / 2, cx + width / 2, cy + height / 2)
+        x1, y1, x2, y2 = np.clip(np.rint(xyxy).astype(int), 0, (w, h, w, h))
+        patch = rgb[y1:y2, x1:x2]
+        if not patch.size:
+            continue
+        attrs: tuple[str, ...] = ()
+        mask = None
+        if label == "bowl":
+            # Textured dark ceramics have bright reflections. Use the detector's
+            # black cue only for achromatic pixels with a visible dark component.
+            color = _classify_rgb_color(patch)
+            if (
+                query == "black bowl"
+                and color == "gray"
+                and np.quantile(patch.max(axis=2), 0.05) < 60
+            ):
+                attrs = ("black",)
+        elif label == "wooden cabinet":
+            # Remove the bright table and backdrop in the corners of a rotated
+            # fixture box. Fill interior handle/highlight holes before erosion so
+            # the cabinet top footprint stays intact.
+            dark = patch.max(axis=2) < 65
+            if dark.mean() > 0.35:
+                mask = np.zeros((h, w), dtype=bool)
+                mask[y1:y2, x1:x2] = _fill_mask_holes(dark)
+        detections.append(
+            Detection2D(label, tuple(map(float, xyxy)), float(scores[j, k]), attrs, mask=mask)
+        )
+    return _associate_drawers(detections)
+
+
+def _associate_drawers(detections: list[Detection2D]) -> list[Detection2D]:
+    """Resolve drawer handles against a visible parent cabinet in the same image."""
+    out = list(detections)
+    for cabinet, _, _ in _apply_nms(detections, 0.70):
+        if cabinet.label != "wooden cabinet":
+            continue
+        left, top, right, bottom = cabinet.box_xyxy
+        candidates = []
+        for index, handle in enumerate(out):
+            if handle.label != "drawer" or handle.attributes:
+                continue
+            x1, y1, x2, y2 = handle.box_xyxy
+            x, y = (x1 + x2) / 2, (y1 + y2) / 2
+            if left <= x <= right and top <= y <= bottom:
+                candidates.append((y, index))
+        if not candidates:
+            continue
+        max_conf = max(out[index].confidence for _, index in candidates)
+        conf_floor = max(0.08, 0.5 * max_conf)
+        strong = [(y, index) for y, index in candidates if out[index].confidence >= conf_floor]
+        if not strong:
+            continue
+        first = min(y for y, _ in strong)
+        for y, index in candidates:
+            handle = out[index]
+            # A pulled drawer projects lower than a closed drawer. Compare the
+            # vertical ranks inside the cabinet, keeping each raw handle score.
+            is_top = (
+                handle.confidence >= conf_floor
+                and y <= first + 0.05 * (bottom - top)
+                and y < top + 0.65 * (bottom - top)
+            )
+            out[index] = replace(
+                handle,
+                label="top drawer" if is_top else "drawer",
+                attributes=("wood", "cabinet"),
+            )
+    return out
+
+
 class Owlv2Detector:
     """Single-pass pinned OWLv2 detector (``transformers>=5.3,<6``; lazy heavy imports).
 
-    Caller may append ``"open <fixture>"`` / ``"closed <fixture>"`` queries when targeting
-    articulated elements; ``DEFAULT_TABLETOP_QUERIES`` lists generic bare nouns only.
+    Explicit caller vocabularies use the processor's standard postprocessing.
     """
 
     def __init__(self, slot: ModelSlotConfig) -> None:
@@ -891,6 +1024,14 @@ class Owlv2Detector:
 
         with self._torch.inference_mode():
             outputs = self.model(**inputs)
+
+        if tuple(query_list) == DEFAULT_TABLETOP_QUERIES:
+            return _tabletop_detections(
+                arr,
+                outputs.logits[0].sigmoid().float().cpu().numpy(),
+                outputs.pred_boxes[0].float().cpu().numpy(),
+                score_threshold,
+            )
 
         target_sizes = self._torch.tensor([[arr.shape[0], arr.shape[1]]], device=self.device)
         results = self.processor.post_process_grounded_object_detection(
@@ -1034,9 +1175,8 @@ class SceneGraphBuilder:
             occluded_regions.append(f"{camera}:invalid_depth_ratio={invalid_ratio:.3f}")
 
         kept = _apply_nms(detections, cfg.nms_iou_threshold)
-        raw_objects: list[
-            tuple[str, float, tuple[float, float, float], SceneObject, list[str]]
-        ] = []
+        # Pass 1: per-detection masks, occlusion flags, and foreground-filtered 3D point clouds.
+        staged: list[dict[str, object]] = []
         for det, base_label, art_state in kept:
             full_mask, eroded_mask = _eroded_region_mask(
                 h, w, det.box_xyxy, det.mask, cfg.erosion_fraction
@@ -1059,8 +1199,9 @@ class SceneGraphBuilder:
             depths = depth_upright[ys, xs]
 
             depth_occluded = False
-            bbox_3d: BoundingBox3D | None = None
-            graspable_width_m: float | None = None
+            in_xs: np.ndarray | None = None
+            in_ys: np.ndarray | None = None
+            pts_base: np.ndarray | None = None
             color_attr: str | None = None
 
             if depths.size > 0:
@@ -1095,15 +1236,186 @@ class SceneGraphBuilder:
                     calib.intrinsic,
                     calib.base_from_camera,
                 )
-                center, extent = aabb_from_points(pts_base, min_extent_m=cfg.min_extent_m)
-                bbox_3d = BoundingBox3D(
-                    center_m=tuple(float(v) for v in center),
-                    extent_m=tuple(float(v) for v in extent),
-                )
-                # Rough single-view AABB proxy only (not exact caliper/rim width per spec §7.3).
-                graspable_width_m = float(min(extent[0], extent[1]))
                 if cfg.extract_color_attributes:
                     color_attr = _classify_rgb_color(rgb_upright[in_ys, in_xs])
+
+            staged.append(
+                {
+                    "det": det,
+                    "base_label": base_label,
+                    "art_state": art_state,
+                    "full_mask": full_mask,
+                    "visible_pixels": visible_pixels,
+                    "border_truncated": border_truncated,
+                    "low_visible": low_visible,
+                    "depth_occluded": depth_occluded,
+                    "in_xs": in_xs,
+                    "in_ys": in_ys,
+                    "pts_base": pts_base,
+                    "color_attr": color_attr,
+                }
+            )
+
+        # Pass 2: assemble 3D AABBs, excluding pixels of strictly higher overlapping foreground
+        # objects from support Z bounds while preserving the full XY footprint.
+        raw_objects: list[
+            tuple[str, float, tuple[float, float, float], SceneObject, list[str]]
+        ] = []
+        for idx_i, entry in enumerate(staged):
+            det = entry["det"]
+            assert isinstance(det, Detection2D)
+            base_label = str(entry["base_label"])
+            art_state = entry["art_state"]
+            assert art_state is None or isinstance(art_state, str)
+            visible_pixels = int(entry["visible_pixels"])  # type: ignore[arg-type]
+            border_truncated = bool(entry["border_truncated"])
+            low_visible = bool(entry["low_visible"])
+            depth_occluded = bool(entry["depth_occluded"])
+            pts_base = entry["pts_base"]
+            in_xs = entry["in_xs"]
+            in_ys = entry["in_ys"]
+            color_attr = entry["color_attr"]
+            assert color_attr is None or isinstance(color_attr, str)
+
+            bbox_3d: BoundingBox3D | None = None
+            graspable_width_m: float | None = None
+            unreliable_parent = False
+            confidence = float(det.confidence)
+
+            if isinstance(pts_base, np.ndarray) and pts_base.size > 0:
+                center, extent = aabb_from_points(pts_base, min_extent_m=cfg.min_extent_m)
+                cx, cy = float(center[0]), float(center[1])
+                ex, ey = float(extent[0]), float(extent[1])
+                cz, ez = float(center[2]), float(extent[2])
+                if isinstance(in_xs, np.ndarray) and isinstance(in_ys, np.ndarray):
+                    keep_z = np.ones(pts_base.shape[0], dtype=bool)
+                    for idx_j, other in enumerate(staged):
+                        if idx_j == idx_i or other["pts_base"] is None:
+                            continue
+                        other_det = other["det"]
+                        assert isinstance(other_det, Detection2D)
+                        if other_det.confidence < 0.10 or bool(other["depth_occluded"]):
+                            continue
+                        other_label = str(other["base_label"])
+                        if other_label == base_label or other_label in (
+                            "table",
+                            "robot arm",
+                            "gripper",
+                        ):
+                            continue
+                        other_mask = other["full_mask"]
+                        assert isinstance(other_mask, np.ndarray)
+                        in_other = other_mask[in_ys, in_xs]
+                        if not np.any(in_other):
+                            continue
+                        out_other = ~in_other
+                        if int(np.count_nonzero(out_other)) < 12:
+                            continue
+                        other_pts = other["pts_base"]
+                        assert isinstance(other_pts, np.ndarray)
+                        # Require 3D XY overlap and higher median Z on the other object so an
+                        # unrelated background object never trims this object's top.
+                        o_lo_xy = np.min(other_pts[:, :2], axis=0)
+                        o_hi_xy = np.max(other_pts[:, :2], axis=0)
+                        if (
+                            o_hi_xy[0] < cx - 0.5 * ex - 0.02
+                            or o_lo_xy[0] > cx + 0.5 * ex + 0.02
+                            or o_hi_xy[1] < cy - 0.5 * ey - 0.02
+                            or o_lo_xy[1] > cy + 0.5 * ey + 0.02
+                        ):
+                            continue
+                        z_in = float(np.median(pts_base[in_other, 2]))
+                        z_out_p90 = float(np.quantile(pts_base[out_other, 2], 0.90))
+                        other_z_med = float(np.median(other_pts[:, 2]))
+                        if z_in > z_out_p90 + 0.010 and other_z_med > z_out_p90 + 0.010:
+                            keep_z &= out_other
+                    z_pts = (
+                        pts_base[keep_z, 2]
+                        if int(np.count_nonzero(keep_z)) >= 12
+                        else pts_base[:, 2]
+                    )
+                    if z_pts.size >= 40:
+                        z_lo = float(np.quantile(z_pts, 0.05))
+                        z_hi = float(np.quantile(z_pts, 0.98))
+                    else:
+                        z_lo = float(np.min(z_pts))
+                        z_hi = float(np.max(z_pts))
+                    if z_hi - z_lo < cfg.min_extent_m:
+                        mid = 0.5 * (z_lo + z_hi)
+                        z_lo = mid - 0.5 * cfg.min_extent_m
+                        z_hi = mid + 0.5 * cfg.min_extent_m
+                    cz = 0.5 * (z_lo + z_hi)
+                    ez = float(z_hi - z_lo)
+
+                # Passive 3D open-drawer cavity inference for handles associated with a cabinet:
+                # a pulled top drawer projects >= 0.125 m from its cabinet centroid in XY and
+                # encloses the visible cabinet-mask points on the handle side of the cabinet.
+                if base_label == "top drawer" and "cabinet" in det.attributes:
+                    hx = 0.5 * (det.box_xyxy[0] + det.box_xyxy[2])
+                    hy = 0.5 * (det.box_xyxy[1] + det.box_xyxy[3])
+                    parent_cab_pts: np.ndarray | None = None
+                    for idx_j, other in enumerate(staged):
+                        if idx_j == idx_i or str(other["base_label"]) != "wooden cabinet":
+                            continue
+                        other_pts = other["pts_base"]
+                        other_det = other["det"]
+                        if not isinstance(other_pts, np.ndarray) or other_pts.size == 0:
+                            continue
+                        assert isinstance(other_det, Detection2D)
+                        c_x1, c_y1, c_x2, c_y2 = other_det.box_xyxy
+                        if c_x1 <= hx <= c_x2 and c_y1 <= hy <= c_y2:
+                            if (
+                                other["border_truncated"]
+                                or other["low_visible"]
+                                or other["depth_occluded"]
+                            ):
+                                continue
+                            parent_cab_pts = other_pts
+                            confidence = min(confidence, other_det.confidence)
+                            break
+                    if parent_cab_pts is None:
+                        unreliable_parent = True
+                    elif not (border_truncated or low_visible or depth_occluded):
+                        cab_center, _ = aabb_from_points(
+                            parent_cab_pts, min_extent_m=cfg.min_extent_m
+                        )
+                        pull_vec = np.array([cx - float(cab_center[0]), cy - float(cab_center[1])])
+                        pull_dist = float(np.linalg.norm(pull_vec))
+                        if pull_dist >= 0.125:
+                            if art_state is None:
+                                art_state = "open"
+                            if art_state == "open":
+                                unit_pull = pull_vec / pull_dist
+                                proj = (parent_cab_pts[:, :2] - cab_center[:2]) @ unit_pull
+                                front_pts = parent_cab_pts[proj >= 0.0]
+                                if front_pts.shape[0] >= 12:
+                                    cavity_pts = np.vstack((front_pts, pts_base))
+                                    cav_c, cav_e = aabb_from_points(
+                                        cavity_pts, min_extent_m=cfg.min_extent_m
+                                    )
+                                    cx, cy, cz = (
+                                        float(cav_c[0]),
+                                        float(cav_c[1]),
+                                        float(cav_c[2]),
+                                    )
+                                    ex, ey, ez = (
+                                        float(cav_e[0]),
+                                        float(cav_e[1]),
+                                        float(cav_e[2]),
+                                    )
+                        elif art_state is None:
+                            art_state = "closed"
+
+                bbox_3d = BoundingBox3D(
+                    center_m=(cx, cy, cz),
+                    extent_m=(ex, ey, ez),
+                )
+                # Solid-body single-view AABB proxy; leave thin-walled rim-grasped containers
+                # None because outer AABB diameter is not rim thickness (spec §7.3).
+                label_words = set(re.findall(r"[a-z]+", base_label.lower()))
+                graspable_width_m = (
+                    None if (label_words & RIM_GRASPED_CONTAINERS) else float(min(ex, ey))
+                )
 
             attributes: list[str] = []
             for attr in det.attributes:
@@ -1115,6 +1427,8 @@ class SceneGraphBuilder:
 
             mass_kg = _compute_observable_mass_kg(bbox_3d, attributes)
             reasons: list[str] = []
+            if unreliable_parent:
+                reasons.append("unreliable_drawer_parent")
             if border_truncated:
                 reasons.append("border_truncated")
             if low_visible:
@@ -1139,11 +1453,127 @@ class SceneGraphBuilder:
                 bbox_3d=bbox_3d,
                 graspable_width_m=graspable_width_m,
                 mass_kg=mass_kg,
-                confidence=float(det.confidence),
+                confidence=confidence,
                 visible_pixels=visible_pixels,
                 occluded=occluded,
             )
-            raw_objects.append((base_label, -float(det.confidence), sort_pos, node, reasons))
+            raw_objects.append((base_label, -confidence, sort_pos, node, reasons))
+
+        # Pass 2b: passive single-view camera-ray amodal support completion. When an elevated
+        # object rests directly on a flat support and occludes the far side of that support along
+        # the camera ray, extend the support's rear XY footprint underneath the resting object
+        # while capping its top Z at the resting object's base.
+        cam_xy = np.asarray(calib.base_from_camera[:2, 3], dtype=np.float64)
+        non_support_labels = {
+            "table",
+            "robot arm",
+            "gripper",
+            "wooden cabinet",
+            "top drawer",
+            "drawer",
+        }
+        localized_nodes = [
+            (i, item[3])
+            for i, item in enumerate(raw_objects)
+            if item[3].bbox_3d is not None and not item[3].occluded
+        ]
+        for idx_sup, sup_node in localized_nodes:
+            if sup_node.label in non_support_labels or sup_node.bbox_3d is None:
+                continue
+            b_c = np.asarray(sup_node.bbox_3d.center_m, dtype=np.float64)
+            b_e = np.asarray(sup_node.bbox_3d.extent_m, dtype=np.float64)
+            b_lo = b_c - 0.5 * b_e
+            b_hi = b_c + 0.5 * b_e
+            new_lo = b_lo.copy()
+            new_hi = b_hi.copy()
+            updated = False
+            for idx_obj, obj_node in localized_nodes:
+                if idx_obj == idx_sup or obj_node.bbox_3d is None:
+                    continue
+                if (
+                    obj_node.label == sup_node.label
+                    or obj_node.label in non_support_labels
+                    or obj_node.confidence < 0.12
+                ):
+                    continue
+                a_c = np.asarray(obj_node.bbox_3d.center_m, dtype=np.float64)
+                a_e = np.asarray(obj_node.bbox_3d.extent_m, dtype=np.float64)
+                a_lo = a_c - 0.5 * a_e
+                a_hi = a_c + 0.5 * a_e
+                # Object must sit strictly elevated above support base, align vertically with
+                # support top, and extend above support top.
+                if not (
+                    a_lo[2] > b_lo[2] + 0.010
+                    and a_hi[2] > b_hi[2] + 0.010
+                    and abs(a_lo[2] - b_hi[2]) <= cfg.support_contact_tol_m
+                ):
+                    continue
+                # Skip if the object is already enclosed by some support underneath it.
+                already_supported = False
+                for idx_other, other_node in localized_nodes:
+                    if idx_other == idx_obj or other_node.bbox_3d is None:
+                        continue
+                    if other_node.label in {"table", "robot arm", "gripper"}:
+                        continue
+                    if (
+                        compute_relation_margin(
+                            obj_node,
+                            other_node,
+                            "on_top_of",
+                            support_contact_tol_m=cfg.support_contact_tol_m,
+                        )
+                        > 0.0
+                    ):
+                        already_supported = True
+                        break
+                if already_supported:
+                    continue
+                if _box_xy_gap(a_lo, a_hi, b_lo, b_hi) > cfg.support_contact_tol_m:
+                    continue
+                ray = a_c[:2] - cam_xy
+                ray_norm = float(np.linalg.norm(ray))
+                if ray_norm < 1e-6:
+                    continue
+                v_hat = ray / ray_norm
+                # Resting object must lie behind the visible front strip of the support along
+                # the camera viewing ray and overlap laterally perpendicular to the ray.
+                if float(np.dot(a_c[:2] - b_c[:2], v_hat)) <= 0.0:
+                    continue
+                perp = np.array([-v_hat[1], v_hat[0]], dtype=np.float64)
+                a_corners = np.array(
+                    [[a_lo[0], a_lo[1]], [a_lo[0], a_hi[1]], [a_hi[0], a_lo[1]], [a_hi[0], a_hi[1]]]
+                )
+                b_corners = np.array(
+                    [[b_lo[0], b_lo[1]], [b_lo[0], b_hi[1]], [b_hi[0], b_lo[1]], [b_hi[0], b_hi[1]]]
+                )
+                a_p = a_corners @ perp
+                b_p = b_corners @ perp
+                overlap = min(float(a_p.max()), float(b_p.max())) - max(
+                    float(a_p.min()), float(b_p.min())
+                )
+                min_span = min(float(a_p.max() - a_p.min()), float(b_p.max() - b_p.min()))
+                if min_span <= 1e-6 or overlap < 0.5 * min_span:
+                    continue
+                new_lo[:2] = np.minimum(new_lo[:2], a_lo[:2])
+                new_hi[:2] = np.maximum(new_hi[:2], a_hi[:2])
+                new_hi[2] = min(new_hi[2], max(float(a_lo[2]), float(new_lo[2]) + cfg.min_extent_m))
+                updated = True
+            if updated:
+                new_c = 0.5 * (new_lo + new_hi)
+                new_e = np.maximum(new_hi - new_lo, cfg.min_extent_m)
+                new_bbox = BoundingBox3D(
+                    center_m=(float(new_c[0]), float(new_c[1]), float(new_c[2])),
+                    extent_m=(float(new_e[0]), float(new_e[1]), float(new_e[2])),
+                )
+                old_lbl, old_neg_conf, pos, _, old_reasons = raw_objects[idx_sup]
+                new_node = sup_node.model_copy(update={"support_bbox_3d": new_bbox})
+                raw_objects[idx_sup] = (
+                    old_lbl,
+                    old_neg_conf,
+                    pos,
+                    new_node,
+                    old_reasons,
+                )
 
         # Assign deterministic unique object IDs grouped by slug.
         raw_objects.sort(key=lambda item: (_slugify_label(item[0]), item[2], item[1]))
@@ -1174,6 +1604,7 @@ __all__ = [
     "BASE_FRAME_ID",
     "DEFAULT_TABLETOP_QUERIES",
     "NOMINAL_MATERIAL_DENSITIES_KG_M3",
+    "RIM_GRASPED_CONTAINERS",
     "Detection2D",
     "DetectorBackend",
     "Owlv2Detector",

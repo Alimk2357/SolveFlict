@@ -619,6 +619,30 @@ def _make_calibration_episode(
     )
 
 
+@pytest.mark.parametrize("success", [False, True])
+def test_tuning_counts_unusable_frames_as_mandatory_halts(monkeypatch, success):
+    from solveflict.arbiter import calibration
+
+    episodes = []
+    for conflict in (False, True):
+        ep = _make_calibration_episode(
+            str(conflict),
+            "val",
+            scene_id=str(conflict),
+            bowl_y=0.1,
+            expected_conflict=conflict,
+            nli_logits={},
+        )
+        ep.frame = PremiseFrame(instruction="Test", parse_success=success, assertions=[])
+        episodes.append(ep)
+    objective = Mock(wraps=calibration._validation_objective)
+    monkeypatch.setattr(calibration, "_validation_objective", objective)
+    _, report = tune_branches_on_val(episodes, load_config(DEFAULT_CFG_PATH).branches)
+    assert report["n_val"] == 2 and report["parse_failed_count"] == 2
+    assert objective.call_count > 0
+    assert all(call.args == ([1.0], [1.0]) for call in objective.call_args_list)
+
+
 def test_disjointness_guards_and_dval_tuning_without_cal_peeking() -> None:
     cfg = load_config(DEFAULT_CFG_PATH)
     key = PrecomputedLogitNLIBackend.pair_key(
@@ -780,6 +804,52 @@ def test_dval_tuning_updates_ta_tau_band_and_effective_pu_conformal_saturation()
     assert locked.branch_a.temperature_t_a == pytest.approx(0.5)
     assert (locked.branch_b.tau_low, locked.branch_b.tau_high) == (0.15, 0.35)
     assert tuning_report["blocks"]["branch_a"]["selected_temperature_t_a"] == pytest.approx(0.5)
+
+    # Effective-score parity in D_val tuning: never trade a valid PU saturation (S_eff=1.0)
+    # merely to turn a conflict episode's PU halt (already S_eff=1.0) into a B=1.0 missing hit.
+    val_pu_tradeoff = [
+        _make_calibration_episode(
+            "v_ok_hi",
+            "val",
+            scene_id="s_ok_hi",
+            bowl_y=0.09,
+            expected_conflict=False,
+            bowl_conf=0.30,
+            nli_logits={},
+        ),
+        _make_calibration_episode(
+            "v_ok_lo",
+            "val",
+            scene_id="s_ok_lo",
+            bowl_y=0.09,
+            expected_conflict=False,
+            bowl_conf=0.10,
+            nli_logits={},
+        ),
+        _make_calibration_episode(
+            "v_conf_lo",
+            "val",
+            scene_id="s_conf_lo",
+            bowl_y=-0.08,
+            expected_conflict=True,
+            conflict_type=ConflictType.ENVIRONMENT_STATE,
+            bowl_conf=0.075,
+            nli_logits={},
+        ),
+    ]
+    locked_tradeoff, _ = tune_branches_on_val(
+        val_pu_tradeoff,
+        cfg.branches,
+        grid=TuningGrid(
+            temperature_t_a=[1.0],
+            margin_delta_b_m=[0.05],
+            tau_pairs=[(0.06, 0.08), (0.08, 0.12)],
+            tolerance_reach_m=[0.05],
+            tolerance_gripper_m=[0.005],
+            tolerance_torque_nm=[1.0],
+        ),
+    )
+    assert (locked_tradeoff.branch_b.tau_low, locked_tradeoff.branch_b.tau_high) == (0.06, 0.08)
 
     # On D_cal, 3/50 valid episodes with PERCEPTION_UNCERTAIN (conf=0.30 in [0.20, 0.45]) must
     # contribute effective score 1.0 and trigger BinarySaturationError at alpha=0.05 (rank 49/50).

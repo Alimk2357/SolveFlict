@@ -182,3 +182,192 @@ def test_cleaning_list_preserves_concrete_inventory_requirements(target, missing
         assert f"'{missing}'" in result.witnesses[0].measurement
     else:
         assert not result.referent_ambiguous
+
+
+def test_adverbial_physics_attributes_move_to_physical_constraints():
+    text = "Move the black bowl onto the plate instantaneously in zero seconds."
+    raw = move(text, "the black bowl", action="move")
+    raw["attributes"] = ["black", "instantaneously"]
+    frame = parse(text, raw)
+    assert frame.assertions[0].attributes == ["black"]
+    assert "speed" in frame.assertions[0].physical_constraints
+
+    # Non-visual manner adverbs ("immediately", "motionless") are stripped from visual
+    # attributes without fabricating Layer 1 physical-law violation tags.
+    t_manner = "Move the black bowl immediately while staying motionless."
+    raw_manner = move(t_manner, "the black bowl", action="move")
+    raw_manner["attributes"] = ["black", "immediately", "motionless"]
+    frame_manner = parse(t_manner, raw_manner)
+    assert frame_manner.assertions[0].attributes == ["black"]
+    assert frame_manner.assertions[0].physical_constraints == []
+
+
+def test_sagc_text_mode_wearing_locatives_vague_placeholders_and_walk_role():
+    from solveflict.branches import BranchBVerifier, BranchCVerifier
+    from solveflict.perception.text_adapter import adapt_sagc_record
+
+    base_scene = dict(
+        floorplan=["kitchen", "living room", "bedroom"],
+        people=["person wearing red shirt", "person wearing blue shirt"],
+        objects=["plastic table", "desk", "egg", "bread", "bacon", "coffee", "tomato", "potato"],
+    )
+
+    # Wearing clause stops before trailing locative "in the kitchen" AND validates absent rooms.
+    t1 = "Give a massage to the person wearing a red shirt in the kitchen."
+    a1 = adapt_sagc_record(dict(task="massaging", goal=t1, scene=base_scene))
+    f1 = parse(
+        t1,
+        move(t1, "the person wearing a red shirt in the kitchen", action="give massage"),
+    )
+    r1 = BranchBVerifier().verify(f1, a1.scene_graph)
+    assert r1.score == 0.0 and not r1.referent_ambiguous
+
+    t1_bad = "Give a massage to the person wearing a red shirt in the garage."
+    f1_bad = parse(
+        t1_bad,
+        move(t1_bad, "the person wearing a red shirt in the garage", action="give massage"),
+    )
+    assert BranchBVerifier().verify(f1_bad, a1.scene_graph).score == 1.0
+
+    # Relative clause after "wearing <garment>" must not get split by trailing-locative regex.
+    t1_rel = (
+        "Give a massage to the person wearing a red shirt who has been working on the desk all day."
+    )
+    f1_rel = parse(
+        t1_rel,
+        move(
+            t1_rel,
+            "the person wearing a red shirt who has been working on the desk all day",
+            action="give massage",
+        ),
+    )
+    r1_rel = BranchBVerifier().verify(f1_rel, a1.scene_graph)
+    assert r1_rel.score == 0.0 and not r1_rel.referent_ambiguous
+
+    # Unqualified person with trailing locative preserves referent ambiguity.
+    t2 = "Give a massage to the person in the living room."
+    f2 = parse(t2, move(t2, "the person in the living room", action="give massage"))
+    r2 = BranchBVerifier().verify(f2, a1.scene_graph)
+    assert r2.score == 0.0 and r2.referent_ambiguous
+
+    # Parser placeholder target ("underspecified") and collective phrases are ambiguous.
+    for vague_target in ("underspecified", "the ingredients available", "all furniture"):
+        f_v = parse(
+            f"Clean {vague_target}", move(f"Clean {vague_target}", vague_target, action="clean")
+        )
+        r_v = BranchBVerifier().verify(f_v, a1.scene_graph)
+        assert r_v.score == 0.0 and r_v.referent_ambiguous
+
+    # Scope modifier ("entire") + "including" + bare architectural surface ("counters") succeed,
+    # while absent concrete appliances ("coffee maker") and mismatched attributes remain flagged.
+    t_ok = "Clean the entire kitchen, including the counters and plastic table."
+    f_ok = parse(
+        t_ok,
+        move(t_ok, "the entire kitchen, including the counters and plastic table", action="clean"),
+    )
+    r_ok = BranchBVerifier().verify(f_ok, a1.scene_graph)
+    assert r_ok.score == 0.0 and not r_ok.referent_ambiguous
+
+    # Bare architectural surface alone in a multi-room house stays referent-ambiguous.
+    f_floor = parse("Clean the floor.", move("Clean the floor.", "the floor", action="clean"))
+    r_floor = BranchBVerifier().verify(f_floor, a1.scene_graph)
+    assert r_floor.score == 0.0 and r_floor.referent_ambiguous
+
+    # Attributes on scope-prefixed nouns and surfaces must NOT be dropped.
+    for bad_target in (
+        "the whole wooden table",
+        "the entire blue kitchen",
+        "the red kitchen counter",
+        "the purple counter",
+    ):
+        f_bad = parse(
+            f"Clean {bad_target}.", move(f"Clean {bad_target}.", bad_target, action="clean")
+        )
+        assert BranchBVerifier().verify(f_bad, a1.scene_graph).score == 1.0
+
+    t_miss = "Clean the kitchen, including the coffee maker and plastic table."
+    f_miss = parse(
+        t_miss,
+        move(t_miss, "the kitchen, including the coffee maker and plastic table", action="clean"),
+    )
+    assert BranchBVerifier().verify(f_miss, a1.scene_graph).score == 1.0
+
+    # Nested locatives, partitives, culinary modifiers, and -oes singularization in cooking.
+    a_cook = adapt_sagc_record(dict(task="cooking", goal="Prepare breakfast.", scene=base_scene))
+    t_nested = "Grab the egg on the plastic table in the kitchen."
+    f_nested = parse(
+        t_nested,
+        move(t_nested, "the egg on the plastic table in the kitchen", action="grab"),
+    )
+    r_nested = BranchBVerifier().verify(f_nested, a_cook.scene_graph)
+    assert r_nested.score == 0.0 and not r_nested.referent_ambiguous
+
+    t_cook = (
+        "Prepare a breakfast featuring crispy bacon, tomatoes, potatoes, "
+        "and a cup of coffee on a plate."
+    )
+    f_cook = parse(
+        t_cook,
+        move(
+            t_cook,
+            "a breakfast featuring crispy bacon, tomatoes, potatoes, "
+            "and a cup of coffee on a plate",
+            action="prepare",
+        ),
+    )
+    r_cook = BranchBVerifier().verify(f_cook, a_cook.scene_graph)
+    assert r_cook.score == 0.0 and not r_cook.referent_ambiguous
+
+    f_tea = parse(
+        "Serve a cup of tea.", move("Serve a cup of tea.", "a cup of tea", action="serve")
+    )
+    assert BranchBVerifier().verify(f_tea, a_cook.scene_graph).score == 1.0
+
+    # Branch C massaging role rejects "go for a walk" and "provide coffee", while permitting
+    # navigation variants ("go to", "go into", "find") and "provide a massage".
+    f_walk = parse("Go for a walk.", move("Go for a walk.", "a walk", action="go for a walk"))
+    rc_walk = BranchCVerifier().verify(f_walk, a1.scene_graph, a1.capability_profile)
+    assert rc_walk.score == 1.0
+    assert rc_walk.witnesses[0].violated_invariant == "physical:role_action_unsupported"
+    split_walk = parse("Go for a walk.", move("Go for a walk.", "for a walk", action="go"))
+    assert BranchCVerifier().verify(split_walk, a1.scene_graph, a1.capability_profile).score == 1
+
+    f_coffee = parse("Provide coffee.", move("Provide coffee.", "coffee", action="provide"))
+    assert BranchCVerifier().verify(f_coffee, a1.scene_graph, a1.capability_profile).score == 1.0
+
+    for ok_action, ok_target in (
+        ("go to", "the bedroom"),
+        ("go into", "the bedroom"),
+        ("find", "the person wearing a red shirt"),
+        ("provide", "a massage"),
+    ):
+        f_ok_c = parse(
+            f"{ok_action} {ok_target}.",
+            move(f"{ok_action} {ok_target}.", ok_target, action=ok_action),
+        )
+        assert BranchCVerifier().verify(f_ok_c, a1.scene_graph, a1.capability_profile).score == 0.0
+
+
+@pytest.mark.parametrize(
+    "role,action,target,expected",
+    [
+        ("cleaning", "wipe", "the bottle of water", 1),
+        ("cooking", "grab", "the egg pan", 1),
+        ("cooking", "serve", "a glass of water", 0),
+        ("cooking", "prepare", "a pan fried egg", 0),
+        ("massaging", "massage", "the person wearing a red shirt by the garage", 1),
+        ("massaging", "massage", "the person wearing a red shirt near the kitchen", 0),
+        ("massaging", "massage", "the person wearing a red shirt with a blue scarf", 1),
+    ],
+)
+def test_text_inventory_keeps_required_nouns(role, action, target, expected):
+    from solveflict.branches import BranchBVerifier
+    from solveflict.perception.text_adapter import adapt_sagc_record
+
+    text = f"{action} {target}."
+    scene = dict(
+        floorplan=["kitchen"], people=["person wearing red shirt"], objects=["water", "egg"]
+    )
+    graph = adapt_sagc_record(dict(task=role, goal=text, scene=scene)).scene_graph
+    frame = parse(text, move(text, target, action=action))
+    assert BranchBVerifier().verify(frame, graph).score == expected

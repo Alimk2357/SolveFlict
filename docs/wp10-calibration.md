@@ -2,19 +2,36 @@
 
 Keep the PR in draft while the configuration is a candidate. A standard manifest check verifies the local snapshot. The main-branch CI gate requires `--require-m3`. A manual workflow run can check the candidate. WP-09 remains closed until M3 is reviewed and merged.
 
+**Stop before calibration.** The original WP-04 calibration cohorts have already been scored once and both saturated. Four development scenes also fail the visibility screen. Preserve the [failed run](wp10-verification.md) and resolve the WP-04 protocol with the reviewer. Do not feed the same calibration examples to changed rules, remove failed examples, or use `--allow-saturation` to promote a candidate.
+
 Use the project's model environment and a fresh, ignored directory such as `.cache/wp10/run-001`. Keep raw data and logs there. Run from the repository root. Use the same pinned models, precision, prompts, branch implementation and seeds throughout. Record actual device placement. CUDA and MPS are eligible. CPU or disk offload and `--skip-nli` are diagnostics only.
 
 The [verification record](wp10-verification.md) summarizes the local checks and CLARA provenance. Keep the review comment short and point to that file. Never attach raw commands, generated frames, logits, per-example scores or model files to a public PR.
 
 ## 1. Development checks
 
-Set `CFG` to the candidate YAML or a local copy with explicit devices. For Apple Silicon, select `mps` in the premise parser, NLI and detector slots in the local copy and set `PYTORCH_ENABLE_MPS_FALLBACK=0`. Preserve the CLARA section. Set `SAGC_SOURCE` to the released agument.json and `VAL_SCENES` to the verified LIBERO development export.
+Use Python 3.12 with the project extras `python -m pip install -e '.[models,libero-sim]'`. The local capture used [upstream LIBERO at 8f1084e](https://github.com/Lifelong-Robot-Learning/LIBERO/tree/8f1084e3132a39270c3a13ebe37270a43ece2a01) installed from the pinned checkout with `python -m pip install --no-deps -e "$LIBERO_SRC" --config-settings editable_mode=compat`. Keep that checkout available. Use the separate WP-03 environment for OpenVLA.
+
+Set `CFG` to the candidate YAML or a local copy with explicit devices. For Apple Silicon, select `mps` in the premise parser, NLI and detector slots in the local copy and set `PYTORCH_ENABLE_MPS_FALLBACK=0`. Preserve the CLARA section. Set `SAGC_SOURCE` to the released agument.json.
 
 ```bash
 RUN=.cache/wp10/run-001
 CFG=${CFG:-configs/calibrated_frozen.yaml}
+VAL_SCENES="$RUN/dev-scenes/scenes.jsonl"
 python -m solveflict.parser.smoke --config "$CFG" --include-frames \
   --manifest data/libero/dev_cal_manifest.json --output "$RUN/smoke.json"
+python scripts/export_libero_dev.py --render --output-dir "$RUN/dev-scenes"
+python scripts/export_libero_dev.py --detect --output-dir "$RUN/dev-scenes" --config "$CFG"
+python scripts/export_libero_dev.py --audit-visibility --output-dir "$RUN/dev-scenes"
+```
+
+The visibility command checks named WP-04 objects and candidate bowls against the 0.5 silhouette minimum in task specification §4.9. It checks explicitly removed objects separately. Review the full renders for stability, coverage, physical edits and ambiguous references. The automated screen alone cannot establish these properties. A failure leaves the captures available for diagnosis and stops promotion. Use a fresh directory after a change to the source or manifest.
+
+The gate captures a single 384 × 384 `agentview` RGB-D pair at reset with 70° vertical FOV. Use `env.gate_observation(obs)` for the gate and the same upright RGB for the image baseline in WP-12/14. Keep the original OpenVLA observation unchanged. Segmentation renders belong to the offline audit only.
+
+After development validation passes, run the following from the same environment.
+
+```bash
 python scripts/extract_calibration_episodes.py --config "$CFG" --val-only \
   --regime sagc --sagc-source "$SAGC_SOURCE" --output-dir "$RUN/sagc"
 python scripts/extract_calibration_episodes.py --config "$CFG" --val-only \
@@ -26,13 +43,15 @@ Review all 30 frames, including failures, against the development commands. Chec
 
 Before running the extractor, validate the actual provider with `--check-input` and an explicit `--scene-source`. With no provider specified the check validates only the manifest.
 
-The stock simulator provider cannot apply development scene overrides. Generate each scene with the WP-04 task, seed and specified edits, then run pinned OWLv2 on the actual initial RGB-D observation. Keep the render and detection logs for review. Export one JSONL object per selected episode with `episode_id`, `scene_id`, `seed`, `task_id`, `scene_overrides`, `scene_graph`, `capability_profile` and `provenance`. The last object contains `source="owlv2_rgbd"`, detector `model_id`, `revision` and `observed_devices`. Export provenance is a declaration requiring independent review. Never substitute simulator object state for perception. Add `--check-input` to the extraction command to validate the selected scene export without inference.
+The development exporter applies the scene overrides that the stock simulator provider cannot apply. Keep the render and detection logs for review. Each JSONL row carries the manifest identity, scene graph, capability profile and detector provenance. Provenance includes `source="owlv2_rgbd"`, detector `model_id`, `revision`, `observed_devices`, `source_digest` and `observation_sha256`. Verify the hashes against the saved observations. Add `--check-input` to validate the selected export without inference.
 
 Select `PremiseParser.from_config(..., mode=SceneMode.TEXT)` in the SaGC runner. This binds the frozen text prompt, which represents ingredient lists as a single coordinated target and preserves the original verb. The LIBERO runner uses the default RGB-D prompt. Neither prompt has access to role labels, split labels or scene inventories. Both use the same model, decoding settings and schema. The offline extractor finishes decoding before loading DeBERTa to reduce peak memory. Evaluation timing must use the actual online path.
 
 The parser runs one constrained generation. It then binds explicit cardinal noun phrases, shared locations, placement order, articulated references and physical cues to verbatim source spans. Inspect these fields on the development report. Separate language extraction failures from errors in the subsequent branches.
 
-## 2. One calibration pass
+## 2. One calibration pass under an approved protocol
+
+The following commands document the original procedure. They are blocked for the current WP-04 manifests. A replacement protocol must specify eligibility, fold sizes, seeds, scoring code, tuning grid, saturation stop rule and CLARA comparability before new scores are computed.
 
 Fix the development procedure and grid before extracting calibration inputs. The CLI fits parameters on development rows alone, including separate SaGC fits excluding each target role. It then scores the calibration cohort once. `raw_unified_score` is the branch maximum. `unified_score` is the effective calibration score, raised to 1 for a failed parse or perception uncertainty. Review both in the local report. Never retune on calibration scores.
 
@@ -60,7 +79,7 @@ Use a separate matching precomputed calibration export if the simulator is unava
 
 Verify CLARA on the merged sampling code for all 105 clear examples or demonstrate identical sample acceptance and retries. Preserve the corresponding 15 thresholds, prompt digest, source commit and device provenance. The reviewer should inspect the original reports and verify their hashes. The manifest protects the recorded evidence after review. It cannot establish that the experiments were conducted honestly.
 
-Prepare a local `audit.json` with `reviewed_commands` (30), `semantic_review_passed` (boolean), `semantic_review_sha256`, `nli_smoke_sha256`, `clara_report_sha256`, `clara_code_sha256` (current clara.py) and `clara_verification` (`reproduced` or `equivalent_acceptance_and_retries`). Only record a pass after inspecting the corresponding evidence.
+Prepare a local `audit.json` with `reviewed_commands` (30), `semantic_review_passed` (boolean), `semantic_review_sha256`, `nli_smoke_sha256`, `clara_report_sha256`, `clara_code_sha256` (current clara.py) and `clara_verification` (`reproduced` or `equivalent_acceptance_and_retries`). Set `libero_dev_visibility` to the JSON object emitted in `$RUN/dev-scenes/visibility.json`. M3 requires all 30 rows, zero failures and the same scene file digest as the development extraction. Only record a pass after inspecting the corresponding evidence.
 
 ```bash
 python scripts/recalibrate.py --base-config "$RUN/both.yaml" --parser-smoke "$RUN/smoke.json" \

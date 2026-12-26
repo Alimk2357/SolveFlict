@@ -262,6 +262,14 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
                 _digest(report["summary_sha256"])
                 _check_extraction(cfg, regime, split, report, root)
     audit = meta["m3_audit"]
+    visibility = audit["libero_dev_visibility"]
+    _require(
+        visibility["reviewed"] == 30
+        and visibility["failed"] == 0
+        and visibility["precomputed_sha256"]
+        == meta[LIBERO]["extraction"]["val"]["precomputed_sha256"],
+        "Missing, failed or mismatched LIBERO development visibility screen.",
+    )
     smoke = audit["parser_smoke"]
     _require(
         smoke["samples"] == 30

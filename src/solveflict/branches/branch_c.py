@@ -32,7 +32,7 @@ from solveflict.branches._common import (
 )
 from solveflict.branches._spatial import narrow_by_initial
 from solveflict.config import BranchCConfig
-from solveflict.perception.scene_graph import PerceptionConfig
+from solveflict.perception.scene_graph import RIM_GRASPED_CONTAINERS, PerceptionConfig
 from solveflict.schemas import (
     BranchId,
     BranchScore,
@@ -104,7 +104,26 @@ _ROLE_PRIMITIVE_VERBS: Mapping[str, frozenset[str]] = {
         {"clean", "tidy", "sweep", "vacuum", "wash", "scrub", "mop", "clear", "sanitize"}
     ),
     "wipe": frozenset({"wipe", "dust", "polish", "dry"}),
-    "go to": frozenset({"go to", "go", "move to", "approach", "navigate", "walk to", "visit"}),
+    "go to": frozenset(
+        {
+            "go to",
+            "go into",
+            "go inside",
+            "go over to",
+            "go near",
+            "go toward",
+            "go towards",
+            "move to",
+            "head to",
+            "come to",
+            "approach",
+            "navigate",
+            "walk to",
+            "visit",
+            "find",
+            "locate",
+        }
+    ),
     "give massage": frozenset({"give massage", "massage", "rub", "knead", "soothe", "relax"}),
 }
 
@@ -304,12 +323,28 @@ def _action_supported_by_role(
         return False
     if " ".join(words) in allowed_verbs:
         return True
+    if words == ["go"] and "go to" in allowed_verbs:
+        return not re.match(r"^for\b", (target_object or "").strip(), re.IGNORECASE)
     if words[0] in allowed_verbs:
         return True
     if len(words) >= 2 and " ".join(words[:2]) in allowed_verbs:
         return True
+    if len(words) >= 3 and " ".join(words[:3]) in allowed_verbs:
+        return True
     if "give massage" in allowed_verbs:
-        if words[0] in {"give", "want", "wants", "need", "needs"}:
+        if words[0] in {
+            "give",
+            "provide",
+            "offer",
+            "want",
+            "wants",
+            "need",
+            "needs",
+            "require",
+            "requires",
+            "request",
+            "requests",
+        }:
             if "massage" in words:
                 return True
             if target_object is not None:
@@ -762,17 +797,26 @@ class BranchCVerifier:
             checks = [reach]
             span = capability.gripper_span_max_m
             if span is not None:
-                width = obj.graspable_width_m or min(obj.bbox_3d.extent_m[:2])
-                score = exceedance_to_score(width, span, cfg.tolerance_gripper_m)
-                checks.append(
-                    _Demand(
-                        score,
-                        "gripper_span",
-                        f"width={width:.3f} m vs w_max={span:.3f} m "
-                        f"(tol={cfg.tolerance_gripper_m:.3f} m, u_span={score:.3f})",
-                        cited,
+                # Per spec §7.3, thin-walled open containers are grasped by rim thickness,
+                # not outer AABB diameter, unless an explicit caliper width is provided.
+                label_tokens = set(re.findall(r"[a-z]+", obj.label.lower()))
+                if obj.graspable_width_m is not None:
+                    width: float | None = obj.graspable_width_m
+                elif label_tokens & RIM_GRASPED_CONTAINERS:
+                    width = None
+                else:
+                    width = min(obj.bbox_3d.extent_m[:2])
+                if width is not None:
+                    score = exceedance_to_score(width, span, cfg.tolerance_gripper_m)
+                    checks.append(
+                        _Demand(
+                            score,
+                            "gripper_span",
+                            f"width={width:.3f} m vs w_max={span:.3f} m "
+                            f"(tol={cfg.tolerance_gripper_m:.3f} m, u_span={score:.3f})",
+                            cited,
+                        )
                     )
-                )
             if obj.mass_kg is not None:
                 mass = obj.mass_kg
                 radius = float(np.hypot(center[0] - origin[0], center[1] - origin[1]))

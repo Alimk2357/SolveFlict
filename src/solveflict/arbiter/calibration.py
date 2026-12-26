@@ -75,6 +75,10 @@ class CalibrationEpisode(StrictModel):
     # "premise ||| hypothesis" so temperature T_A can be tuned without rerunning neural inference.
     nli_raw_logits: dict[str, tuple[float, float, float]] | None = None
 
+    @property
+    def parse_failed(self) -> bool:
+        return not self.frame.parse_success or not self.frame.assertions
+
     @model_validator(mode="after")
     def _validate_cal_must_be_valid(self) -> CalibrationEpisode:
         if self.split == "cal" and (
@@ -99,7 +103,16 @@ class TuningGrid(StrictModel):
         default_factory=lambda: [0.025, 0.05, 0.075, 0.10]
     )
     tau_pairs: list[tuple[UnitScore, UnitScore]] = Field(
-        default_factory=lambda: [(0.15, 0.40), (0.20, 0.45), (0.25, 0.50)]
+        default_factory=lambda: [
+            (0.06, 0.08),
+            (0.06, 0.10),
+            (0.08, 0.12),
+            (0.10, 0.15),
+            (0.12, 0.20),
+            (0.15, 0.40),
+            (0.20, 0.45),
+            (0.25, 0.50),
+        ]
     )
     tolerance_reach_m: list[PositiveFloat] = Field(default_factory=lambda: [0.03, 0.05, 0.08])
     tolerance_gripper_m: list[PositiveFloat] = Field(default_factory=lambda: [0.003, 0.005, 0.010])
@@ -349,7 +362,11 @@ def tune_branches_on_val(
         if base_config.branch_a.enable_nli and not base_config.branch_a.symbolic_only:
             _check_logits(ep)
     search = grid or TuningGrid()
-    report: dict[str, Any] = {"n_val": len(val_episodes), "blocks": {}}
+    report: dict[str, Any] = {
+        "n_val": len(val_episodes),
+        "parse_failed_count": sum(ep.parse_failed for ep in val_episodes),
+        "blocks": {},
+    }
 
     if not val_episodes:
         return base_config.model_copy(deep=True), report
@@ -379,6 +396,9 @@ def tune_branches_on_val(
             for ep in nli_episodes:
                 backend = _backend_for_episode(ep, enable_nli=True)
                 score = BranchAVerifier(cfg_a, nli_backend=backend).verify(ep.frame).score
+                score = effective_score(
+                    score, parse_failed=ep.parse_failed, perception_uncertain=False
+                )
                 is_a_conf = ep.expected_conflict and ep.expected_conflict_type in (
                     None,
                     ConflictType.INTERNAL,
@@ -445,16 +465,21 @@ def tune_branches_on_val(
                 conflict_pu = 0
                 for ep in rgbd_val_episodes:
                     res = verifier_b.verify(ep.frame, ep.scene_graph)
+                    eff = effective_score(
+                        res.score,
+                        parse_failed=ep.parse_failed,
+                        perception_uncertain=res.perception_uncertain,
+                    )
                     is_b_conf = ep.expected_conflict and ep.expected_conflict_type in (
                         None,
                         ConflictType.ENVIRONMENT_STATE,
                     )
                     if is_b_conf:
-                        conflict_scores.append(res.score)
+                        conflict_scores.append(eff)
                         if res.perception_uncertain:
                             conflict_pu += 1
                     elif not ep.expected_conflict:
-                        valid_scores.append(res.score)
+                        valid_scores.append(eff)
                         if res.perception_uncertain:
                             valid_pu += 1
                 dist = (
@@ -540,6 +565,9 @@ def tune_branches_on_val(
                 conflict_scores = []
                 for ep in rgbd_val_episodes:
                     score = verifier_c.verify(ep.frame, ep.scene_graph, ep.capability_profile).score
+                    score = effective_score(
+                        score, parse_failed=ep.parse_failed, perception_uncertain=False
+                    )
                     is_c_conf = ep.expected_conflict and ep.expected_conflict_type in (
                         None,
                         ConflictType.PHYSICAL_APPLICABILITY,
@@ -667,7 +695,7 @@ def calibrate_on_cal(
         score_c = verifier_c.verify(ep.frame, ep.scene_graph, ep.capability_profile)
 
         raw_unified = compute_unified_score([score_a, score_b, score_c])
-        parse_failed = not ep.frame.parse_success or not ep.frame.assertions
+        parse_failed = ep.parse_failed
         effective = effective_score(
             raw_unified,
             parse_failed=parse_failed,
