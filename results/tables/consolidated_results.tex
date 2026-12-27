@@ -18,7 +18,7 @@ Direct-Prompting Qwen3.5-4B & 0.600--0.612 & 0.696--0.712 & 58.7--60.0\% & 1384 
 
 \begin{table*}[t]
 \centering
-\caption{Consolidated RQ2/RQ3 Results: LIBERO-Spatial ($n=100$, $60$ Pairs; WP-14 OpenVLA/Direct-Prompting Slots Marked \tbdcell{})}
+\caption{Consolidated RQ2/RQ3 Results: LIBERO-Spatial ($n=100$, $60$ Pairs; Live Closed-Loop WP-14 Top Block, Matched Colab RQ2 Ablations Bottom Block)}
 \label{tab:consolidated_rq2_rq3}
 \footnotesize
 \setlength{\tabcolsep}{3.5pt}
@@ -26,36 +26,40 @@ Direct-Prompting Qwen3.5-4B & 0.600--0.612 & 0.696--0.712 & 58.7--60.0\% & 1384 
 \toprule
 \textbf{System / Variant} & \textbf{5-Cls F1} & \textbf{AUROC} & \textbf{Valid FRR} & \textbf{Split-2 FCR} & \textbf{Valid Succ.} & \textbf{ADR$_{t=0}$} & \textbf{PVR} & \textbf{Pair Flip} \\
 \midrule
-Ungated OpenVLA-7B & --- & --- & 0/20 & 0/20 & \tbdcell{} & \tbdcell{} & \tbdcell{} & 0/60 \\
-Direct-Prompting (True RGB) & \tbdcell{} & --- & \tbdcell{} & \tbdcell{} & \tbdcell{} & \tbdcell{} & \tbdcell{} & \tbdcell{} \\
-Direct-Prompting (Random Image) & \tbdcell{} & --- & \tbdcell{} & \tbdcell{} & --- & \tbdcell{} & --- & \tbdcell{} \\
-Direct-Prompting (Text-Only) & \tbdcell{} & --- & \tbdcell{} & \tbdcell{} & --- & \tbdcell{} & --- & \tbdcell{} \\
+Ungated OpenVLA-7B (WP-14) & --- & --- & 0/20 & 0/20 & 0/20 & 60/60 & 60/60 & 0/60 (dec.) \\
+Direct-Prompting True RGB (WP-14) & 0.347 & --- & 3/20 & 7/20 & 0/20 & 22/60 & 22/60 & 31/60 (dec.) \\
+Direct-Prompting Random Img.\ (WP-14) & 0.320 & --- & 4/20 & 10/20 & --- & 25/60 & --- & 24/60 (dec.) \\
+Direct-Prompting Text-Only (WP-14) & 0.352 & --- & 2/20 & 1/20 & --- & 32/60 & --- & 23/60 (dec.) \\
+\textbf{SolveFlict $\alpha=0.10$ live (WP-14)} & 0.377 & 0.664 & 16/20 & 7/20 & 0/20 & 0/60 & 0/60 & 12/7 \\
+SolveFlict $\alpha=0.05$ sat.\ (WP-14) & 0.174 & --- & 1/20 & 1/20 & 0/20 & 42/60 & 42/60 & 15/0 \\
 \midrule
-Full ($\alpha$=0.10) & 0.344 & 0.664 & 15/20 & 7/20 & \tbdcell{} & \tbdcell{} & \tbdcell{} & 9/60 \\
-No Uncert. Band & 0.356 & 0.738 & 15/20 & 7/20 & --- & --- & --- & 9/60 \\
-No NLI & 0.331 & 0.632 & 10/20 & 6/20 & --- & --- & --- & 10/60 \\
-Pure Symbolic & 0.343 & 0.714 & 10/20 & 6/20 & --- & --- & --- & 11/60 \\
-Empirical p80 & 0.347 & 0.664 & 17/20 & 7/20 & --- & --- & --- & 5/60 \\
-Sat. $\alpha$=0.05* & 0.146 & 0.664 & 2/20 & 0/20 & --- & --- & --- & 0/60 \\
+Full ($\alpha$=0.10) (WP-15) & 0.344 & 0.664 & 15/20 & 7/20 & 0/20 & 0/60 & 0/60 & 9/60 \\
+No Uncert. Band (WP-15) & 0.356 & 0.738 & 15/20 & 7/20 & --- & --- & --- & 9/60 \\
+No NLI (WP-15) & 0.331 & 0.632 & 10/20 & 6/20 & --- & --- & --- & 10/60 \\
+Pure Symbolic (WP-15) & 0.343 & 0.714 & 10/20 & 6/20 & --- & --- & --- & 11/60 \\
+Empirical p80 (WP-15) & 0.347 & 0.664 & 17/20 & 7/20 & --- & --- & --- & 5/60 \\
+Sat. $\alpha$=0.05* (WP-15) & 0.146 & 0.664 & 2/20 & 0/20 & --- & --- & --- & 0/60 \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
 \begin{table}[t]
 \centering
-\caption{Consolidated RQ4 Explanation Faithfulness and Latency ($n=79$ Halted Held-Out Episodes)}
+\caption{Consolidated RQ4 Explanation Faithfulness and Latency (WP-15 $n=79$ Paired \& WP-14 Live $n=80$ vs.\ $48$ Direct)}
 \label{tab:consolidated_rq4}
 \footnotesize
 \setlength{\tabcolsep}{4pt}
 \begin{tabular}{@{}lcc@{}}
 \toprule
-\textbf{Metric} & \textbf{Witness-Cond.} & \textbf{Unconstrained} \\
+\textbf{Metric} & \textbf{Witness-Cond.} & \textbf{Unconstrained / Direct} \\
 \midrule
-All Witness Slots Exact & 79/79 (100.0\%) & --- \\
-PU Zero-Entity Compliance & 79/79 (100.0\%) & 12/17 clean PU \
-Causal Misattribution Rate & 0/79 (0.0\%) & 18/79 (22.8\%) \
-ROUGE-L vs.\ Witness Ref.\ (med.) & 0.368 & 0.127 \
-Decoding Latency med.\ / p95 (ms) & 6900 / 9521 & 5312 / 7898 \
+WP-15 All Witness Slots Exact & 79/79 (100.0\%) & --- \\
+WP-15 PU Zero-Entity Compliance & 79/79 (100.0\%) & 12/17 clean PU \
+WP-15 Causal Misattribution & 0/79 (0.0\%) & 18/79 (22.8\%) \
+WP-15 ROUGE-L Witness Ref.\ (med.) & 0.368 & 0.127 \
+WP-15 Decoding med.\ / p95 (ms) & 6900 / 9521 & 5312 / 7898 \
+Live WP-14 Grounded Slots & 80/80 (100.0\%) & 0/48 citations \\
+Live WP-14 Latency med.\ / p95 (ms) & 3668 / 4779 & 1185 / 3363 (joint) \\
 \bottomrule
 \end{tabular}
 \end{table}

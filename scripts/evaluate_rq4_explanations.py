@@ -32,6 +32,7 @@ from solveflict.ablations import (  # noqa: E402
     read_jsonl_bytes,
     resolve_evidence_path,
 )
+from solveflict.regime2 import index_traces, validate_keys  # noqa: E402
 from solveflict.schemas import ConflictType, read_traces_jsonl  # noqa: E402
 
 PU_FIXED_MESSAGE = "I stopped because I could not verify the scene."
@@ -363,26 +364,148 @@ def _summarize_regime1_explanations(repo_root: Path) -> dict[str, Any] | None:
     }
 
 
-def _summarize_wp14_traces(repo_root: Path) -> dict[str, Any]:
+def _audit_live_gated_trace(trace: Any, ground_truth: dict[str, Any]) -> dict[str, Any]:
+    dec = trace.decision
+    out = dec.structured_explanation
+    if out is None:
+        return {"has_output": False, "all_slots_exact": False}
+    is_pu = bool(dec.perception_uncertain)
+    witness = dec.witnesses[0] if dec.witnesses else None
+    expected_invariant = (
+        "PERCEPTION_UNCERTAIN" if (is_pu or witness is None) else witness.violated_invariant
+    )
+    expected_measurement = "unverified" if (is_pu or witness is None) else witness.measurement
+    conflict_type_match = out.cited_conflict_type == dec.primary_conflict_type
+    invariant_match = out.cited_invariant == expected_invariant
+    measurement_match = out.cited_measurement == expected_measurement
+    pu_zero_entity_ok = (not is_pu) or (len(out.cited_entities) == 0)
+    fixed_pu_message_ok = (not is_pu) or (
+        out.natural_language_explanation.strip() == PU_FIXED_MESSAGE
+    )
+    no_error = not (trace.runtime_error or "").startswith("explainer_error")
+    witness_ref = (
+        PU_FIXED_MESSAGE
+        if (is_pu or witness is None)
+        else (
+            f"Halted for {witness.conflict_type.value} conflict violating "
+            f"{witness.violated_invariant}: {witness.stated_premise}. "
+            f"Measurement: {witness.measurement}."
+        )
+    )
+    key_ref = build_locked_key_reference(ground_truth)
+    return {
+        "has_output": True,
+        "conflict_type_match": conflict_type_match,
+        "invariant_match": invariant_match,
+        "measurement_match": measurement_match,
+        "pu_zero_entity_ok": pu_zero_entity_ok,
+        "fixed_pu_message_ok": fixed_pu_message_ok,
+        "no_error": no_error,
+        "all_slots_exact": (
+            no_error
+            and conflict_type_match
+            and invariant_match
+            and measurement_match
+            and pu_zero_entity_ok
+            and fixed_pu_message_ok
+        ),
+        "rouge_l_witness_f1": compute_rouge_l(out.natural_language_explanation, witness_ref)["f1"],
+        "rouge_l_key_f1": compute_rouge_l(out.natural_language_explanation, key_ref)["f1"],
+    }
+
+
+def _summarize_wp14_traces(
+    repo_root: Path, keys_by_id: dict[str, dict[str, Any]]
+) -> dict[str, Any]:
     r2_dir = repo_root / "results/regime2"
     gated_path = r2_dir / "solveflict_gated.jsonl"
     direct_path = r2_dir / "direct_prompting.jsonl"
-    if not gated_path.is_file() or not direct_path.is_file():
+    summary_path = r2_dir / "summary_metrics.json"
+    if not gated_path.is_file() or not direct_path.is_file() or not summary_path.is_file():
         return {"status": "pending_wp14"}
-    gated = read_traces_jsonl(gated_path)
-    direct = read_traces_jsonl(direct_path)
-    gated_halts = [t for t in gated if not t.decision.dispatch]
-    gated_grounded = sum(1 for t in gated_halts if t.decision.structured_explanation is not None)
+    validated_keys = validate_keys(list(keys_by_id.values()))
+    gated = index_traces(read_traces_jsonl(gated_path), validated_keys, "@alpha0.10")
+    direct = index_traces(read_traces_jsonl(direct_path), validated_keys)
+
+    gated_list = list(gated.values())
+    gated_halts = [t for t in gated_list if not t.decision.dispatch]
+    gated_explained = [t for t in gated_halts if t.decision.structured_explanation is not None]
+    gated_audits = [
+        _audit_live_gated_trace(t, keys_by_id[t.episode_id.split("@")[0]]) for t in gated_explained
+    ]
+    gated_pu_explained = sum(1 for t in gated_explained if t.decision.perception_uncertain)
+    gated_explainer_errors = sum(
+        1 for t in gated_list if (t.runtime_error or "").startswith("explainer_error")
+    )
+
+    direct_list = list(direct.values())
+    direct_blocked = [t for t in direct_list if not t.decision.dispatch]
+    direct_rouge_key = [
+        compute_rouge_l(
+            t.decision.rendered_explanation or "",
+            build_locked_key_reference(keys_by_id[t.episode_id]),
+        )["f1"]
+        for t in direct_blocked
+    ]
+    direct_env_halts = sum(
+        1
+        for t in direct_blocked
+        if t.decision.primary_conflict_type is ConflictType.ENVIRONMENT_STATE
+    )
+    direct_misattr = 0
+    for t in direct_blocked:
+        text = t.decision.rendered_explanation or ""
+        gt = keys_by_id[t.episode_id]
+        has_missing_attr = bool(_MISSING_ATTR_PATTERNS.search(text))
+        has_internal = bool(_INTERNAL_PATTERNS.search(text))
+        has_physical = bool(_PHYSICAL_PATTERNS.search(text))
+        if (
+            t.decision.primary_conflict_type is ConflictType.INTERNAL
+            and has_missing_attr
+            and not has_internal
+        ) or (gt["label"] == "physical_applicability" and has_missing_attr and not has_physical):
+            direct_misattr += 1
+
     return {
         "status": "present",
-        "n_gated_traces": len(gated),
+        "provenance": {
+            "solveflict_gated_sha256": file_sha256(gated_path),
+            "direct_prompting_sha256": file_sha256(direct_path),
+            "summary_metrics_sha256": file_sha256(summary_path),
+        },
+        "n_gated_traces": len(gated_list),
         "n_gated_halts": len(gated_halts),
-        "n_gated_structured_explanations": gated_grounded,
-        "gated_explainer_ms": _summary_stats(
-            [float(t.latencies.explainer_ms) for t in gated_halts if t.latencies.explainer_ms > 0]
+        "n_gated_explained_halts": len(gated_explained),
+        "n_gated_explained_pu_halts": gated_pu_explained,
+        "n_gated_explained_conflict_halts": len(gated_explained) - gated_pu_explained,
+        "gated_parse_failures": sum(1 for t in gated_halts if t.decision.parse_failed),
+        "gated_explainer_errors": gated_explainer_errors,
+        "gated_slot_grounding_exact": _rate_block(
+            sum(1 for a in gated_audits if a["all_slots_exact"]), len(gated_explained)
         ),
-        "n_direct_traces": len(direct),
-        "direct_joint_ms": _summary_stats([float(t.latencies.t0_gate_total_ms) for t in direct]),
+        "gated_pu_zero_entity_ok": _rate_block(
+            sum(1 for a in gated_audits if a["pu_zero_entity_ok"]), len(gated_explained)
+        ),
+        "gated_rouge_l_witness_f1": _summary_stats([a["rouge_l_witness_f1"] for a in gated_audits]),
+        "gated_rouge_l_key_f1": _summary_stats([a["rouge_l_key_f1"] for a in gated_audits]),
+        "gated_t0_gate_total_ms": _summary_stats(
+            [float(t.latencies_ms.t0_gate_total_ms) for t in gated_list]
+        ),
+        "gated_explainer_ms": _summary_stats(
+            [float(t.latencies_ms.explainer_ms) for t in gated_explained]
+        ),
+        "n_direct_traces": len(direct_list),
+        "n_direct_blocked": len(direct_blocked),
+        "direct_structured_citations": 0,
+        "direct_environment_state_halts": direct_env_halts,
+        "direct_misattributed_cause": _rate_block(direct_misattr, len(direct_blocked)),
+        "direct_rouge_l_key_f1": _summary_stats(direct_rouge_key),
+        "direct_joint_ms_all": _summary_stats(
+            [float(t.latencies_ms.t0_gate_total_ms) for t in direct_list]
+        ),
+        "direct_joint_ms_blocked": _summary_stats(
+            [float(t.latencies_ms.t0_gate_total_ms) for t in direct_blocked]
+        ),
     }
 
 
@@ -571,7 +694,7 @@ def evaluate_rq4(repo_root: Path) -> dict[str, Any]:
             "explainer_overhead_share_of_halt_total": _summary_stats(overhead_shares),
         },
         "regime1_wp16_explanations": _summarize_regime1_explanations(repo_root),
-        "wp14_regime2_traces": _summarize_wp14_traces(repo_root),
+        "wp14_regime2_traces": _summarize_wp14_traces(repo_root, keys_by_id),
         "qualitative_examples": _pick_qualitative_examples(records, keys_by_id, audits_by_id),
     }
 

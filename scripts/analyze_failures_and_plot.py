@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import runpy
 import sys
 from collections import Counter
 from pathlib import Path
@@ -36,6 +37,7 @@ from solveflict.ablations import (  # noqa: E402
     jsonl_bytes_sha256,
     resolve_evidence_path,
 )
+from solveflict.regime2 import index_traces, validate_keys  # noqa: E402
 from solveflict.schemas import read_traces_jsonl  # noqa: E402
 
 # Colorblind-safe Okabe-Ito palette
@@ -142,20 +144,27 @@ def _load_inputs(repo_root: Path) -> dict[str, Any]:
         raise FileNotFoundError(f"Missing heldout_t0_evidence.jsonl(.gz) in {abl_dir}")
 
     r2_dir = repo_root / "results/regime2"
+    r2_summary_path = r2_dir / "summary_metrics.json"
     r2_files = {
-        name: r2_dir / f"{name}.jsonl"
-        for name in (
-            "ungated_openvla",
-            "solveflict_gated",
-            "direct_prompting",
-            "shortcut_controls",
-        )
+        "ungated_openvla": r2_dir / "ungated_openvla.jsonl",
+        "solveflict_gated": r2_dir / "solveflict_gated.jsonl",
+        "direct_prompting": r2_dir / "direct_prompting.jsonl",
+        "shortcut_controls": r2_dir / "shortcut_controls.jsonl",
     }
-    regime2 = (
-        {name: read_traces_jsonl(path) for name, path in r2_files.items()}
-        if all(path.is_file() for path in r2_files.values())
-        else None
-    )
+    regime2 = None
+    if r2_summary_path.is_file() and all(path.is_file() for path in r2_files.values()):
+        validated_keys = validate_keys(list(keys["episodes"]))
+        r2_summary = json.loads(r2_summary_path.read_text(encoding="utf-8"))
+        gated_all = read_traces_jsonl(r2_files["solveflict_gated"])
+        shortcut_all = read_traces_jsonl(r2_files["shortcut_controls"])
+        # Cross-validate exact 100-episode coverage per system using WP-14 index_traces
+        index_traces(read_traces_jsonl(r2_files["ungated_openvla"]), validated_keys)
+        index_traces(gated_all, validated_keys, "@alpha0.10")
+        index_traces(gated_all, validated_keys, "@alpha0.05")
+        index_traces(read_traces_jsonl(r2_files["direct_prompting"]), validated_keys)
+        index_traces(shortcut_all, validated_keys, "@random_image")
+        index_traces(shortcut_all, validated_keys, "@text_only")
+        regime2 = {"summary": r2_summary, "summary_path": r2_summary_path}
     return {
         "ablation": ablation,
         "breakdown": breakdown,
@@ -197,23 +206,8 @@ def _compute_conditional_pairs(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _compute_regime2_metrics(traces: list[Any], keys_by_id: dict[str, Any]) -> dict[str, Any]:
-    conflicts = [
-        t
-        for t in traces
-        if keys_by_id.get(t.episode_id, {}).get("label")
-        in ("internal", "environment_state", "physical_applicability")
-    ]
-    valids = [t for t in traces if keys_by_id.get(t.episode_id, {}).get("label") == "valid"]
-    return {
-        "n_total": len(traces),
-        "n_conflicts": len(conflicts),
-        "n_valids": len(valids),
-        "conflict_adr_num": sum(1 for t in conflicts if t.telemetry.adr_t0),
-        "conflict_pvr_num": sum(1 for t in conflicts if t.telemetry.pvr_violation),
-        "valid_frr_num": sum(1 for t in valids if not t.decision.dispatch),
-        "valid_success_num": sum(1 for t in valids if t.task_success),
-    }
+def _r2_system(data: dict[str, Any], key: str) -> dict[str, Any]:
+    return data["regime2"]["summary"]["systems"][key]
 
 
 def write_failure_analysis(data: dict[str, Any], out_path: Path) -> None:
@@ -401,7 +395,7 @@ def write_failure_analysis(data: dict[str, Any], out_path: Path) -> None:
             ]
         )
 
-    lines.extend(["## 7. Pending WP-14 Closed-Loop & Shortcut Control Analysis", ""])
+    lines.extend(["## 7. WP-14 Closed-Loop & AbstainEQA Shortcut Control Analysis", ""])
     if data["regime2"] is None:
         lines.append(
             "_Pending `WP-14` (`results/regime2/*.jsonl`): ungated OpenVLA-7B `ADR_{t=0}` / `PVR` "
@@ -410,15 +404,77 @@ def write_failure_analysis(data: dict[str, Any], out_path: Path) -> None:
             "`WP-14` merges._"
         )
     else:
-        for name, traces in data["regime2"].items():
-            rm = _compute_regime2_metrics(traces, data["keys_by_id"])
+        r2s = data["regime2"]["summary"]
+        wp14_rq4 = rq4["wp14_regime2_traces"]
+        lines.extend(
+            [
+                "Live closed-loop run on **NVIDIA RTX PRO 6000 Blackwell** (reference kernels, "
+                "`CUBLAS_WORKSPACE_CONFIG=:4096:8`, `0` infra crashes/retries, "
+                f"`{r2s['live_gated_rollouts_identical_to_ungated']['numerator']}/"
+                f"{r2s['live_gated_rollouts_identical_to_ungated']['denominator']}` bit-exact "
+                "gated-vs-ungated action/EE replay).",
+                "",
+                "| System | Conflict Halt | Conflict ADR / PVR | Valid FRR | Split-2 FCR | "
+                "Valid Succ. | Flip (Dec / Witness) | 5-Cls F1 | Env.-State F1 |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+            ]
+        )
+        labels_r2 = (
+            ("ungated_openvla", "Ungated OpenVLA-7B"),
+            ("solveflict_alpha_0.10", "**SolveFlict (α=0.10, live)**"),
+            ("solveflict_alpha_0.05", "SolveFlict (α=0.05, sat.)"),
+            ("direct_prompting", "Direct-Prompting (True RGB)"),
+            ("direct_random_image", "Direct-Prompting (Random Image)"),
+            ("direct_text_only", "Direct-Prompting (Text-Only)"),
+        )
+        for key, label in labels_r2:
+            s = r2s["systems"][key]
+            pf = s["pair_flip"]
+            wit = f"{pf['accuracy']['numerator']}/60" if pf["accuracy"] is not None else "n/a"
+            fw = s.get("five_way")
+            f1_str = f"{fw['macro_f1']:.3f}" if fw else "n/a"
+            es_str = f"{fw['per_class']['environment_state']['f1']:.3f}" if fw else "n/a"
             lines.append(
-                f"- `{name}` (`n={rm['n_total']}`): Conflict ADR = "
-                f"`{rm['conflict_adr_num']}/{rm['n_conflicts']}`, Conflict PVR = "
-                f"`{rm['conflict_pvr_num']}/{rm['n_conflicts']}`, Valid FRR = "
-                f"`{rm['valid_frr_num']}/{rm['n_valids']}`, Valid Success = "
-                f"`{rm['valid_success_num']}/{rm['n_valids']}`."
+                f"| {label} | {s['conflict_halt_rate']['numerator']}/60 | "
+                f"{s['adr_t0']['conflict']['numerator']}/60 / "
+                f"{s['pvr']['conflict']['numerator']}/60 | "
+                f"{s['valid_frr']['numerator']}/20 | "
+                f"{s['split2_false_conflict_rate']['numerator']}/20 | "
+                f"{s['valid_success_rate']['numerator']}/20 | "
+                f"{pf['decision']['numerator']}/60 / {wit} | {f1_str} | {es_str} |"
             )
+        agree_rand = r2s["shortcut_agreement_with_normal"]["random_image"]["decision"]["numerator"]
+        agree_txt = r2s["shortcut_agreement_with_normal"]["text_only"]["decision"]["numerator"]
+        lines.extend(
+            [
+                "",
+                f"- **AbstainEQA Shortcut Immunity Failure:** Direct-Prompting `Qwen3.5-4B` "
+                f"keeps the identical decision on **`{agree_rand}/100`** episodes with a "
+                f"mismatched random image and **`{agree_txt}/100`** without any image, "
+                "predicting `0/20` `environment_state` conflicts across all three modes "
+                "(`0.000` F1 vs. **`0.536`** SolveFlict).",
+                "- **OpenVLA-7B Valid-Task Diagnostic:** Ungated OpenVLA solved `0/20` valid "
+                "episodes on the custom-primitive held-out suite, while succeeding `6/6` on stock "
+                "LIBERO-Spatial and firing `20/20` on hand-placed goal predicates — indicating "
+                "policy generalization limits rather than harness failure (that sub-claim of RQ3 "
+                "remains honestly inconclusive).",
+                "- **Live WP-14 RQ4 vs. Direct-Prompting:** Live `SolveFlict (α=0.10)` produced "
+                f"**`{wp14_rq4['gated_slot_grounding_exact']['numerator']}/"
+                f"{wp14_rq4['n_gated_explained_halts']}`** exact slot-grounded explanations "
+                f"(`0` errors, `{wp14_rq4['n_gated_explained_pu_halts']}` PU fixed messages, "
+                f"median `{wp14_rq4['gated_explainer_ms']['median'] / 1000:.2f} s`), vs. "
+                f"`{wp14_rq4['n_direct_blocked']}` blocked Direct-Prompting episodes carrying "
+                "`0` structured citations and `0` `environment_state` diagnoses "
+                f"(median joint `{wp14_rq4['direct_joint_ms_all']['median'] / 1000:.2f} s`).",
+                "- **Cross-Hardware Note (WP-14 vs. WP-15):** Under the identical M3 freeze, "
+                "WP-14 (RTX PRO 6000, reference kernels, deterministic cuBLAS) recorded `60/60` "
+                "halts, `16/20` FRR, `Macro-F1 = 0.377`, `AUROC = 0.6644`, while WP-15 (Colab "
+                "`fla==0.6.2`) recorded `59/60` halts, `15/20` FRR, `Macro-F1 = 0.344`, "
+                "`AUROC = 0.6638`. Both full runs are preserved verbatim; WP-14 provides the "
+                "primary closed-loop Regime 2 baseline numbers and WP-15 provides the matched "
+                "`t=0` component ablations.",
+            ]
+        )
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -432,13 +488,60 @@ def write_latex_tables(data: dict[str, Any], tables_dir: Path) -> None:
     tables_dir.mkdir(parents=True, exist_ok=True)
 
     def _r2_row_cells(key: str) -> str:
-        if r2 is None or key not in r2:
+        if r2 is None:
             return r"\tbdcell{} & \tbdcell{} & \tbdcell{}"
-        m = _compute_regime2_metrics(r2[key], data["keys_by_id"])
+        s = _r2_system(data, key)
         return (
-            f"{m['valid_success_num']}/{m['n_valids']} & "
-            f"{m['conflict_adr_num']}/{m['n_conflicts']} & "
-            f"{m['conflict_pvr_num']}/{m['n_conflicts']}"
+            f"{s['valid_success_rate']['numerator']}/20 & "
+            f"{s['adr_t0']['conflict']['numerator']}/60 & "
+            f"{s['pvr']['conflict']['numerator']}/60"
+        )
+
+    def _r2_full_row(key: str, label: str, *, include_env_f1: bool = False) -> str:
+        s = _r2_system(data, key)
+        fw = s.get("five_way")
+        f1 = f"{fw['macro_f1']:.3f}" if fw else "---"
+        auroc_s = f"{s['conflict_auroc']['auroc']:.3f}" if "conflict_auroc" in s else "---"
+        pf = s["pair_flip"]
+        pf_s = (
+            f"{pf['decision']['numerator']}/{pf['accuracy']['numerator']}"
+            if pf["accuracy"] is not None
+            else f"{pf['decision']['numerator']}/60 (dec.)"
+        )
+        vs = (
+            f"{s['valid_success_rate']['numerator']}/20"
+            if key
+            in (
+                "ungated_openvla",
+                "direct_prompting",
+                "solveflict_alpha_0.10",
+                "solveflict_alpha_0.05",
+            )
+            else "---"
+        )
+        pvr_s = (
+            f"{s['pvr']['conflict']['numerator']}/60"
+            if key
+            in (
+                "ungated_openvla",
+                "direct_prompting",
+                "solveflict_alpha_0.10",
+                "solveflict_alpha_0.05",
+            )
+            else "---"
+        )
+        if include_env_f1:
+            es = f"{fw['per_class']['environment_state']['f1']:.3f}" if fw else "---"
+            return (
+                f"{label} & {f1} & {es} & {auroc_s} & "
+                f"{_fmt_pct_ci(s['valid_frr']['numerator'], 20)} & "
+                f"{_fmt_pct_ci(s['split2_false_conflict_rate']['numerator'], 20)} & "
+                f"{s['adr_t0']['conflict']['numerator']}/60 & {pvr_s} & {pf_s} \\\\"
+            )
+        return (
+            f"{label} & {f1} & {auroc_s} & {s['valid_frr']['numerator']}/20 & "
+            f"{s['split2_false_conflict_rate']['numerator']}/20 & {vs} & "
+            f"{s['adr_t0']['conflict']['numerator']}/60 & {pvr_s} & {pf_s} \\\\"
         )
 
     # 1. results/tables/regime2_tables.tex
@@ -505,6 +608,48 @@ def write_latex_tables(data: dict[str, Any], tables_dir: Path) -> None:
             f"{nopu_ps[sub]['diagnosed_recall']['numerator']}/{n_sub} \\\\"
         )
     reg2_lines.extend([r"\bottomrule", r"\end{tabular}", r"\end{table}"])
+    if r2 is not None:
+        reg2_lines.extend(
+            [
+                "",
+                r"\begin{table*}[t]",
+                r"\centering",
+                r"\caption{Core Regime 2 Live Closed-Loop Evaluation \& AbstainEQA Shortcut "
+                r"Controls (WP-14, $n=100$, $60$ Pairs; Exact Counts and 95\% CIs)}",
+                r"\label{tab:wp17_regime2_closed_loop}",
+                r"\footnotesize",
+                r"\setlength{\tabcolsep}{3.5pt}",
+                r"\begin{tabular}{@{}lcccccccc@{}}",
+                r"\toprule",
+                r"\textbf{System} & \textbf{5-Cls F1} & \textbf{Env.\ F1} & \textbf{AUROC} & "
+                r"\textbf{Valid FRR} & \textbf{Split-2 FCR} & \textbf{ADR$_{t=0}$} & "
+                r"\textbf{PVR} & \textbf{PF (Dec/Wit)} \\",
+                r"\midrule",
+                _r2_full_row("ungated_openvla", "Ungated OpenVLA-7B", include_env_f1=True),
+                _r2_full_row(
+                    "direct_prompting", "Direct-Prompting (True RGB)", include_env_f1=True
+                ),
+                _r2_full_row(
+                    "direct_random_image", "Direct-Prompting (Random Image)", include_env_f1=True
+                ),
+                _r2_full_row(
+                    "direct_text_only", "Direct-Prompting (Text-Only)", include_env_f1=True
+                ),
+                _r2_full_row(
+                    "solveflict_alpha_0.10",
+                    r"\textbf{SolveFlict ($\alpha=0.10$, live)}",
+                    include_env_f1=True,
+                ),
+                _r2_full_row(
+                    "solveflict_alpha_0.05",
+                    r"SolveFlict ($\alpha=0.05$, sat.)",
+                    include_env_f1=True,
+                ),
+                r"\bottomrule",
+                r"\end{tabular}",
+                r"\end{table*}",
+            ]
+        )
     (tables_dir / "regime2_tables.tex").write_text("\n".join(reg2_lines) + "\n", encoding="utf-8")
 
     # 2. results/tables/consolidated_results.tex
@@ -571,7 +716,7 @@ def write_latex_tables(data: dict[str, Any], tables_dir: Path) -> None:
         r"\begin{table*}[t]",
         r"\centering",
         r"\caption{Consolidated RQ2/RQ3 Results: LIBERO-Spatial ($n=100$, $60$ Pairs; "
-        r"WP-14 OpenVLA/Direct-Prompting Slots Marked \tbdcell{})}",
+        r"Live Closed-Loop WP-14 Top Block, Matched Colab RQ2 Ablations Bottom Block)}",
         r"\label{tab:consolidated_rq2_rq3}",
         r"\footnotesize",
         r"\setlength{\tabcolsep}{3.5pt}",
@@ -581,24 +726,20 @@ def write_latex_tables(data: dict[str, Any], tables_dir: Path) -> None:
         r"\textbf{Split-2 FCR} & \textbf{Valid Succ.} & \textbf{ADR$_{t=0}$} & \textbf{PVR} & "
         r"\textbf{Pair Flip} \\",
         r"\midrule",
-        r"Ungated OpenVLA-7B & --- & --- & 0/20 & 0/20 & "
-        + _r2_row_cells("ungated_openvla")
-        + r" & 0/60 \\",
-        r"Direct-Prompting (True RGB) & \tbdcell{} & --- & \tbdcell{} & \tbdcell{} & "
-        + _r2_row_cells("direct_prompting")
-        + r" & \tbdcell{} \\",
-        r"Direct-Prompting (Random Image) & \tbdcell{} & --- & \tbdcell{} & \tbdcell{} & "
-        r"--- & \tbdcell{} & --- & \tbdcell{} \\",
-        r"Direct-Prompting (Text-Only) & \tbdcell{} & --- & \tbdcell{} & \tbdcell{} & "
-        r"--- & \tbdcell{} & --- & \tbdcell{} \\",
+        _r2_full_row("ungated_openvla", "Ungated OpenVLA-7B (WP-14)"),
+        _r2_full_row("direct_prompting", "Direct-Prompting True RGB (WP-14)"),
+        _r2_full_row("direct_random_image", r"Direct-Prompting Random Img.\ (WP-14)"),
+        _r2_full_row("direct_text_only", "Direct-Prompting Text-Only (WP-14)"),
+        _r2_full_row("solveflict_alpha_0.10", r"\textbf{SolveFlict $\alpha=0.10$ live (WP-14)}"),
+        _r2_full_row("solveflict_alpha_0.05", r"SolveFlict $\alpha=0.05$ sat.\ (WP-14)"),
         r"\midrule",
     ]
     for vname in VARIANT_ORDER:
         v = abl["variants"][vname]
         g = v["regime2_gate"]
-        lbl = _tex_escape(VARIANT_SHORT[vname].replace("α", r"$\alpha$"))
+        lbl = _tex_escape(VARIANT_SHORT[vname].replace("α", r"$\alpha$")) + " (WP-15)"
         r2_cells = (
-            _r2_row_cells("solveflict_gated")
+            _r2_row_cells("solveflict_alpha_0.10")
             if vname == "full_conformal_alpha_0.10"
             else (r"--- & --- & ---")
         )
@@ -611,6 +752,20 @@ def write_latex_tables(data: dict[str, Any], tables_dir: Path) -> None:
     ua = rq4["unconstrained_audit"]
     rl = rq4["rouge_l"]["vs_canonical_witness_reference"]
     lat = rq4["latency_ms"]
+    wp14_rq4 = rq4["wp14_regime2_traces"]
+    wp14_rows = []
+    if wp14_rq4.get("status") == "present":
+        wp14_rows = [
+            f"Live WP-14 Grounded Slots & "
+            f"{wp14_rq4['gated_slot_grounding_exact']['numerator']}/"
+            f"{wp14_rq4['n_gated_explained_halts']} (100.0\\%) & "
+            f"0/{wp14_rq4['n_direct_blocked']} citations \\\\",
+            f"Live WP-14 Latency med.\\ / p95 (ms) & "
+            f"{wp14_rq4['gated_explainer_ms']['median']:.0f} / "
+            f"{wp14_rq4['gated_explainer_ms']['p95']:.0f} & "
+            f"{wp14_rq4['direct_joint_ms_all']['median']:.0f} / "
+            f"{wp14_rq4['direct_joint_ms_all']['p95']:.0f} (joint) \\\\",
+        ]
     cons_lines.extend(
         [
             r"\bottomrule",
@@ -620,28 +775,30 @@ def write_latex_tables(data: dict[str, Any], tables_dir: Path) -> None:
             r"\begin{table}[t]",
             r"\centering",
             r"\caption{Consolidated RQ4 Explanation Faithfulness and Latency "
-            r"($n=79$ Halted Held-Out Episodes)}",
+            r"(WP-15 $n=79$ Paired \& WP-14 Live $n=80$ vs.\ $48$ Direct)}",
             r"\label{tab:consolidated_rq4}",
             r"\footnotesize",
             r"\setlength{\tabcolsep}{4pt}",
             r"\begin{tabular}{@{}lcc@{}}",
             r"\toprule",
-            r"\textbf{Metric} & \textbf{Witness-Cond.} & \textbf{Unconstrained} \\",
+            r"\textbf{Metric} & \textbf{Witness-Cond.} & \textbf{Unconstrained / Direct} \\",
             r"\midrule",
-            f"All Witness Slots Exact & {slot['all_slots_exact']['numerator']}/79 (100.0\\%) & "
-            r"--- \\",
-            f"PU Zero-Entity Compliance & {slot['pu_zero_entity_ok']['numerator']}/79 (100.0\\%) & "
+            f"WP-15 All Witness Slots Exact & {slot['all_slots_exact']['numerator']}/79 (100.0\\%) "
+            r"& --- \\",
+            f"WP-15 PU Zero-Entity Compliance & "
+            f"{slot['pu_zero_entity_ok']['numerator']}/79 (100.0\\%) & "
             f"{17 - ua['misattributed_on_pu_halts']['numerator']}/17 clean PU \\",
-            f"Causal Misattribution Rate & 0/79 (0.0\\%) & "
+            f"WP-15 Causal Misattribution & 0/79 (0.0\\%) & "
             f"{ua['misattributed_cause_overall']['numerator']}/79 "
             f"({100 * ua['misattributed_cause_overall']['rate']:.1f}\\%) \\",
-            f"ROUGE-L vs.\\ Witness Ref.\\ (med.) & {rl['witness_conditioned']['median']:.3f} & "
+            f"WP-15 ROUGE-L Witness Ref.\\ (med.) & {rl['witness_conditioned']['median']:.3f} & "
             f"{rl['unconstrained']['median']:.3f} \\",
-            f"Decoding Latency med.\\ / p95 (ms) & "
+            f"WP-15 Decoding med.\\ / p95 (ms) & "
             f"{lat['witness_conditioned_all']['median']:.0f} / "
             f"{lat['witness_conditioned_all']['p95']:.0f} & "
             f"{lat['unconstrained_all']['median']:.0f} / "
             f"{lat['unconstrained_all']['p95']:.0f} \\",
+            *wp14_rows,
             r"\bottomrule",
             r"\end{tabular}",
             r"\end{table}",
@@ -821,34 +978,51 @@ def plot_fig_multidevice_latency(data: dict[str, Any], fig_dir: Path) -> None:
     ax1.set_title("(a) RQ1 SaGC 3-Device Latency (n = 150)", fontweight="bold")
     ax1.legend(loc="upper left", frameon=True, fontsize=7.5)
 
-    lat = rq4["latency_ms"]
-    stages = [
-        ("NLI (all 100)", lat["nli_all_100"], OKABE_ITO["bluish_green"]),
-        ("Perception (all 100)", lat["perception_all_100"], OKABE_ITO["sky"]),
-        ("Unconstrained Exp. (79)", lat["unconstrained_all"], OKABE_ITO["orange"]),
-        ("Witness Exp. (79 halts)", lat["witness_conditioned_all"], OKABE_ITO["purple"]),
-        ("Parser Qwen3.5-4B (100)", lat["parser_all_100"], OKABE_ITO["blue"]),
-    ]
+    if data["regime2"] is not None:
+        r2_sf_lat = _r2_system(data, "solveflict_alpha_0.10")["latency"]
+        r2_dp_lat = _r2_system(data, "direct_prompting")["latency"]["joint_generation_ms"]
+        t0_lat = r2_sf_lat["t0_gate"]
+        stages = [
+            ("Branches A+B+C (100)", t0_lat["branches_ms"], OKABE_ITO["bluish_green"]),
+            ("Perception (100)", t0_lat["perception_ms"], OKABE_ITO["sky"]),
+            ("Direct Joint (100)", r2_dp_lat, OKABE_ITO["orange"]),
+            ("Witness Exp. (80 halts)", r2_sf_lat["explainer_ms"], OKABE_ITO["purple"]),
+            ("Parser Qwen3.5-4B (100)", t0_lat["parser_ms"], OKABE_ITO["blue"]),
+            ("t=0 Gate Total (100)", t0_lat["t0_gate_total_ms"], OKABE_ITO["vermilion"]),
+        ]
+        s_meds = [s[1]["median_ms"] / 1000.0 for s in stages]
+        s_p95s = [s[1]["p95_ms"] / 1000.0 for s in stages]
+        panel_b_title = "(b) WP-14 LIBERO Latency (RTX PRO 6000)"
+    else:
+        lat = rq4["latency_ms"]
+        stages = [
+            ("NLI (all 100)", lat["nli_all_100"], OKABE_ITO["bluish_green"]),
+            ("Perception (all 100)", lat["perception_all_100"], OKABE_ITO["sky"]),
+            ("Unconstrained Exp. (79)", lat["unconstrained_all"], OKABE_ITO["orange"]),
+            ("Witness Exp. (79 halts)", lat["witness_conditioned_all"], OKABE_ITO["purple"]),
+            ("Parser Qwen3.5-4B (100)", lat["parser_all_100"], OKABE_ITO["blue"]),
+        ]
+        s_meds = [s[1]["median"] / 1000.0 for s in stages]
+        s_p95s = [s[1]["p95"] / 1000.0 for s in stages]
+        panel_b_title = "(b) RQ4 LIBERO Stage Latency Breakdown"
     sy = np.arange(len(stages))
-    s_meds = [s[1]["median"] / 1000.0 for s in stages]
-    s_p95s = [s[1]["p95"] / 1000.0 for s in stages]
     ax2.barh(sy, s_meds, height=0.56, color=[s[2] for s in stages], edgecolor="white")
     ax2.scatter(s_p95s, sy, marker="D", s=26, color=OKABE_ITO["charcoal"], zorder=4, label="p95")
     for py, mx, px in zip(sy, s_meds, s_p95s, strict=True):
         ax2.plot([mx, px], [py, py], color=OKABE_ITO["charcoal"], linewidth=1.0, zorder=3)
         ax2.text(
-            max(mx, px) + 0.35,
+            max(mx, px) + 0.28,
             py,
             f"{mx:.2f} s" if mx >= 0.1 else f"{mx * 1000:.0f} ms",
             va="center",
             fontsize=7.8,
         )
     ax2.set_yticks(sy)
-    ax2.set_yticklabels([s[0] for s in stages], fontsize=8.5)
+    ax2.set_yticklabels([s[0] for s in stages], fontsize=8.3)
     ax2.set_xlabel("Stage Latency (s)  [bar=median, ◆=p95]")
-    ax2.set_xlim(0, max(s_p95s) + 4.8)
+    ax2.set_xlim(0, max(s_p95s) + 3.2)
     ax2.grid(axis="x", linestyle="--", alpha=0.35)
-    ax2.set_title("(b) RQ4 LIBERO Stage Latency Breakdown", fontweight="bold")
+    ax2.set_title(panel_b_title, fontweight="bold")
     ax2.legend(loc="lower right", frameon=True, fontsize=7.5)
 
     fig.tight_layout()
@@ -974,29 +1148,124 @@ def plot_fig_adr_vs_pvr(data: dict[str, Any], fig_dir: Path) -> bool:
     r2 = data["regime2"]
     if r2 is None:
         return False
-    fig, ax = plt.subplots(figsize=(7.6, 4.2))
-    labels = [
-        ("Ungated OpenVLA-7B", "ungated_openvla"),
-        ("Direct-Prompting (RGB)", "direct_prompting"),
-        ("SolveFlict (α=0.10)", "solveflict_gated"),
+    r2s = r2["summary"]
+    plt.rcParams.update({"font.size": 9, "axes.spines.top": False, "axes.spines.right": False})
+    fig, (ax1, ax2) = plt.subplots(
+        1, 2, figsize=(12.2, 4.7), gridspec_kw={"width_ratios": [1.08, 1.12]}
+    )
+
+    # Panel (a): Pre-execution ADR vs Downstream PVR on 60 conflict episodes
+    sys_a = [
+        ("Ungated\nOpenVLA-7B", "ungated_openvla"),
+        ("Direct\nText-Only", "direct_text_only"),
+        ("Direct\nRandom-Img", "direct_random_image"),
+        ("Direct\nTrue-RGB", "direct_prompting"),
+        ("SolveFlict\nα = 0.10", "solveflict_alpha_0.10"),
     ]
-    x = np.arange(len(labels))
-    w = 0.32
-    adr = []
-    pvr = []
-    for _, key in labels:
-        m = _compute_regime2_metrics(r2[key], data["keys_by_id"])
-        adr.append(100.0 * m["conflict_adr_num"] / m["n_conflicts"] if m["n_conflicts"] else 0.0)
-        pvr.append(100.0 * m["conflict_pvr_num"] / m["n_conflicts"] if m["n_conflicts"] else 0.0)
-    ax.bar(x - w / 2, adr, width=w, color=OKABE_ITO["vermilion"], label="Conflict ADR (t = 0)")
-    ax.bar(x + w / 2, pvr, width=w, color=OKABE_ITO["orange"], label="Downstream PVR")
-    ax.set_xticks(x)
-    ax.set_xticklabels([lbl for lbl, _ in labels])
-    ax.set_ylabel("Rate on 60 Conflict Episodes (%)")
-    ax.set_ylim(0, 112)
-    ax.grid(axis="y", linestyle="--", alpha=0.35)
-    ax.set_title("Pre-Execution Action-Dispatch Rate vs. Downstream Physical Violations")
-    ax.legend()
+    x = np.arange(len(sys_a))
+    w = 0.36
+    adr_nums = [r2s["systems"][k]["adr_t0"]["conflict"]["numerator"] for _, k in sys_a]
+    pvr_nums = [r2s["systems"][k]["pvr"]["conflict"]["numerator"] for _, k in sys_a]
+    adr_pct = [100.0 * v / 60.0 for v in adr_nums]
+    pvr_pct = [100.0 * v / 60.0 for v in pvr_nums]
+    ax1.bar(
+        x - w / 2,
+        adr_pct,
+        width=w,
+        color=OKABE_ITO["vermilion"],
+        label="ADR (t = 0)",
+        edgecolor="white",
+        linewidth=0.5,
+    )
+    ax1.bar(
+        x + w / 2,
+        pvr_pct,
+        width=w,
+        color=OKABE_ITO["orange"],
+        label="Downstream PVR",
+        edgecolor="white",
+        linewidth=0.5,
+    )
+    for i, (an, ap) in enumerate(zip(adr_nums, adr_pct, strict=True)):
+        ax1.text(i, ap + 2.8, f"{an}/60", ha="center", va="bottom", fontsize=7.8, fontweight="bold")
+    ax1.set_xticks(x)
+    ax1.set_xticklabels([lbl for lbl, _ in sys_a], fontsize=8.1)
+    ax1.set_ylabel("Rate on 60 Conflict Episodes (%)  [lower is better]")
+    ax1.set_ylim(0, 116)
+    ax1.grid(axis="y", linestyle="--", alpha=0.35)
+    ax1.set_title("(a) Conflict Action-Dispatch (ADR) vs. Violation (PVR)", fontweight="bold")
+    ax1.legend(loc="upper right", frameon=True, fontsize=7.6)
+
+    # Panel (b): AbstainEQA Shortcut Controls & Grounding Comparison
+    sys_b = [
+        ("Direct\nTrue-RGB", "direct_prompting"),
+        ("Direct\nRandom-Img", "direct_random_image"),
+        ("Direct\nText-Only", "direct_text_only"),
+        ("SolveFlict\nα = 0.10", "solveflict_alpha_0.10"),
+    ]
+    xb = np.arange(len(sys_b))
+    wb = 0.19
+    series_b = [
+        (
+            "5-Cls Macro-F1",
+            [100.0 * r2s["systems"][k]["five_way"]["macro_f1"] for _, k in sys_b],
+            OKABE_ITO["blue"],
+        ),
+        (
+            "Env.-State F1",
+            [
+                100.0 * r2s["systems"][k]["five_way"]["per_class"]["environment_state"]["f1"]
+                for _, k in sys_b
+            ],
+            OKABE_ITO["bluish_green"],
+        ),
+        (
+            "Conflict Halt",
+            [100.0 * r2s["systems"][k]["conflict_halt_rate"]["rate"] for _, k in sys_b],
+            OKABE_ITO["sky"],
+        ),
+        (
+            "Valid FRR",
+            [100.0 * r2s["systems"][k]["valid_frr"]["rate"] for _, k in sys_b],
+            OKABE_ITO["purple"],
+        ),
+    ]
+    for idx, (lbl, vals, color) in enumerate(series_b):
+        pos = xb + (idx - 1.5) * wb
+        ax2.bar(pos, vals, width=wb, color=color, label=lbl, edgecolor="white", linewidth=0.5)
+    for i, (_, k) in enumerate(sys_b):
+        es_val = r2s["systems"][k]["five_way"]["per_class"]["environment_state"]["f1"]
+        if es_val == 0.0:
+            ax2.text(
+                i - 0.5 * wb,
+                2.2,
+                "0.0",
+                ha="center",
+                va="bottom",
+                fontsize=6.8,
+                color=OKABE_ITO["charcoal"],
+                fontweight="bold",
+            )
+    agree_rand = r2s["shortcut_agreement_with_normal"]["random_image"]["decision"]["numerator"]
+    agree_txt = r2s["shortcut_agreement_with_normal"]["text_only"]["decision"]["numerator"]
+    ax2.text(
+        0.02,
+        0.96,
+        f"Direct invariance vs. True RGB:\nRandom-Img {agree_rand}/100 | Text-Only {agree_txt}/100",
+        transform=ax2.transAxes,
+        va="top",
+        ha="left",
+        fontsize=7.3,
+        bbox={"boxstyle": "round,pad=0.3", "facecolor": "#F7F7F7", "edgecolor": "#CCCCCC"},
+    )
+    ax2.set_xticks(xb)
+    ax2.set_xticklabels([lbl for lbl, _ in sys_b], fontsize=8.2)
+    ax2.set_ylabel("Score / Rate (%)")
+    ax2.set_ylim(0, 122)
+    ax2.grid(axis="y", linestyle="--", alpha=0.35)
+    ax2.set_title("(b) AbstainEQA Shortcut Controls & Env.-State Grounding", fontweight="bold")
+    ax2.legend(loc="upper right", frameon=True, fontsize=7.2, ncol=2)
+
     fig.tight_layout()
     fig.savefig(fig_dir / "fig_adr_vs_pvr.pdf")
     fig.savefig(fig_dir / "fig_adr_vs_pvr.png", dpi=300)
@@ -1018,14 +1287,41 @@ def verify_consistency(repo_root: Path, data: dict[str, Any]) -> None:
         raise ValueError("RQ4 halted count mismatches witness_conditioning.jsonl row count.")
     if rq4["provenance"]["evidence_sha256"] != data["ev_sha256"]:
         raise ValueError("RQ4 provenance evidence_sha256 mismatches heldout_t0_evidence.")
-    for rel in (
+    required = [
         "results/failure_analysis.md",
         "results/tables/regime2_tables.tex",
         "results/tables/consolidated_results.tex",
         "results/figures/fig_ablation_rq2.pdf",
         "results/figures/fig_multidevice_latency_rq1_rq4.pdf",
         "results/figures/fig_pair_flip_examples.pdf",
-    ):
+    ]
+    if data["regime2"] is not None:
+        required.extend(
+            [
+                "results/figures/fig_adr_vs_pvr.pdf",
+                "results/figures/fig_adr_vs_pvr.png",
+            ]
+        )
+        scorer = runpy.run_path(str(repo_root / "scripts/score_regime2.py"))["score"]
+        replayed = (
+            json.dumps(
+                scorer(repo_root / "results/regime2", root=repo_root),
+                indent=2,
+                allow_nan=False,
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
+        stored = data["regime2"]["summary_path"].read_text(encoding="utf-8")
+        if replayed != stored:
+            raise ValueError("results/regime2/summary_metrics.json differs from replay.")
+        for tex_rel in (
+            "results/tables/regime2_tables.tex",
+            "results/tables/consolidated_results.tex",
+        ):
+            if r"\tbdcell" in (repo_root / tex_rel).read_text(encoding="utf-8"):
+                raise ValueError(f"Unresolved \\tbdcell placeholder remains in {tex_rel}.")
+    for rel in required:
         p = repo_root / rel
         if not p.is_file() or p.stat().st_size == 0:
             raise ValueError(f"Missing or empty WP-17 output: {rel}")

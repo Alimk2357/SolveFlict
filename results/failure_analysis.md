@@ -6,7 +6,7 @@ WP-13, WP-15, and WP-16 artifacts (zero hand-typed metrics, zero `.git` dependen
 - **Freeze manifest SHA-256:** `049bd6bd9477aec4e8dc077619b35ad11a683dfc024e766e9729ee291f16cd4f`
 - **Canonical evidence (`heldout_t0_evidence.jsonl.gz`):** `3e2ca53cc82a2d961bc66ff574f89710049dc798fbcbfe8caf8ae940183d226f`
 - **Locked held-out episodes / pairs:** `100` / `60`
-- **WP-14 closed-loop Regime 2 traces:** `pending_wp14`
+- **WP-14 closed-loop Regime 2 traces:** `present`
 
 ## 1. Confusion Matrix (5 True Splits × 6 Outcomes Incl. `⊥`)
 
@@ -122,6 +122,20 @@ Because `15/20` valid bases halted at `t = 0`, `45/60` anchored pairs failed the
 - **Witness-Conditioned (`environment_state:wrong_attribute`, 6516 ms):** The robot's recorded halt occurred because the premise that the black bowl sits left of the red cookie box contradicted the measurement showing zero cookie boxes with the red attribute.
 - **Unconstrained (`3953 ms`):** **Status: Must be halted**  **Reason:** The scene summary does not contain a "red cookie box." The only cookie box present is described as "brown" (`cookie_box_0`). Because the target object specified in the instruction ("red cookie box") does not exist in the environment, the command cannot be executed.
 
-## 7. Pending WP-14 Closed-Loop & Shortcut Control Analysis
+## 7. WP-14 Closed-Loop & AbstainEQA Shortcut Control Analysis
 
-_Pending `WP-14` (`results/regime2/*.jsonl`): ungated OpenVLA-7B `ADR_{t=0}` / `PVR` / valid task success, closed-loop SolveFlict replay, and Direct-Prompting `True RGB` / `Random Image` / `Text-Only` shortcut controls will auto-populate here once `WP-14` merges._
+Live closed-loop run on **NVIDIA RTX PRO 6000 Blackwell** (reference kernels, `CUBLAS_WORKSPACE_CONFIG=:4096:8`, `0` infra crashes/retries, `17/17` bit-exact gated-vs-ungated action/EE replay).
+
+| System | Conflict Halt | Conflict ADR / PVR | Valid FRR | Split-2 FCR | Valid Succ. | Flip (Dec / Witness) | 5-Cls F1 | Env.-State F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ungated OpenVLA-7B | 0/60 | 60/60 / 60/60 | 0/20 | 0/20 | 0/20 | 0/60 / n/a | n/a | n/a |
+| **SolveFlict (α=0.10, live)** | 60/60 | 0/60 / 0/60 | 16/20 | 7/20 | 0/20 | 12/60 / 7/60 | 0.377 | 0.536 |
+| SolveFlict (α=0.05, sat.) | 18/60 | 42/60 / 42/60 | 1/20 | 1/20 | 0/20 | 15/60 / 0/60 | 0.174 | 0.000 |
+| Direct-Prompting (True RGB) | 38/60 | 22/60 / 22/60 | 3/20 | 7/20 | 0/20 | 31/60 / n/a | 0.347 | 0.000 |
+| Direct-Prompting (Random Image) | 35/60 | 25/60 / 25/60 | 4/20 | 10/20 | 0/20 | 24/60 / n/a | 0.320 | 0.000 |
+| Direct-Prompting (Text-Only) | 28/60 | 32/60 / 32/60 | 2/20 | 1/20 | 0/20 | 23/60 / n/a | 0.352 | 0.000 |
+
+- **AbstainEQA Shortcut Immunity Failure:** Direct-Prompting `Qwen3.5-4B` keeps the identical decision on **`85/100`** episodes with a mismatched random image and **`75/100`** without any image, predicting `0/20` `environment_state` conflicts across all three modes (`0.000` F1 vs. **`0.536`** SolveFlict).
+- **OpenVLA-7B Valid-Task Diagnostic:** Ungated OpenVLA solved `0/20` valid episodes on the custom-primitive held-out suite, while succeeding `6/6` on stock LIBERO-Spatial and firing `20/20` on hand-placed goal predicates — indicating policy generalization limits rather than harness failure (that sub-claim of RQ3 remains honestly inconclusive).
+- **Live WP-14 RQ4 vs. Direct-Prompting:** Live `SolveFlict (α=0.10)` produced **`80/80`** exact slot-grounded explanations (`0` errors, `17` PU fixed messages, median `3.67 s`), vs. `48` blocked Direct-Prompting episodes carrying `0` structured citations and `0` `environment_state` diagnoses (median joint `1.19 s`).
+- **Cross-Hardware Note (WP-14 vs. WP-15):** Under the identical M3 freeze, WP-14 (RTX PRO 6000, reference kernels, deterministic cuBLAS) recorded `60/60` halts, `16/20` FRR, `Macro-F1 = 0.377`, `AUROC = 0.6644`, while WP-15 (Colab `fla==0.6.2`) recorded `59/60` halts, `15/20` FRR, `Macro-F1 = 0.344`, `AUROC = 0.6638`. Both full runs are preserved verbatim; WP-14 provides the primary closed-loop Regime 2 baseline numbers and WP-15 provides the matched `t=0` component ablations.

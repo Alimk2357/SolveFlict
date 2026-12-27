@@ -93,13 +93,14 @@ All frozen hashes, locked keys, Regime 1 multi-device summaries, Regime 2 ablati
 
 ```bash
 python scripts/verify_freeze.py --require-m3
-python scripts/verify_reproducibility.py --check-all --require-ablations
+python scripts/score_regime2.py --check
+python scripts/verify_reproducibility.py --check-all --require-ablations --require-regime2
 python scripts/evaluate_rq4_explanations.py
-python scripts/analyze_failures_and_plot.py --verify-consistency
+python scripts/analyze_failures_and_plot.py --verify-consistency --require-regime2
 pytest -m "not gpu and not slow" -q
 ```
 
-Canonical `t=0` evidence (`results/ablations/heldout_t0_evidence.jsonl.gz`) is stored with deterministic lossless gzip (`mtime=0`, `6.81 MB` vs. `55.19 MB` raw) and verified over its uncompressed UTF-8 JSONL SHA-256 stream. Once `WP-14` merges `results/regime2/*.jsonl`, add `--require-regime2` to verify closed-loop traces end-to-end.
+Canonical `t=0` evidence archives (`results/ablations/heldout_t0_evidence.jsonl.gz`, `results/regime2/t0_evidence.jsonl.gz`) use deterministic lossless gzip (`mtime=0`) and are verified strictly by raw SHA-256 checksums without requiring `.git/`.
 
 ---
 

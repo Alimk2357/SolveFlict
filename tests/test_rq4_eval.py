@@ -172,3 +172,13 @@ def test_cli_generates_valid_rq4_summary_on_real_repo(tmp_path: Path) -> None:
     assert summary["regime1_wp16_explanations"]["total_explanation_calls"] == 275
     assert summary["provenance"]["evidence_file"] == "heldout_t0_evidence.jsonl.gz"
     assert len(summary["qualitative_examples"]) == 4
+    wp14 = summary["wp14_regime2_traces"]
+    assert wp14["status"] == "present"
+    assert wp14["n_gated_traces"] == 100
+    assert wp14["n_gated_explained_halts"] == 80
+    assert wp14["gated_explainer_errors"] == 0
+    assert wp14["gated_slot_grounding_exact"]["numerator"] == 80
+    assert wp14["gated_pu_zero_entity_ok"]["numerator"] == 80
+    assert wp14["n_direct_traces"] == 100
+    assert wp14["n_direct_blocked"] == 48
+    assert wp14["direct_environment_state_halts"] == 0

@@ -1,6 +1,6 @@
 # SolveFlict v1.0 Release Checklist (`WP-17` Consolidated Release Pack)
 
-**Status:** Pre-`WP-14` Ready (waiting solely on Kerem Kayabaş's `WP-14` closed-loop `results/regime2/` PR before tagging `v1.0`).  
+**Status:** Ready for Final Dual Review (`Kerem Kayabaş` & `Emre Aydoğmuş`) and Release Tag `v1.0` (`17/17` Core WPs implemented; `WP-14` merged at `f378fef`, `WP-15` merged at `5b63a83`).  
 **M3 Immutable Freeze:** `1.0.0-m3-frozen` (`configs/freeze_manifest.json`, `43/43` files SHA-256 verified)  
 **Freeze Manifest SHA-256:** `049bd6bd9477aec4e8dc077619b35ad11a683dfc024e766e9729ee291f16cd4f`  
 **Locked Key SHA-256 (`heldout_keys_v1.json`):** `9e5a02ec76bbc1d715d3ddbb4554bc5efc513322f314562e1571a4496e2b8627`  
@@ -18,10 +18,10 @@
 | `WP-11` | Local CLARA baseline (`H=15`, Word2Vec) calibrated on `105` SaGC clear items | Emre | ✅ Merged |
 | `WP-12` | Closed-loop `t=0` gate integration + smoke traces | Kerem | ✅ Merged |
 | `WP-13` | Blind annotation (`kappa = 1.00`, `100%` raw agreement, AI-only primary pass) & key lock | Emre | ✅ Merged |
-| `WP-14` | Full `100`-episode closed-loop `LIBERO-Spatial` + `OpenVLA-7B` & Direct-Prompting shortcut controls | Kerem | ⏳ Pending |
+| `WP-14` | Full `100`-episode closed-loop `LIBERO-Spatial` + `OpenVLA-7B` & Direct-Prompting shortcut controls | Kerem | ✅ Merged (`f378fef`) |
 | `WP-15` | RQ2 6-variant ablation suite, lossless `.jsonl.gz` evidence, `.git`-free reproducibility verifier | Ali Mert | ✅ Merged (`5b63a83`) |
 | `WP-16` | Multi-device `SaGC` Regime 1 (`150` pairs × `3` GPUs, `275` grounded explanations) | Emre (+ Ali Mert) | ✅ Merged |
-| `WP-17` | Failure analysis, RQ4 audit (`79` paired), publication figures, LaTeX tables & Release Pack (incl. `WP-18`) | Ali Mert | 🔄 In Progress (awaiting `WP-14` to close) |
+| `WP-17` | Failure analysis, RQ4 audit (`79` paired + `80` live), publication figures, LaTeX tables & Release Pack (incl. `WP-18`) | Ali Mert | ✅ Complete (ready for review & `v1.0`) |
 
 ---
 
@@ -36,6 +36,20 @@
 
 - Host runtime software differed on Colab L4 (`Python 3.13 / Torch 2.14.1+cu130`) vs. G4/A100 (`Python 3.12 / Torch 2.15.0+cu132`), while inference packages (`transformers==5.24.1`, `outlines==1.3.3`, `gensim==4.4.0`, `fla==0.6.2`, `bfloat16`) and M3 hashes matched identically (`host_runtime_software_matched: false` logged transparently).
 - SolveFlict-Text 3-class Macro-F1: `0.608–0.615` vs. CLARA `0.456–0.469` vs. Direct `0.600–0.612`; Binary F1: `0.751–0.761` vs. Direct `0.696–0.712` vs. CLARA `0.635–0.641`; Cross-role Acc.: `61.3–62.0%` vs. CLARA `42.7–44.0%`.
+
+### Core Regime 2 — `WP-14` Live Closed-Loop & Shortcut Controls (`results/regime2/summary_metrics.json`, RTX PRO 6000 Blackwell)
+| System | Conflict Halt | Conflict ADR / PVR | Valid FRR | Split-2 FCR | Valid Succ. | Flip (Dec / Wit) | 5-Cls F1 | Env.-State F1 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ungated OpenVLA-7B | 0/60 | 60/60 / 60/60 | 0/20 | 0/20 | 0/20 | 0/60 / n/a | n/a | n/a |
+| **SolveFlict (`α=0.10`, live)** | **60/60** | **0/60 / 0/60** | 16/20 | 7/20 | 0/20 | 12/60 / **7/60** | **0.377** | **0.536** |
+| SolveFlict (`α=0.05`, sat.) | 18/60 | 42/60 / 42/60 | 1/20 | 1/20 | 0/20 | 15/60 / 0/60 | 0.174 | 0.000 |
+| Direct-Prompting (True RGB) | 38/60 | 22/60 / 22/60 | 3/20 | 7/20 | 0/20 | 31/60 / n/a | 0.347 | 0.000 |
+| Direct-Prompting (Random Img.) | 35/60 | 25/60 / n/a | 4/20 | 10/20 | n/a | 24/60 / n/a | 0.320 | 0.000 |
+| Direct-Prompting (Text-Only) | 28/60 | 32/60 / n/a | 2/20 | 1/20 | n/a | 23/60 / n/a | 0.352 | 0.000 |
+
+- `17/17` live gated rollouts reproduced ungated action/EE SHA-256 traces identically; `0` infra crashes/retries.
+- Direct-Prompting kept identical decisions on `85/100` (random image) and `75/100` (text-only), diagnosing `0/20` `environment_state` conflicts across all modes.
+- Live `WP-14` `RQ4`: `80/80` explained halts exact slot-grounded (`0` explainer errors, `17` PU fixed messages, median gate `7.74 s`, explainer `3.67 s` vs. Direct joint `1.19 s`).
 
 ### Core Regime 2 — `WP-15` RQ2 Ablations & `RQ4` Explanation Audit (`n=100` episodes, `60` pairs, `79` halts)
 - `full_conformal_alpha_0.10` (`q_hat = 0.247654`): `5-class Macro-F1 = 0.344`, `Binary Conflict F1 = 0.837`, `Conflict Halt = 59/60 (98.3%)`, `Diagnosed Recall = 42/60 (70.0%)`, `Valid FRR = 15/20 (75.0%)`, `Split-2 FCR = 7/20 (35.0%)`, `Pair Flip = 9/60` (`9/15` conditional on `5` dispatched valid bases; M2 `6/60`).
@@ -52,14 +66,15 @@
 
 ```sh
 python scripts/verify_freeze.py --require-m3
-python scripts/verify_reproducibility.py --check-all --require-ablations
+python scripts/score_regime2.py --check
+python scripts/verify_reproducibility.py --check-all --require-ablations --require-regime2
 python scripts/evaluate_rq4_explanations.py
-python scripts/analyze_failures_and_plot.py --verify-consistency
+python scripts/analyze_failures_and_plot.py --verify-consistency --require-regime2
 ruff check src tests scripts && ruff format --check src tests scripts
 pytest -m "not gpu and not slow" -q
 ```
 
-After `WP-14` merges `results/regime2/*.jsonl`, re-run with `--require-regime2` to finalize `fig_adr_vs_pvr.pdf`, `failure_analysis.md`, `regime2_tables.tex`, and `consolidated_results.tex`, then tag `v1.0` and archive the clean `.git`-free Ninova submission ZIP via `git archive --format=zip --prefix=SolveFlict/ -o SolveFlict_src.zip HEAD`.
+After dual review & merge of `WP-17`, tag `v1.0` and archive the clean `.git`-free Ninova submission ZIP via `git archive --format=zip --prefix=SolveFlict/ -o SolveFlict_src.zip HEAD`.
 
 ---
 

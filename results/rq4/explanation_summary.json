@@ -423,6 +423,79 @@
     }
   },
   "wp14_regime2_traces": {
-    "status": "pending_wp14"
+    "direct_environment_state_halts": 0,
+    "direct_joint_ms_all": {
+      "mean": 1791.471871486865,
+      "median": 1185.3444676380605,
+      "n": 100,
+      "p95": 3362.9303042776883
+    },
+    "direct_joint_ms_blocked": {
+      "mean": 2607.6685564767104,
+      "median": 2480.6963943410665,
+      "n": 48,
+      "p95": 3510.374436271377
+    },
+    "direct_misattributed_cause": {
+      "denominator": 48,
+      "numerator": 2,
+      "rate": 0.041666666666666664
+    },
+    "direct_rouge_l_key_f1": {
+      "mean": 0.23199651771073124,
+      "median": 0.2482876712328767,
+      "n": 48,
+      "p95": 0.4307692307692308
+    },
+    "direct_structured_citations": 0,
+    "gated_explainer_errors": 0,
+    "gated_explainer_ms": {
+      "mean": 3542.8068651468493,
+      "median": 3668.1261353660375,
+      "n": 80,
+      "p95": 4778.905270248651
+    },
+    "gated_parse_failures": 3,
+    "gated_pu_zero_entity_ok": {
+      "denominator": 80,
+      "numerator": 80,
+      "rate": 1.0
+    },
+    "gated_rouge_l_key_f1": {
+      "mean": 0.15385877270017073,
+      "median": 0.12973352033660587,
+      "n": 80,
+      "p95": 0.3932142857142857
+    },
+    "gated_rouge_l_witness_f1": {
+      "mean": 0.47896384679096504,
+      "median": 0.3738095238095238,
+      "n": 80,
+      "p95": 1.0
+    },
+    "gated_slot_grounding_exact": {
+      "denominator": 80,
+      "numerator": 80,
+      "rate": 1.0
+    },
+    "gated_t0_gate_total_ms": {
+      "mean": 7952.358614997938,
+      "median": 7741.643195971847,
+      "n": 100,
+      "p95": 12032.249714038333
+    },
+    "n_direct_blocked": 48,
+    "n_direct_traces": 100,
+    "n_gated_explained_conflict_halts": 63,
+    "n_gated_explained_halts": 80,
+    "n_gated_explained_pu_halts": 17,
+    "n_gated_halts": 83,
+    "n_gated_traces": 100,
+    "provenance": {
+      "direct_prompting_sha256": "3b5ef933794b6b01fec5545cbb295e67ca8622a1949e09fad89329099dc9c8a0",
+      "solveflict_gated_sha256": "b511955e6ac08d6549f74caa7b40da000491e60daa7d3512cc96be3d77a3e8c8",
+      "summary_metrics_sha256": "cd2a352c6f818f87d8a649722c1c16a406b498cd1b3b3abc39370c7b46e2dcd9"
+    },
+    "status": "present"
   }
 }
