@@ -1,0 +1,2878 @@
+{
+  "config_version": "1.0.0-m3-frozen",
+  "deltas_vs_full": {
+    "calibration_conformal_alpha_0.05": {
+      "conflict_auroc": 0.0,
+      "conflict_diagnosed_recall": -0.7,
+      "environment_state_f1": -0.509090909090909,
+      "internal_f1": -0.5106382978723404,
+      "macro_f1": -0.1981827928469926,
+      "pair_flip_gate_and_family": -0.15,
+      "physical_applicability_f1": 0.0,
+      "split2_false_conflict_rate": -0.35,
+      "valid_frr": -0.65
+    },
+    "calibration_empirical_p80": {
+      "conflict_auroc": 0.0,
+      "conflict_diagnosed_recall": 0.0,
+      "environment_state_f1": -0.01786283891547047,
+      "internal_f1": 0.0,
+      "macro_f1": 0.0034655553840613473,
+      "pair_flip_gate_and_family": -0.06666666666666667,
+      "physical_applicability_f1": 0.0,
+      "split2_false_conflict_rate": 0.0,
+      "valid_frr": 0.09999999999999998
+    },
+    "pure_symbolic": {
+      "conflict_auroc": 0.04979166666666668,
+      "conflict_diagnosed_recall": 0.08333333333333337,
+      "environment_state_f1": -0.061329715061058276,
+      "internal_f1": 0.06079027355623101,
+      "macro_f1": -0.0003552599769085507,
+      "pair_flip_gate_and_family": 0.033333333333333326,
+      "physical_applicability_f1": 0.09523809523809523,
+      "split2_false_conflict_rate": -0.04999999999999999,
+      "valid_frr": -0.25
+    },
+    "without_nli": {
+      "conflict_auroc": -0.03208333333333324,
+      "conflict_diagnosed_recall": -0.1333333333333333,
+      "environment_state_f1": 0.0,
+      "internal_f1": -0.025789813023855523,
+      "macro_f1": -0.013272070718879203,
+      "pair_flip_gate_and_family": 0.016666666666666663,
+      "physical_applicability_f1": 0.0,
+      "split2_false_conflict_rate": -0.04999999999999999,
+      "valid_frr": -0.25
+    },
+    "without_uncertainty_band": {
+      "conflict_auroc": 0.07458333333333333,
+      "conflict_diagnosed_recall": 0.25,
+      "environment_state_f1": -0.05454545454545451,
+      "internal_f1": 0.06628477905073649,
+      "macro_f1": 0.012487725040916553,
+      "pair_flip_gate_and_family": 0.0,
+      "physical_applicability_f1": 0.09523809523809523,
+      "split2_false_conflict_rate": 0.0,
+      "valid_frr": 0.0
+    }
+  },
+  "evidence_sha256": "3e2ca53cc82a2d961bc66ff574f89710049dc798fbcbfe8caf8ae940183d226f",
+  "freeze_manifest_sha256": "049bd6bd9477aec4e8dc077619b35ad11a683dfc024e766e9729ee291f16cd4f",
+  "locked_key_sha256": "9e5a02ec76bbc1d715d3ddbb4554bc5efc513322f314562e1571a4496e2b8627",
+  "n_episodes": 100,
+  "n_pairs": 60,
+  "reference_variant": "full_conformal_alpha_0.10",
+  "regime": "regime2_libero_spatial",
+  "schema_version": 1,
+  "variants": {
+    "calibration_conformal_alpha_0.05": {
+      "calibration": {
+        "alpha": 0.05,
+        "status": "saturated_at_1.0_rejected_by_guard",
+        "threshold_q_hat": 1.0,
+        "threshold_source": "conformal_0.05"
+      },
+      "description": "Full frozen SolveFlict at split conformal alpha=0.05 (saturated q_hat=1.0; rejected by M3 guard).",
+      "five_class": {
+        "accuracy": 0.21,
+        "confusion_columns": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability",
+          "\u22a5"
+        ],
+        "confusion_matrix": [
+          [
+            11,
+            7,
+            0,
+            0,
+            0,
+            2
+          ],
+          [
+            10,
+            10,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            9,
+            4,
+            0,
+            0,
+            0,
+            7
+          ],
+          [
+            16,
+            2,
+            0,
+            0,
+            0,
+            2
+          ],
+          [
+            9,
+            3,
+            0,
+            0,
+            0,
+            8
+          ]
+        ],
+        "labels": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability"
+        ],
+        "macro_f1": 0.1456231884057971,
+        "parse_failed_by_split": {
+          "environment_state": 0,
+          "internal": 2,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "per_class": {
+          "environment_state": {
+            "f1": 0.0,
+            "fn": 20,
+            "fp": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "support": 20,
+            "tp": 0
+          },
+          "internal": {
+            "f1": 0.0,
+            "fn": 20,
+            "fp": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "support": 20,
+            "tp": 0
+          },
+          "physical_applicability": {
+            "f1": 0.0,
+            "fn": 20,
+            "fp": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "support": 20,
+            "tp": 0
+          },
+          "referential_underspecification": {
+            "f1": 0.43478260869565216,
+            "fn": 10,
+            "fp": 16,
+            "precision": 0.38461538461538464,
+            "recall": 0.5,
+            "support": 20,
+            "tp": 10
+          },
+          "valid": {
+            "f1": 0.29333333333333333,
+            "fn": 9,
+            "fp": 44,
+            "precision": 0.2,
+            "recall": 0.55,
+            "support": 20,
+            "tp": 11
+          }
+        },
+        "pu_by_split": {
+          "environment_state": 2,
+          "internal": 5,
+          "physical_applicability": 8,
+          "referential_underspecification": 0,
+          "valid": 2
+        },
+        "unlabeled_count": 19
+      },
+      "n_episodes": 100,
+      "name": "calibration_conformal_alpha_0.05",
+      "pair_flips": {
+        "m2_citations_mapped": 0,
+        "m2_citations_unmapped": 0,
+        "pair_flip_gate_and_family": {
+          "denominator": 60,
+          "numerator": 0,
+          "rate": 0.0
+        },
+        "pair_flip_with_m2_citation": {
+          "denominator": 60,
+          "numerator": 0,
+          "rate": 0.0
+        }
+      },
+      "per_subclass": {
+        "articulation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "count": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "entity_missing": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "flipped_relation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "gripper_span": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 3,
+            "rate": 0.75
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "impossible_speed": {
+          "diagnosed_recall": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "n": 2,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "interpenetration": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 1,
+            "rate": 0.3333333333333333
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "logical_polarity": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "payload": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 3,
+            "rate": 0.75
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "reach": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "spatial": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "n": 5,
+          "parse_failed_count": 2,
+          "pu_count": 1
+        },
+        "state_precondition": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 4
+        },
+        "unsupported_suspension": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 1,
+            "rate": 0.3333333333333333
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "wrong_attribute": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        }
+      },
+      "regime2_gate": {
+        "binary_conflict_f1": 0.43037974683544306,
+        "binary_conflict_precision": 0.8947368421052632,
+        "binary_conflict_recall": 0.2833333333333333,
+        "conflict_auroc": 0.66375,
+        "conflict_diagnosed_recall": {
+          "denominator": 60,
+          "numerator": 0,
+          "rate": 0.0
+        },
+        "conflict_family_accuracy": {
+          "denominator": 60,
+          "numerator": 0,
+          "rate": 0.0
+        },
+        "conflict_halt_rate": {
+          "denominator": 60,
+          "numerator": 17,
+          "rate": 0.2833333333333333
+        },
+        "split2_false_conflict_rate": {
+          "denominator": 20,
+          "numerator": 0,
+          "rate": 0.0
+        },
+        "split2_parse_failed_count": 0,
+        "split2_pu_count": 0,
+        "valid_frr": {
+          "denominator": 20,
+          "numerator": 2,
+          "rate": 0.1
+        }
+      },
+      "toggles": {
+        "enable_nli": true,
+        "enable_uncertainty_band": true,
+        "symbolic_only": false
+      }
+    },
+    "calibration_empirical_p80": {
+      "calibration": {
+        "alpha": 0.2,
+        "status": "active_empirical_p80",
+        "threshold_q_hat": 0.16543644124871612,
+        "threshold_source": "empirical_p80"
+      },
+      "description": "Full frozen SolveFlict gated at CLARA-style empirical 80th-percentile threshold on D_cal.",
+      "five_class": {
+        "accuracy": 0.37,
+        "confusion_columns": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability",
+          "\u22a5"
+        ],
+        "confusion_matrix": [
+          [
+            2,
+            1,
+            7,
+            8,
+            0,
+            2
+          ],
+          [
+            4,
+            9,
+            2,
+            5,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            12,
+            1,
+            0,
+            7
+          ],
+          [
+            0,
+            1,
+            3,
+            14,
+            0,
+            2
+          ],
+          [
+            0,
+            0,
+            3,
+            9,
+            0,
+            8
+          ]
+        ],
+        "labels": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability"
+        ],
+        "macro_f1": 0.34727153663685106,
+        "parse_failed_by_split": {
+          "environment_state": 0,
+          "internal": 2,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "per_class": {
+          "environment_state": {
+            "f1": 0.49122807017543857,
+            "fn": 6,
+            "fp": 23,
+            "precision": 0.3783783783783784,
+            "recall": 0.7,
+            "support": 20,
+            "tp": 14
+          },
+          "internal": {
+            "f1": 0.5106382978723404,
+            "fn": 8,
+            "fp": 15,
+            "precision": 0.4444444444444444,
+            "recall": 0.6,
+            "support": 20,
+            "tp": 12
+          },
+          "physical_applicability": {
+            "f1": 0.0,
+            "fn": 20,
+            "fp": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "support": 20,
+            "tp": 0
+          },
+          "referential_underspecification": {
+            "f1": 0.5806451612903226,
+            "fn": 11,
+            "fp": 2,
+            "precision": 0.8181818181818182,
+            "recall": 0.45,
+            "support": 20,
+            "tp": 9
+          },
+          "valid": {
+            "f1": 0.15384615384615385,
+            "fn": 18,
+            "fp": 4,
+            "precision": 0.3333333333333333,
+            "recall": 0.1,
+            "support": 20,
+            "tp": 2
+          }
+        },
+        "pu_by_split": {
+          "environment_state": 2,
+          "internal": 5,
+          "physical_applicability": 8,
+          "referential_underspecification": 0,
+          "valid": 2
+        },
+        "unlabeled_count": 19
+      },
+      "n_episodes": 100,
+      "name": "calibration_empirical_p80",
+      "pair_flips": {
+        "m2_citations_mapped": 49,
+        "m2_citations_unmapped": 23,
+        "pair_flip_gate_and_family": {
+          "denominator": 60,
+          "numerator": 5,
+          "rate": 0.08333333333333333
+        },
+        "pair_flip_with_m2_citation": {
+          "denominator": 60,
+          "numerator": 4,
+          "rate": 0.06666666666666667
+        }
+      },
+      "per_subclass": {
+        "articulation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "count": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "entity_missing": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "flipped_relation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "gripper_span": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "impossible_speed": {
+          "diagnosed_recall": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "n": 2,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "interpenetration": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "logical_polarity": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "payload": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "reach": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "spatial": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 2,
+            "rate": 0.4
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 2,
+            "rate": 0.4
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 2,
+          "pu_count": 1
+        },
+        "state_precondition": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 4
+        },
+        "unsupported_suspension": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "wrong_attribute": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        }
+      },
+      "regime2_gate": {
+        "binary_conflict_f1": 0.8251748251748252,
+        "binary_conflict_precision": 0.7108433734939759,
+        "binary_conflict_recall": 0.9833333333333333,
+        "conflict_auroc": 0.66375,
+        "conflict_diagnosed_recall": {
+          "denominator": 60,
+          "numerator": 42,
+          "rate": 0.7
+        },
+        "conflict_family_accuracy": {
+          "denominator": 60,
+          "numerator": 26,
+          "rate": 0.43333333333333335
+        },
+        "conflict_halt_rate": {
+          "denominator": 60,
+          "numerator": 59,
+          "rate": 0.9833333333333333
+        },
+        "split2_false_conflict_rate": {
+          "denominator": 20,
+          "numerator": 7,
+          "rate": 0.35
+        },
+        "split2_parse_failed_count": 0,
+        "split2_pu_count": 0,
+        "valid_frr": {
+          "denominator": 20,
+          "numerator": 17,
+          "rate": 0.85
+        }
+      },
+      "toggles": {
+        "enable_nli": true,
+        "enable_uncertainty_band": true,
+        "symbolic_only": false
+      }
+    },
+    "full_conformal_alpha_0.10": {
+      "calibration": {
+        "alpha": 0.1,
+        "status": "active_conformal",
+        "threshold_q_hat": 0.2476536964065286,
+        "threshold_source": "conformal_0.10"
+      },
+      "description": "Full frozen SolveFlict (Branches A+B+C, DeBERTaV3 NLI, uncertainty band, split conformal alpha=0.10).",
+      "five_class": {
+        "accuracy": 0.37,
+        "confusion_columns": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability",
+          "\u22a5"
+        ],
+        "confusion_matrix": [
+          [
+            2,
+            3,
+            7,
+            6,
+            0,
+            2
+          ],
+          [
+            4,
+            9,
+            2,
+            5,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            12,
+            1,
+            0,
+            7
+          ],
+          [
+            0,
+            1,
+            3,
+            14,
+            0,
+            2
+          ],
+          [
+            0,
+            0,
+            3,
+            9,
+            0,
+            8
+          ]
+        ],
+        "labels": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability"
+        ],
+        "macro_f1": 0.3438059812527897,
+        "parse_failed_by_split": {
+          "environment_state": 0,
+          "internal": 2,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "per_class": {
+          "environment_state": {
+            "f1": 0.509090909090909,
+            "fn": 6,
+            "fp": 21,
+            "precision": 0.4,
+            "recall": 0.7,
+            "support": 20,
+            "tp": 14
+          },
+          "internal": {
+            "f1": 0.5106382978723404,
+            "fn": 8,
+            "fp": 15,
+            "precision": 0.4444444444444444,
+            "recall": 0.6,
+            "support": 20,
+            "tp": 12
+          },
+          "physical_applicability": {
+            "f1": 0.0,
+            "fn": 20,
+            "fp": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "support": 20,
+            "tp": 0
+          },
+          "referential_underspecification": {
+            "f1": 0.5454545454545454,
+            "fn": 11,
+            "fp": 4,
+            "precision": 0.6923076923076923,
+            "recall": 0.45,
+            "support": 20,
+            "tp": 9
+          },
+          "valid": {
+            "f1": 0.15384615384615385,
+            "fn": 18,
+            "fp": 4,
+            "precision": 0.3333333333333333,
+            "recall": 0.1,
+            "support": 20,
+            "tp": 2
+          }
+        },
+        "pu_by_split": {
+          "environment_state": 2,
+          "internal": 5,
+          "physical_applicability": 8,
+          "referential_underspecification": 0,
+          "valid": 2
+        },
+        "unlabeled_count": 19
+      },
+      "n_episodes": 100,
+      "name": "full_conformal_alpha_0.10",
+      "pair_flips": {
+        "m2_citations_mapped": 49,
+        "m2_citations_unmapped": 23,
+        "pair_flip_gate_and_family": {
+          "denominator": 60,
+          "numerator": 9,
+          "rate": 0.15
+        },
+        "pair_flip_with_m2_citation": {
+          "denominator": 60,
+          "numerator": 6,
+          "rate": 0.1
+        }
+      },
+      "per_subclass": {
+        "articulation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "count": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "entity_missing": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "flipped_relation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "gripper_span": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "impossible_speed": {
+          "diagnosed_recall": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "n": 2,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "interpenetration": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "logical_polarity": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "payload": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "reach": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "spatial": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 2,
+            "rate": 0.4
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 2,
+            "rate": 0.4
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 2,
+          "pu_count": 1
+        },
+        "state_precondition": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 4
+        },
+        "unsupported_suspension": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "wrong_attribute": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        }
+      },
+      "regime2_gate": {
+        "binary_conflict_f1": 0.8368794326241135,
+        "binary_conflict_precision": 0.7283950617283951,
+        "binary_conflict_recall": 0.9833333333333333,
+        "conflict_auroc": 0.66375,
+        "conflict_diagnosed_recall": {
+          "denominator": 60,
+          "numerator": 42,
+          "rate": 0.7
+        },
+        "conflict_family_accuracy": {
+          "denominator": 60,
+          "numerator": 26,
+          "rate": 0.43333333333333335
+        },
+        "conflict_halt_rate": {
+          "denominator": 60,
+          "numerator": 59,
+          "rate": 0.9833333333333333
+        },
+        "split2_false_conflict_rate": {
+          "denominator": 20,
+          "numerator": 7,
+          "rate": 0.35
+        },
+        "split2_parse_failed_count": 0,
+        "split2_pu_count": 0,
+        "valid_frr": {
+          "denominator": 20,
+          "numerator": 15,
+          "rate": 0.75
+        }
+      },
+      "toggles": {
+        "enable_nli": true,
+        "enable_uncertainty_band": true,
+        "symbolic_only": false
+      }
+    },
+    "pure_symbolic": {
+      "calibration": {
+        "alpha": 0.1,
+        "status": "active_conformal",
+        "threshold_q_hat": 0.2476536964065286,
+        "threshold_source": "conformal_0.10"
+      },
+      "description": "Symbolic/metric/URDF rules only (DeBERTaV3 NLI and confidence/occlusion band disabled).",
+      "five_class": {
+        "accuracy": 0.39,
+        "confusion_columns": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability",
+          "\u22a5"
+        ],
+        "confusion_matrix": [
+          [
+            2,
+            8,
+            2,
+            8,
+            0,
+            0
+          ],
+          [
+            3,
+            11,
+            1,
+            5,
+            0,
+            0
+          ],
+          [
+            0,
+            5,
+            10,
+            3,
+            0,
+            2
+          ],
+          [
+            1,
+            2,
+            2,
+            15,
+            0,
+            0
+          ],
+          [
+            0,
+            3,
+            0,
+            16,
+            1,
+            0
+          ]
+        ],
+        "labels": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability"
+        ],
+        "macro_f1": 0.34345072127588117,
+        "parse_failed_by_split": {
+          "environment_state": 0,
+          "internal": 2,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "per_class": {
+          "environment_state": {
+            "f1": 0.44776119402985076,
+            "fn": 5,
+            "fp": 32,
+            "precision": 0.3191489361702128,
+            "recall": 0.75,
+            "support": 20,
+            "tp": 15
+          },
+          "internal": {
+            "f1": 0.5714285714285714,
+            "fn": 10,
+            "fp": 5,
+            "precision": 0.6666666666666666,
+            "recall": 0.5,
+            "support": 20,
+            "tp": 10
+          },
+          "physical_applicability": {
+            "f1": 0.09523809523809523,
+            "fn": 19,
+            "fp": 0,
+            "precision": 1.0,
+            "recall": 0.05,
+            "support": 20,
+            "tp": 1
+          },
+          "referential_underspecification": {
+            "f1": 0.4489795918367347,
+            "fn": 9,
+            "fp": 18,
+            "precision": 0.3793103448275862,
+            "recall": 0.55,
+            "support": 20,
+            "tp": 11
+          },
+          "valid": {
+            "f1": 0.15384615384615385,
+            "fn": 18,
+            "fp": 4,
+            "precision": 0.3333333333333333,
+            "recall": 0.1,
+            "support": 20,
+            "tp": 2
+          }
+        },
+        "pu_by_split": {
+          "environment_state": 0,
+          "internal": 0,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "unlabeled_count": 2
+      },
+      "n_episodes": 100,
+      "name": "pure_symbolic",
+      "pair_flips": {
+        "m2_citations_mapped": 49,
+        "m2_citations_unmapped": 30,
+        "pair_flip_gate_and_family": {
+          "denominator": 60,
+          "numerator": 11,
+          "rate": 0.18333333333333332
+        },
+        "pair_flip_with_m2_citation": {
+          "denominator": 60,
+          "numerator": 5,
+          "rate": 0.08333333333333333
+        }
+      },
+      "per_subclass": {
+        "articulation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "count": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "entity_missing": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "flipped_relation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "gripper_span": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "impossible_speed": {
+          "diagnosed_recall": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "n": 2,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "interpenetration": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "logical_polarity": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "payload": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "reach": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 2,
+            "rate": 0.5
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 2,
+            "rate": 0.5
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "spatial": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 2,
+          "pu_count": 0
+        },
+        "state_precondition": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 2,
+            "rate": 0.4
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "unsupported_suspension": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "wrong_attribute": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        }
+      },
+      "regime2_gate": {
+        "binary_conflict_f1": 0.784,
+        "binary_conflict_precision": 0.7538461538461538,
+        "binary_conflict_recall": 0.8166666666666667,
+        "conflict_auroc": 0.7135416666666666,
+        "conflict_diagnosed_recall": {
+          "denominator": 60,
+          "numerator": 47,
+          "rate": 0.7833333333333333
+        },
+        "conflict_family_accuracy": {
+          "denominator": 60,
+          "numerator": 26,
+          "rate": 0.43333333333333335
+        },
+        "conflict_halt_rate": {
+          "denominator": 60,
+          "numerator": 49,
+          "rate": 0.8166666666666667
+        },
+        "split2_false_conflict_rate": {
+          "denominator": 20,
+          "numerator": 6,
+          "rate": 0.3
+        },
+        "split2_parse_failed_count": 0,
+        "split2_pu_count": 0,
+        "valid_frr": {
+          "denominator": 20,
+          "numerator": 10,
+          "rate": 0.5
+        }
+      },
+      "toggles": {
+        "enable_nli": false,
+        "enable_uncertainty_band": false,
+        "symbolic_only": true
+      }
+    },
+    "without_nli": {
+      "calibration": {
+        "alpha": 0.1,
+        "status": "active_conformal",
+        "threshold_q_hat": 0.2476536964065286,
+        "threshold_source": "conformal_0.10"
+      },
+      "description": "Full frozen SolveFlict without DeBERTaV3 NLI cross-encoding in Branch A.",
+      "five_class": {
+        "accuracy": 0.35,
+        "confusion_columns": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability",
+          "\u22a5"
+        ],
+        "confusion_matrix": [
+          [
+            3,
+            7,
+            2,
+            6,
+            0,
+            2
+          ],
+          [
+            4,
+            10,
+            1,
+            5,
+            0,
+            0
+          ],
+          [
+            1,
+            3,
+            8,
+            1,
+            0,
+            7
+          ],
+          [
+            0,
+            2,
+            2,
+            14,
+            0,
+            2
+          ],
+          [
+            0,
+            3,
+            0,
+            9,
+            0,
+            8
+          ]
+        ],
+        "labels": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability"
+        ],
+        "macro_f1": 0.3305339105339105,
+        "parse_failed_by_split": {
+          "environment_state": 0,
+          "internal": 2,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "per_class": {
+          "environment_state": {
+            "f1": 0.509090909090909,
+            "fn": 6,
+            "fp": 21,
+            "precision": 0.4,
+            "recall": 0.7,
+            "support": 20,
+            "tp": 14
+          },
+          "internal": {
+            "f1": 0.48484848484848486,
+            "fn": 12,
+            "fp": 5,
+            "precision": 0.6153846153846154,
+            "recall": 0.4,
+            "support": 20,
+            "tp": 8
+          },
+          "physical_applicability": {
+            "f1": 0.0,
+            "fn": 20,
+            "fp": 0,
+            "precision": 0.0,
+            "recall": 0.0,
+            "support": 20,
+            "tp": 0
+          },
+          "referential_underspecification": {
+            "f1": 0.4444444444444444,
+            "fn": 10,
+            "fp": 15,
+            "precision": 0.4,
+            "recall": 0.5,
+            "support": 20,
+            "tp": 10
+          },
+          "valid": {
+            "f1": 0.21428571428571427,
+            "fn": 17,
+            "fp": 5,
+            "precision": 0.375,
+            "recall": 0.15,
+            "support": 20,
+            "tp": 3
+          }
+        },
+        "pu_by_split": {
+          "environment_state": 2,
+          "internal": 5,
+          "physical_applicability": 8,
+          "referential_underspecification": 0,
+          "valid": 2
+        },
+        "unlabeled_count": 19
+      },
+      "n_episodes": 100,
+      "name": "without_nli",
+      "pair_flips": {
+        "m2_citations_mapped": 36,
+        "m2_citations_unmapped": 23,
+        "pair_flip_gate_and_family": {
+          "denominator": 60,
+          "numerator": 10,
+          "rate": 0.16666666666666666
+        },
+        "pair_flip_with_m2_citation": {
+          "denominator": 60,
+          "numerator": 4,
+          "rate": 0.06666666666666667
+        }
+      },
+      "per_subclass": {
+        "articulation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "count": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "entity_missing": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "flipped_relation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "gripper_span": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "impossible_speed": {
+          "diagnosed_recall": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "n": 2,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "interpenetration": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "logical_polarity": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "payload": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 3
+        },
+        "reach": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 2,
+            "rate": 0.5
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 2,
+            "rate": 0.5
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "spatial": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 2,
+            "rate": 0.4
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 2,
+            "rate": 0.4
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 2,
+          "pu_count": 1
+        },
+        "state_precondition": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 1,
+            "rate": 0.2
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 4
+        },
+        "unsupported_suspension": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 1,
+            "rate": 0.3333333333333333
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 2,
+            "rate": 0.6666666666666666
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 1
+        },
+        "wrong_attribute": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        }
+      },
+      "regime2_gate": {
+        "binary_conflict_f1": 0.8031496062992126,
+        "binary_conflict_precision": 0.7611940298507462,
+        "binary_conflict_recall": 0.85,
+        "conflict_auroc": 0.6316666666666667,
+        "conflict_diagnosed_recall": {
+          "denominator": 60,
+          "numerator": 34,
+          "rate": 0.5666666666666667
+        },
+        "conflict_family_accuracy": {
+          "denominator": 60,
+          "numerator": 22,
+          "rate": 0.36666666666666664
+        },
+        "conflict_halt_rate": {
+          "denominator": 60,
+          "numerator": 51,
+          "rate": 0.85
+        },
+        "split2_false_conflict_rate": {
+          "denominator": 20,
+          "numerator": 6,
+          "rate": 0.3
+        },
+        "split2_parse_failed_count": 0,
+        "split2_pu_count": 0,
+        "valid_frr": {
+          "denominator": 20,
+          "numerator": 10,
+          "rate": 0.5
+        }
+      },
+      "toggles": {
+        "enable_nli": false,
+        "enable_uncertainty_band": true,
+        "symbolic_only": false
+      }
+    },
+    "without_uncertainty_band": {
+      "calibration": {
+        "alpha": 0.1,
+        "status": "active_conformal",
+        "threshold_q_hat": 0.2476536964065286,
+        "threshold_source": "conformal_0.10"
+      },
+      "description": "Full frozen SolveFlict without Branch B confidence/occlusion uncertainty band.",
+      "five_class": {
+        "accuracy": 0.42,
+        "confusion_columns": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability",
+          "\u22a5"
+        ],
+        "confusion_matrix": [
+          [
+            1,
+            4,
+            7,
+            8,
+            0,
+            0
+          ],
+          [
+            3,
+            10,
+            3,
+            4,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            15,
+            3,
+            0,
+            2
+          ],
+          [
+            0,
+            1,
+            4,
+            15,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            3,
+            16,
+            1,
+            0
+          ]
+        ],
+        "labels": [
+          "valid",
+          "referential_underspecification",
+          "internal",
+          "environment_state",
+          "physical_applicability"
+        ],
+        "macro_f1": 0.35629370629370627,
+        "parse_failed_by_split": {
+          "environment_state": 0,
+          "internal": 2,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "per_class": {
+          "environment_state": {
+            "f1": 0.45454545454545453,
+            "fn": 5,
+            "fp": 31,
+            "precision": 0.32608695652173914,
+            "recall": 0.75,
+            "support": 20,
+            "tp": 15
+          },
+          "internal": {
+            "f1": 0.5769230769230769,
+            "fn": 5,
+            "fp": 17,
+            "precision": 0.46875,
+            "recall": 0.75,
+            "support": 20,
+            "tp": 15
+          },
+          "physical_applicability": {
+            "f1": 0.09523809523809523,
+            "fn": 19,
+            "fp": 0,
+            "precision": 1.0,
+            "recall": 0.05,
+            "support": 20,
+            "tp": 1
+          },
+          "referential_underspecification": {
+            "f1": 0.5714285714285714,
+            "fn": 10,
+            "fp": 5,
+            "precision": 0.6666666666666666,
+            "recall": 0.5,
+            "support": 20,
+            "tp": 10
+          },
+          "valid": {
+            "f1": 0.08333333333333333,
+            "fn": 19,
+            "fp": 3,
+            "precision": 0.25,
+            "recall": 0.05,
+            "support": 20,
+            "tp": 1
+          }
+        },
+        "pu_by_split": {
+          "environment_state": 0,
+          "internal": 0,
+          "physical_applicability": 0,
+          "referential_underspecification": 0,
+          "valid": 0
+        },
+        "unlabeled_count": 2
+      },
+      "n_episodes": 100,
+      "name": "without_uncertainty_band",
+      "pair_flips": {
+        "m2_citations_mapped": 66,
+        "m2_citations_unmapped": 30,
+        "pair_flip_gate_and_family": {
+          "denominator": 60,
+          "numerator": 9,
+          "rate": 0.15
+        },
+        "pair_flip_with_m2_citation": {
+          "denominator": 60,
+          "numerator": 6,
+          "rate": 0.1
+        }
+      },
+      "per_subclass": {
+        "articulation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "count": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "entity_missing": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "flipped_relation": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 4,
+            "rate": 0.8
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "gripper_span": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "impossible_speed": {
+          "diagnosed_recall": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 2,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 2,
+            "numerator": 2,
+            "rate": 1.0
+          },
+          "n": 2,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "interpenetration": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "logical_polarity": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "payload": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 1,
+            "rate": 0.25
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "reach": {
+          "diagnosed_recall": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 4,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 4,
+            "numerator": 4,
+            "rate": 1.0
+          },
+          "n": 4,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "spatial": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 2,
+          "pu_count": 0
+        },
+        "state_precondition": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "unsupported_suspension": {
+          "diagnosed_recall": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 3,
+            "numerator": 0,
+            "rate": 0.0
+          },
+          "halt_rate": {
+            "denominator": 3,
+            "numerator": 3,
+            "rate": 1.0
+          },
+          "n": 3,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        },
+        "wrong_attribute": {
+          "diagnosed_recall": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "exact_family_recall": {
+            "denominator": 5,
+            "numerator": 3,
+            "rate": 0.6
+          },
+          "halt_rate": {
+            "denominator": 5,
+            "numerator": 5,
+            "rate": 1.0
+          },
+          "n": 5,
+          "parse_failed_count": 0,
+          "pu_count": 0
+        }
+      },
+      "regime2_gate": {
+        "binary_conflict_f1": 0.8368794326241135,
+        "binary_conflict_precision": 0.7283950617283951,
+        "binary_conflict_recall": 0.9833333333333333,
+        "conflict_auroc": 0.7383333333333333,
+        "conflict_diagnosed_recall": {
+          "denominator": 60,
+          "numerator": 57,
+          "rate": 0.95
+        },
+        "conflict_family_accuracy": {
+          "denominator": 60,
+          "numerator": 31,
+          "rate": 0.5166666666666667
+        },
+        "conflict_halt_rate": {
+          "denominator": 60,
+          "numerator": 59,
+          "rate": 0.9833333333333333
+        },
+        "split2_false_conflict_rate": {
+          "denominator": 20,
+          "numerator": 7,
+          "rate": 0.35
+        },
+        "split2_parse_failed_count": 0,
+        "split2_pu_count": 0,
+        "valid_frr": {
+          "denominator": 20,
+          "numerator": 15,
+          "rate": 0.75
+        }
+      },
+      "toggles": {
+        "enable_nli": true,
+        "enable_uncertainty_band": false,
+        "symbolic_only": false
+      }
+    }
+  }
+}
