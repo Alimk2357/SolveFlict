@@ -91,13 +91,18 @@ class VLAPolicy(Protocol):
         ...
 
 
-GateOutput = GateDecision | tuple[GateDecision, StageLatencyMs]
+GateOutput = (
+    GateDecision
+    | tuple[GateDecision, StageLatencyMs]
+    | tuple[GateDecision, StageLatencyMs, str | None]
+)
 
 
 class PreExecutionHook(Protocol):
     """Pre-execution gate evaluated on ``obs_0`` before the first command ``a_0`` exists.
 
-    Returns a :class:`GateDecision` (optionally with its stage latency breakdown). With
+    Returns a :class:`GateDecision`, optionally with its stage latency breakdown and the
+    ``runtime_error`` string of a halt (parse failure or failed explanation). With
     ``dispatch=False`` the harness forwards nothing to the controller.
     """
 
@@ -343,19 +348,22 @@ class EpisodeResult:
         return is_rerun_eligible(self.trace)
 
 
-def _unpack_gate_output(output: Any) -> tuple[GateDecision, StageLatencyMs | None]:
+def _unpack_gate_output(output: Any) -> tuple[GateDecision, StageLatencyMs | None, str | None]:
     if isinstance(output, GateDecision):
-        return output, None
+        return output, None, None
     if (
         isinstance(output, tuple)
-        and len(output) == 2
+        and len(output) in (2, 3)
         and isinstance(output[0], GateDecision)
         and isinstance(output[1], StageLatencyMs)
     ):
-        return output[0], output[1]
+        error = output[2] if len(output) == 3 else None
+        if error is not None and output[0].dispatch:
+            raise ValueError(f"A gate that reports an error must not dispatch: {error!r}.")
+        return output[0], output[1], error
     raise TypeError(
-        "gate_fn must return a GateDecision or a (GateDecision, StageLatencyMs) tuple, "
-        f"got {type(output).__name__}."
+        "gate_fn must return a GateDecision or a (GateDecision, StageLatencyMs[, runtime_error]) "
+        f"tuple, got {type(output).__name__}."
     )
 
 
@@ -433,7 +441,7 @@ class ClosedLoopHarness:
         code_revision = getattr(policy, "code_revision", None)
         if code_revision is not None:
             self._model_revisions["vla_policy_code"] = f"{OPENVLA_CODE_REPO}@{code_revision}"
-        self._model_revisions.update(extra_model_revisions or {})
+        self._gate_model_revisions = dict(extra_model_revisions or {})
 
     def run_episode(
         self,
@@ -505,7 +513,9 @@ class ClosedLoopHarness:
             "seed": seed,
             "pair_id": pair_id,
             "config_hash_manifest_ref": config_hash_manifest_ref,
-            "model_revisions": self._model_revisions,
+            # The extra revisions belong to the gate's models, which an ungated run never uses.
+            "model_revisions": self._model_revisions
+            | (self._gate_model_revisions if gate_fn is not None else {}),
         }
         try:
             obs = self.env.reset(scene_spec, seed)
@@ -519,6 +529,8 @@ class ClosedLoopHarness:
             displacement_threshold_m=self._telemetry.pvr_displacement_threshold_m,
         )
 
+        task_success: bool | None = None
+        runtime_error: str | None = None
         if gate_fn is None:
             # No gate ran, so the t = 0 gate cost is zero by definition.
             decision, latencies = pass_through_decision(self._ungated_alpha), StageLatencyMs()
@@ -531,11 +543,9 @@ class ClosedLoopHarness:
                     raise
                 return self._pre_dispatch_crash(exc, stage="gate", record=record)
             gate_ms = (time.perf_counter() - gate_start) * 1000.0
-            decision, reported = _unpack_gate_output(output)
+            decision, reported, runtime_error = _unpack_gate_output(output)
             latencies = _gate_latencies(reported, gate_ms)
 
-        task_success: bool | None = None
-        runtime_error: str | None = None
         if decision.dispatch:
             # Seeded only now: RNG draws made by the gate cannot shift the rollout, and a
             # blocked episode never touches the policy.

@@ -39,7 +39,10 @@ ACTION_ACTIVITY_ATOL = 1e-6
 
 
 class RuntimeCategory(StrEnum):
-    """Why an executed rollout ended without a clean goal-predicate outcome.
+    """Why an episode ended without a clean gate decision or goal-predicate outcome.
+
+    ``PARSE_FAILURE`` and ``EXPLAINER_ERROR`` come from the gate and only occur on halts. An
+    explainer error leaves the halt itself untouched.
 
     Only ``INFRA_CRASH`` is eligible for a rerun. Every other category is a model or
     environment outcome and stays in the evaluation denominators.
@@ -49,6 +52,8 @@ class RuntimeCategory(StrEnum):
     POLICY_ERROR = "policy_error"
     ENV_ERROR = "env_error"
     INFRA_CRASH = "infra_crash"
+    PARSE_FAILURE = "parse_failure"
+    EXPLAINER_ERROR = "explainer_error"
 
 
 RERUN_ELIGIBLE_CATEGORIES = frozenset({RuntimeCategory.INFRA_CRASH})
@@ -63,6 +68,7 @@ _INFRA_EXCEPTION_NAMES = frozenset(
         "GLError",
         "GLFWError",
         "MemoryError",  # host RAM exhaustion
+        "VerifierInfrastructureError",  # one of the above, relayed by the verifier process
     }
 )
 
