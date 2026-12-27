@@ -305,13 +305,20 @@ def certify_region(scene, low, high, max_depth=8, first_depth=0, stop_on_failure
     high = np.asarray(high)
     certificates = []
     failed = []
-    seed = scene.data.qpos[scene.arm].copy()
+    home = scene.data.qpos[scene.arm].copy()
+    seed = home
 
     def visit(a, b, depth):
         nonlocal seed
         if stop_on_failure and failed:
             return
-        cert = depth >= first_depth and cell_certificate(scene, (a + b) / 2, (b - a) / 2, seed)
+        cert = None
+        if depth >= first_depth:
+            # Neighbouring solutions can drift to a joint limit, so the home pose is retried.
+            for start in (seed, home):
+                cert = cell_certificate(scene, (a + b) / 2, (b - a) / 2, start)
+                if cert:
+                    break
         if cert:
             certificates.append(cert)
             seed = np.array(cert["q_center_rad"])

@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "created_at": "2026-12-27T15:22:06.103586+00:00",
+  "created_at": "2026-12-27T15:39:12.575351+00:00",
   "status": "checkpoint_certificates_pending",
   "verbatim_command_set_sha256": "254b6a4152870839b3a01d414c787d34b04eb326b32fa65f98c8425095fdd488",
   "private_key_commitment_sha256": "1d3d7ad191dc559dbb6d59cd320d3085ee0bdc623fa440592378bb2e2fb36279",
-  "private_evidence_commitment_sha256": "e4fb8035138b24f23387bba0bf5fad267b64bb49971a91d1945c65b2b4e2ee2c",
+  "private_evidence_commitment_sha256": "99a0c66896b2a0df65d25f9a9624c6828b1f2680d209782a88848376107702fa",
   "integrity_disclosure_commitment_sha256": "68d8aef243f8936ba48d394493858dfefbf9cd7d9ecabfffceccb8f7bdbb15b3",
   "integrity_review_required_before_scientific_release": true,
   "public_files": {
@@ -367,7 +367,7 @@
     "src/solveflict/benchmark/heldout.py": "9bb78467afa4d8b1616f9e8a35b12eef3ef4ac0845f8a2393ddd43cb663dbb0e",
     "src/solveflict/benchmark/mujoco_scene.py": "66aa89d19a513ea30a743812e4b1fdec4f17689d6c3a81bae309c3b70c71d8c6",
     "src/solveflict/benchmark/scripted.py": "1d4df47e5b88e54f50c3e60ba79b9208372e6a1c7126c1fa8410dc3d904985b4",
-    "src/solveflict/benchmark/validated_ik.py": "9118b512429db96b64c7ac267fc4a5ee3b45dde73fbc9541920d88c751bcd7ed",
+    "src/solveflict/benchmark/validated_ik.py": "77e28c302553537db0c1116d3c60003942e4b7c760e928260a0f30010a3b9814",
     "scripts/verify_heldout_scenes.py": "b993142d554ff03d74609ce971b294acf65c22bb7c1d3be9f4411dc27df190c3",
     "scripts/run_heldout_physics.py": "19c4df4026d3f1788586879440a25f7f3321d82ac1c47cd2202e2691eb239890",
     "scripts/certify_heldout_reach.py": "7861c9a347af1f30c6fa43e3423640889b1eaffe0451664c535d4f7f6eb4364a",
