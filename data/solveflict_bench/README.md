@@ -2,8 +2,7 @@
 
 [Draft PR #27](https://github.com/Alimk2357/SolveFlict/pull/27) — review and merge held.
 
-**Checkpoint: two of the 20 interval reach certificates are still being computed, so the
-final audit has not passed yet.** Contents: **100 episodes, 20 per split, 60 counterfactual links,
+The authoring audit passes: **100 episodes, 20 per split, 60 counterfactual links,
 20 valid bases, five sequential B2 reversals, and 100 blind annotation items.**
 This is a pre-adjudication author key. Scientific release stays gated on WP-13 independent
 blind annotation and agreement. The WP-10 freeze (`1.0.0-m3-frozen`) is on `main`, and no
@@ -60,7 +59,9 @@ blocks and objects on the cabinet can be cut by its border.
 - Four reach conflicts have a certificate over all joint configurations. The arm cannot place
   its grasp point farther than 0.9561 m from the shoulder. The smallest clearance left
   after the 5-cm perturbation ball is 42 mm.
-- Interval certificates cover 18 of the 20 valid target perturbation balls; two are pending.
+- All 20 valid target perturbation balls are covered by **12,279 interval-certified
+  parameter boxes**. Poincare–Miranda face-sign certificates establish joint-limit
+  constrained IK existence throughout the boxes.
 - Commands, IDs and seeds have zero intersections with the 80 manifest records (30
   development, 50 calibration). Layouts are disjoint by geometry: each held-out plate is
   absent or at least 3 cm outside every region from which LIBERO samples the plate of a source

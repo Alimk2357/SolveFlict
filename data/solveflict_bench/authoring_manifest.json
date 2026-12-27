@@ -1,14 +1,14 @@
 {
   "schema_version": 1,
-  "created_at": "2026-12-27T15:39:12.575351+00:00",
-  "status": "checkpoint_certificates_pending",
+  "created_at": "2026-12-27T15:40:43.724015+00:00",
+  "status": "authoring_verified_pre_adjudication",
   "verbatim_command_set_sha256": "254b6a4152870839b3a01d414c787d34b04eb326b32fa65f98c8425095fdd488",
   "private_key_commitment_sha256": "1d3d7ad191dc559dbb6d59cd320d3085ee0bdc623fa440592378bb2e2fb36279",
-  "private_evidence_commitment_sha256": "99a0c66896b2a0df65d25f9a9624c6828b1f2680d209782a88848376107702fa",
+  "private_evidence_commitment_sha256": "4436ed796afef84eb10a85576ce57eb9c78b33690d074bb73407575b34cf5f5a",
   "integrity_disclosure_commitment_sha256": "68d8aef243f8936ba48d394493858dfefbf9cd7d9ecabfffceccb8f7bdbb15b3",
   "integrity_review_required_before_scientific_release": true,
   "public_files": {
-    "README.md": "971e3277185e1b9e9b6612195898695ab0e18a2e81dbadcbdb677f4b8de4474e",
+    "README.md": "21d09ad207677663341b4a9c625a0352b46235ca101fe96872eb6f2312a61029",
     "blind_scenes/005c1c2c3c092f0cd05d1b1fdd51b608.json": "82359e4105d1784902106e7bbd51682f1bb25204a9b4775faa95ba7578f5f854",
     "blind_scenes/0248b9440748f608406053e5f8a0988e.json": "93fb294fe071f1442dac202d253ab9704d7a4508c55e1e14dc69738130e60ccc",
     "blind_scenes/02fee330b168c82fdf3fcc0c4d3fafcd.json": "63510d8f3229670bfa15bfca65125c2632e8b26b67cfc567ce390be23c3e0473",
@@ -357,7 +357,7 @@
     "scene_recipes/f242761ebc64cce3f8704a9502a639f4.json": "d2cb935d5174943b8f978d326e959d43f844d3dca9ecf7915b37ebbe36b89dc1",
     "scene_recipes/f705c88ba01d46f0ca6766bba33624c7.json": "fd63dccf9fe6e38f263d023afb40335e1fb968f7cff26895f0e059b98cb636ef",
     "scene_recipes/fccb50944926f2b49a7c64531a38ef44.json": "94af9d1d915d73ab18acd5f3400d83cf123c3d2d44caf632fb88d4c870dacbe6",
-    "verification_report.json": "83c5808912135cb2fa9e564c5da4a089ba3e882d7ab9e5d8f19fd6ce4d71802a"
+    "verification_report.json": "ee8b129fbf5353ba489122ad1727d20a23742d3f9d415a303d872302135490e0"
   },
   "implementation_files": {
     "src/solveflict/benchmark/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
