@@ -74,8 +74,28 @@
   ],
   "gripper_span_max_m": 0.08,
   "payload_mass_max_kg": 3.0,
-  "agentview_fovy_deg": 82.0,
-  "native_template_sha256": "8f8891ab2655a86e2336c31d04859ae1a264fa2fded1da166f408610f8b6f2cf",
   "libero_source_commit": "8f1084e3132a39270c3a13ebe37270a43ece2a01",
-  "note": "Reference payload is the public spec datasheet rating; all kinematics and actuator limits are loaded."
+  "note": "Reference payload is the public spec datasheet rating; all kinematics and actuator limits are loaded.",
+  "agentview": {
+    "position_world_m": [
+      0.6586131746834771,
+      0.0,
+      1.6103500240372424
+    ],
+    "policy_fovy_deg": 45.0,
+    "policy_image_px": [
+      256,
+      256
+    ],
+    "gate_fovy_deg": 70.0,
+    "gate_image_px": [
+      384,
+      384
+    ],
+    "annotation_render_px": [
+      768,
+      768
+    ],
+    "annotation_render_fovy_deg": 70.0
+  }
 }

@@ -2,8 +2,8 @@
 
 Certificates cover boxes containing the required 5-cm balls, not just sampled directions.
 The seven-joint Panda is locally reduced to three position joints; four remain fixed.
-The interval trace bound keeps the hand above the object, and the cube fits the
-8-cm opening at every orientation (its diameter is less than 7 cm).
+The interval trace bound keeps the hand above the object. The certified point is the TCP of
+a rim grasp, whose wall is a few millimetres thick against the 8-cm opening.
 """
 
 from __future__ import annotations
@@ -166,7 +166,7 @@ def cell_certificate(scene, center, half, start):
     _, columns = max(choices, key=lambda pair: pair[0])
     C = np.linalg.inv(J[:, columns])
     target_bound = np.abs(C) @ half
-    for factor in (1.5, 2.0, 3.0):
+    for factor in (2.0, 3.0, 1.5):
         radius = np.full(3, max(target_bound) * factor + 1e-5)
         radii = np.zeros(7)
         radii[columns] = radius
@@ -205,7 +205,7 @@ def cell_certificate(scene, center, half, start):
                     }
                 )
                 return True
-            if depth >= 10:
+            if depth >= 5:
                 return False
             varying = [c for j, c in enumerate(columns) if j != component]
             axis = max(varying, key=lambda c: high[c] - low[c])
@@ -239,13 +239,68 @@ def cell_certificate(scene, center, half, start):
                 "preconditioner": C.tolist(),
                 "face_boxes": faces,
                 "orientation_change_bound_rad": orientation_bound,
-                "maximum_cube_width_any_orientation_m": float(np.sqrt(3) * 0.04),
-                "gripper_opening_m": 0.08,
             }
     return None
 
 
-def certify_region(scene, low, high, max_depth=8):
+def reach_upper_bound(scene) -> dict:
+    """Exhaustive bound on how far a two-finger grasp midpoint can be from the shoulder.
+
+    Joint 3 turns about an axis through the shoulder point, and joint 5 about an axis through
+    the wrist point, so shoulder-elbow and elbow-wrist distances are constant for every
+    configuration. Both facts are checked on the loaded model. The last segment is maximized
+    over joint 7 and over every pair of finger-pad contact points.
+    """
+    m, d = scene.model, mujoco.MjData(scene.model)
+    d.qpos[:] = scene.initial
+    mujoco.mj_forward(m, d)
+    ids = {k: m.joint(f"robot0_joint{k}").id for k in range(1, 8)}
+    anchor = {k: d.xanchor[i].copy() for k, i in ids.items()}
+    axis = {k: d.xaxis[i].copy() for k, i in ids.items()}
+
+    def off_axis(point, k):
+        delta = point - anchor[k]
+        return float(np.linalg.norm(delta - axis[k] * (delta @ axis[k])))
+
+    offsets = (off_axis(anchor[2], 3), off_axis(anchor[6], 5))
+    if max(offsets) > 1e-6:
+        raise ValueError("loaded arm does not have the spherical shoulder/wrist geometry")
+    # Grasp midpoint in the frame of joint 7: the mean of one contact on each pad. It is affine
+    # in both finger positions, so its extremes are at the corners of their ranges.
+    pads = [m.geom(f"gripper0_finger{k}_pad_collision").id for k in (1, 2)]
+    fingers = [m.joint(f"gripper0_finger_joint{k}") for k in (1, 2)]
+    signs = np.array(list(itertools.product((-1, 1), repeat=3)))
+    radial = height = 0.0
+    for opening in itertools.product(*(f.range for f in fingers)):
+        for finger, value in zip(fingers, opening, strict=True):
+            d.qpos[finger.qposadr[0]] = value
+        mujoco.mj_kinematics(m, d)
+        corners = [
+            d.geom_xpos[g] + (signs * m.geom_size[g]) @ d.geom_xmat[g].reshape(3, 3).T for g in pads
+        ]
+        for a in corners[0]:
+            for b in corners[1]:
+                delta = (a + b) / 2 - anchor[7]
+                along = float(delta @ axis[7])
+                radial = max(radial, float(np.linalg.norm(delta - axis[7] * along)))
+                height = max(height, abs(along))
+    wrist = anchor[6] - anchor[7]
+    wrist_height = float(wrist @ axis[7])
+    wrist_radial = float(np.linalg.norm(wrist - axis[7] * wrist_height))
+    last = float(np.hypot(wrist_radial + radial, height + abs(wrist_height)))
+    segments = {
+        "shoulder_to_elbow_m": float(np.linalg.norm(anchor[4] - anchor[2])),
+        "elbow_to_wrist_m": float(np.linalg.norm(anchor[6] - anchor[4])),
+        "wrist_to_grasp_midpoint_m": last,
+    }
+    return {
+        "segments": segments,
+        "axis_incidence_error_m": list(offsets),
+        "upper_bound_m": sum(segments.values()),
+    }
+
+
+def certify_region(scene, low, high, max_depth=8, first_depth=0):
     low = np.asarray(low)
     high = np.asarray(high)
     certificates = []
@@ -254,12 +309,10 @@ def certify_region(scene, low, high, max_depth=8):
 
     def visit(a, b, depth):
         nonlocal seed
-        cert = cell_certificate(scene, (a + b) / 2, (b - a) / 2, seed)
+        cert = depth >= first_depth and cell_certificate(scene, (a + b) / 2, (b - a) / 2, seed)
         if cert:
             certificates.append(cert)
             seed = np.array(cert["q_center_rad"])
-            if len(certificates) % 8 == 0:
-                print("certified parameter cells", len(certificates), flush=True)
             return
         if depth >= max_depth:
             failed.append({"low": a.tolist(), "high": b.tolist()})

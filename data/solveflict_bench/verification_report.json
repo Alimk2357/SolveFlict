@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "status": "verified",
+  "status": "blocked",
   "schema_valid": 100,
   "episodes": 100,
   "paired_links": 60,
@@ -12,17 +12,19 @@
     "seeds": 0
   },
   "errors": [],
-  "blocked": [],
+  "blocked": [
+    "complete 5-cm positive reach-ball interval certificates pending"
+  ],
   "structural_pass": true,
-  "authoring_ready": true,
+  "authoring_ready": false,
   "release_ready": false,
   "merge_gates": [
     "WP-10 hash freeze",
     "WP-13 independent blind annotation and agreement"
   ],
   "physics": {
-    "positive_reach_balls_certified": 20,
-    "positive_reach_parameter_cells": 1603,
+    "positive_reach_balls_certified": 5,
+    "positive_reach_parameter_cells": 2946,
     "author_metadata_complete": 100,
     "scene_evidence_complete": 44,
     "deterministic_target_controls": 40,

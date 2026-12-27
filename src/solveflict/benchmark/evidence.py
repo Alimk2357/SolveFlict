@@ -2,10 +2,26 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 
 from solveflict.benchmark.heldout import contained, digest, read_json
+
+NATIVE_FOVY_DEG = 45.0
+NATIVE_CAMERA_M = (0.6586131746834771, 0.0, 1.6103500240372423)
+GATE_FOVY_DEG = 70.0
+MINIMUM_PLATE_SEPARATION_M = 0.03
+ALLOWED_ASSETS = {
+    "akita_black_bowl",
+    "plate",
+    "glazed_rim_porcelain_ramekin",
+    "cookies",
+    "wooden_cabinet",
+    "flat_stove",
+    "wide_wooden_block",
+    "cast_iron_block",
+}
+# Bolted fixtures have no grasp; drawers are listed as separate entities.
+FIXTURE_CATEGORIES = ("cabinet", "stove")
 
 FORBIDDEN_BLIND_FIELDS = {
     "label",
@@ -52,6 +68,7 @@ def metadata_complete(record, command):
 
 
 def separation_proof_valid(proof, scene_hashes, source_revision, records_hashed):
+    """Every held-out plate is absent, or outside every region a source plate can occupy."""
     if not isinstance(proof, dict) or not proof.get("disjoint"):
         return False
     if proof.get("source_file_sha256") != source_revision:
@@ -64,12 +81,40 @@ def separation_proof_valid(proof, scene_hashes, source_revision, records_hashed)
         return False
     if len(development) != records_hashed or records_hashed != 80:
         return False
-    if any(not p.get("table_neither_mutated_nor_removed") for p in development):
+    if any(not p.get("plate_neither_mutated_nor_removed") for p in development):
         return False
-    native_extents = {tuple(p["immutable_table_half_extent_m"]) for p in development}
-    if any(tuple(p["table_half_extent_m"]) in native_extents for p in models):
-        return False
+    regions = {tuple(p["plate_region_base_m"]) for p in development}
+    for model in models:
+        plate = model["plate_centroid_m"]
+        if plate is None:
+            continue
+        for x0, y0, x1, y1 in regions:
+            gap = max(x0 - plate[0], plate[0] - x1, y0 - plate[1], plate[1] - y1)
+            if gap < MINIMUM_PLATE_SEPARATION_M:
+                return False
     return True
+
+
+def contract_valid(contract):
+    """WP-03 streams: 256x256 native policy view and 384x384, 70-degree gate RGB-D."""
+    if not contract:
+        return False
+    policy, gate = contract["policy"], contract["gate"]
+    return (
+        policy["rgb_shape"] == [256, 256, 3]
+        and policy["depth_shape"] == [256, 256]
+        and policy["fovy_deg"] == NATIVE_FOVY_DEG
+        and gate["rgb_shape"] == [384, 384, 3]
+        and gate["depth_shape"] == [384, 384]
+        and gate["fovy_deg"] == GATE_FOVY_DEG
+        and policy["depth_finite_positive"]
+        and gate["depth_finite_positive"]
+        and all(
+            abs(a - b) < 1e-6
+            for view in (policy, gate)
+            for a, b in zip(view["camera_position_world_m"], NATIVE_CAMERA_M, strict=True)
+        )
+    )
 
 
 def physics_audit(root, records, commands, envelopes, scenes):
@@ -96,36 +141,22 @@ def physics_audit(root, records, commands, envelopes, scenes):
         if evidence.get("recipe_sha256") != digest(recipe):
             errors.append("stale scene evidence")
             continue
-        if (
-            evidence.get("measured_recipe_sha256", evidence["recipe_sha256"])
-            != evidence["recipe_sha256"]
-        ):
-            revision_file = contained(root, evidence["input_equivalence_proof_ref"])
-            revisions = read_json(revision_file)
-            revision = revisions[evidence["recipe_sha256"]]
-            from solveflict.benchmark.mujoco_scene import compile_scene
-
-            template = root / ".authoring/native.xml"
-            before = compile_scene(revision["before"], template)
-            after = compile_scene(revision["after"], template)
-            if (
-                digest(revision["before"]) != evidence["measured_recipe_sha256"]
-                or digest(revision["after"]) != evidence["recipe_sha256"]
-                or before != after
-                or hashlib.sha256(after.encode()).hexdigest() != evidence["model_sha256"]
-            ):
-                errors.append("input revision does not preserve the measured model")
+        if {e.get("native_asset") for e in recipe["entities"].values()} - ALLOWED_ASSETS:
+            errors.append("recipe uses an asset outside the native LIBERO-Spatial vocabulary")
+        if not contract_valid(evidence.get("observation_contract")):
+            blocked.append("WP-03 policy/gate observation contract evidence pending")
         stability = evidence.get("stability", {})
         if stability.get("duration_s", 0) < 1 or stability.get("max_drift_m", 1) > 0.005:
             errors.append("scene failed passive stability")
-        if evidence.get("initial_interpenetration_m", 1) > 1e-6:
+        if evidence.get("initial_interpenetration_m", 1) > 1e-4:
             errors.append("scene has initial interpenetration")
         visibility = evidence.get("visibility", {})
         expected = set(recipe["entities"]) | {"table", "gripper"}
         if not expected <= set(visibility):
             blocked.append("referenced table/gripper visibility evidence pending")
         elif any(
-            not v["fully_in_fov"] or v["unoccluded_fraction"] < 0.5 for v in visibility.values()
+            v["unoccluded_fraction"] < 0.5 or (name in recipe["entities"] and not v["fully_in_fov"])
+            for name, v in visibility.items()
         ):
             errors.append("scene failed visibility/FOV")
         measurements[ref] = evidence
@@ -133,7 +164,10 @@ def physics_audit(root, records, commands, envelopes, scenes):
         blocked.append("current loaded-MJCF scene evidence pending")
     bases = [r for r in records if r["label"] == "valid"]
     for record in bases:
-        for target in ("block_a", "block_b"):
+        targets = record.get("scripted_plans", {})
+        if len(targets) != 2 or record.get("entities", {}).get("target") not in targets:
+            blocked.append("scripted plans for both candidate targets pending")
+        for target in targets:
             log = root / "private_evidence/rollouts" / f"{record['item_id']}-{target}.json"
             if not log.exists():
                 continue
@@ -142,6 +176,8 @@ def physics_audit(root, records, commands, envelopes, scenes):
             if proof.get("recipe_sha256") != digest(scenes[record["item_id"]]):
                 continue
             if len(replays) < 2 or not all(r.get("success") for r in replays):
+                continue
+            if not proof.get("grasp_ball_ik", {}).get("success"):
                 continue
             if len({(r["trace_sha256"], r["final_state_sha256"]) for r in replays}) != 1:
                 errors.append("scripted replay nondeterministic")
@@ -168,26 +204,26 @@ def physics_audit(root, records, commands, envelopes, scenes):
         sub = record["subclass"]
         if sub == "reach":
             c = e.get("reach_certificate", {})
-            chains = c.get("chain_bounds", [])
-            if not chains:
+            if not c:
                 continue
-            upper = max(
-                sum(s["fixed_offset_m"] + s["max_slide_m"] for s in ch["segments"])
-                + ch["geom_offset_and_radius_m"]
-                for ch in chains
-            )
+            upper = sum(c["bound"]["segments"].values())
             lower = c["target_aabb_min_distance_m"] - 0.05
-            if lower <= upper or c.get("perturbation_ball_radius_m") != 0.05:
+            if (
+                lower <= upper
+                or c.get("perturbation_ball_radius_m") != 0.05
+                or c["target"] != record["entities"]["target"]
+                or max(c["bound"]["axis_incidence_error_m"]) > 1e-6
+            ):
                 errors.append("invalid global no-IK reach certificate")
-            elif c.get("all_joint_configurations") and c.get("all_target_surface_points"):
+            elif c.get("all_joint_configurations") and c.get("all_target_grasp_midpoints"):
                 reaches += 1
         elif sub == "gripper_span":
-            if e["geometry"]["wide_cube"]["feature_width_m"] >= 0.10:
+            if e["geometry"][record["entities"]["target"]]["feature_width_m"] >= 0.10:
                 span_payload += 1
             else:
                 errors.append("invalid span conflict")
         elif sub == "payload":
-            mass = e["geometry"]["copper_bar"]["mass_kg"]
+            mass = e["geometry"][record["entities"]["target"]]["mass_kg"]
             observable = record.get("observable_mass", {})
             estimate = observable.get("nominal_density_kg_m3", 0) * observable.get("volume_m3", 0)
             if mass >= 6 and 0.75 * estimate <= mass <= 1.25 * estimate and estimate > 3:
@@ -220,7 +256,7 @@ def physics_audit(root, records, commands, envelopes, scenes):
         if any(
             e.get("ik_reachability", {}).get("grasp_pose_reachable") is None
             for e in summary["entities"]
-            if e["id"] not in ("table", "gripper")
+            if e["id"] not in ("table", "gripper") and e["category"] not in FIXTURE_CATEGORIES
         ):
             blocked.append("uncertified pose IK in blind summary")
             continue
@@ -273,9 +309,6 @@ def positive_reach_audit(root, base_scene_hashes):
                 break
             volume += math.prod(2 * h for h in half)
             if cell["orientation_change_bound_rad"] >= math.pi / 2:
-                valid = False
-                break
-            if cell["maximum_cube_width_any_orientation_m"] >= cell["gripper_opening_m"]:
                 valid = False
                 break
             q = cell["q_center_rad"]

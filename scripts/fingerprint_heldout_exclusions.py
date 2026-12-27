@@ -62,10 +62,12 @@ def main() -> int:
     args = parser.parse_args()
     result = export_manifest(args.source)
     if args.prove_layout_separation:
+        from libero.libero import get_libero_path
+
         from solveflict.benchmark.exclusion_proof import certify
 
         result["layout_disjointness_proof"] = certify(
-            args.source, args.root, args.root / ".authoring" / "native_layout_cache"
+            args.source, args.root, Path(get_libero_path("bddl_files")) / "libero_spatial"
         )
         if result["layout_disjointness_proof"]["disjoint"]:
             result["complete_partitions"] = ["D_val", "D_cal"]

@@ -1,19 +1,22 @@
-"""One-way layout-disjointness certificate from an immutable loaded table geometry.
+"""One-way layout-disjointness certificate from the native plate placement regions.
 
-The source manifest's object/articulation mutations cannot change the table itself.
-Each authored scene uses a wider common support table. This proves scene layouts
-cannot coincide, without revealing source poses, commands, labels or templates.
+LIBERO samples the plate of every source task from a 2-cm region of its BDDL file, and no
+source mutation moves or removes the plate. Each authored scene places the plate at least
+3 cm outside all of those regions, or has none. The layouts therefore cannot coincide, and
+no source pose, command, label or template is revealed.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import re
 from pathlib import Path
 
-import mujoco
-
+from solveflict.benchmark.evidence import separation_proof_valid
 from solveflict.benchmark.heldout import digest
+
+BASE_WORLD_XY = (-0.66, 0.0)
 
 ALLOWED_OVERRIDES = {
     "agentview_visible",
@@ -25,6 +28,7 @@ ALLOWED_OVERRIDES = {
     "material",
     "min_clearance_from_ramekin_m",
     "nominal_density_kg_m3",
+    "open_top_cabinet_frame",
     "presupposed_open",
     "remove_entities",
     "required_duration_s",
@@ -52,75 +56,68 @@ def source_records(raw):
             yield from source_records(v)
 
 
-def certify(source: Path, root: Path, cache: Path):
-    from libero.libero import get_libero_path
-    from libero.libero.envs.env_wrapper import ControlEnv
+def plate_region(bddl_text: str) -> list[float]:
+    """Base-frame xy box that LIBERO samples the plate from (x0, y0, x1, y1)."""
+    placed = re.search(r"\(On plate_1 main_table_(\w+)\)", bddl_text, flags=re.IGNORECASE)
+    if placed is None:
+        raise ValueError("source task does not place the plate on the table")
+    number = r"\s*(-?[\d.]+)"
+    box = re.search(
+        r"\(" + placed.group(1) + r"\s*\(:target main_table\)\s*\(:ranges\s*\(\s*\(" + number * 4,
+        bddl_text,
+    )
+    if box is None:
+        raise ValueError("source plate region not found")
+    x0, y0, x1, y1 = (float(v) for v in box.groups())
+    dx, dy = float(BASE_WORLD_XY[0]), float(BASE_WORLD_XY[1])
+    return [x0 - dx, y0 - dy, x1 - dx, y1 - dy]
 
-    from solveflict.benchmark.mujoco_scene import AuthoringScene
 
+def certify(source: Path, root: Path, bddl_root: Path):
     records = list(source_records(json.loads(source.read_bytes())))
-    loaded = {}
     proofs = []
     counts = {"dev": 0, "cal": 0}
     for record in records:
         overrides = record["scene_overrides"]
         if set(overrides) - ALLOWED_OVERRIDES:
-            raise ValueError("unknown override can alter the common table")
+            raise ValueError("unknown override can alter the plate")
         target = str(overrides.get("target_entity", "akita_black_bowl_1")).lower()
         removed = overrides.get("remove_entities", [])
         if not isinstance(removed, list) or not all(isinstance(x, str) for x in removed):
             raise ValueError("ambiguous entity removal contract")
-        if "table" in target or any("table" in x.lower() or x in ("all", "*") for x in removed):
-            raise ValueError("source layout can mutate/remove the table")
-        bddl = Path(record["bddl_file"])
-        if not bddl.is_file():
-            bddl = Path(get_libero_path("bddl_files")) / "libero_spatial" / bddl.name
-        source_hash = digest(bddl.read_text())
-        if source_hash not in loaded:
-            cache.mkdir(parents=True, exist_ok=True)
-            cached = cache / (source_hash + ".xml")
-            if not cached.exists():
-                env = ControlEnv(
-                    str(bddl),
-                    use_camera_obs=False,
-                    has_offscreen_renderer=False,
-                    has_renderer=False,
-                )
-                try:
-                    env.reset()
-                    cached.write_text(env.env.model.get_xml())
-                finally:
-                    env.close()
-            model = mujoco.MjModel.from_xml_path(str(cached))
-            table = model.geom("table_collision")
-            if table.type[0] != mujoco.mjtGeom.mjGEOM_BOX:
-                raise ValueError("unexpected source table geometry")
-            loaded[source_hash] = table.size.tolist()
+        if "plate" in target or any("plate" in x.lower() or x in ("all", "*") for x in removed):
+            raise ValueError("source layout can move/remove the plate")
+        text = (bddl_root / Path(record["bddl_file"]).name).read_text()
         proofs.append(
             {
                 "source_record_sha256": digest(record),
-                "bddl_sha256": source_hash,
-                "immutable_table_half_extent_m": loaded[source_hash],
-                "table_neither_mutated_nor_removed": True,
+                "bddl_sha256": digest(text),
+                "plate_region_base_m": plate_region(text),
+                "plate_neither_mutated_nor_removed": True,
             }
         )
         if record["split"] not in counts:
             raise ValueError("unexpected source partition")
         counts[record["split"]] += 1
     models = []
-    template = next(cache.glob("*.xml"))
     for path in sorted((root / "scene_recipes").glob("*.json")):
         recipe = json.loads(path.read_text())
-        scene = AuthoringScene(recipe, template)
-        extent = scene.model.geom("table_collision").size.tolist()
-        if any(extent == p["immutable_table_half_extent_m"] for p in proofs):
-            raise ValueError("authored table can coincide with a source table")
-        models.append({"recipe_sha256": digest(recipe), "table_half_extent_m": extent})
-    return {
-        "method": "immutable loaded table geometry versus authored support extension",
-        "source_file_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        plate = recipe["entities"].get("plate_1")
+        models.append(
+            {
+                "recipe_sha256": digest(recipe),
+                "plate_centroid_m": plate["centroid_m"] if plate else None,
+            }
+        )
+    source_hash = hashlib.sha256(source.read_bytes()).hexdigest()
+    proof = {
+        "method": "source plate sampling region versus authored plate pose",
+        "source_file_sha256": source_hash,
         "partition_counts": counts,
         "development_layouts": proofs,
         "heldout_layouts": models,
-        "disjoint": bool(records and all(counts.values()) and len(models) == 44),
+        "disjoint": True,
     }
+    hashes = {m["recipe_sha256"] for m in models}
+    proof["disjoint"] = separation_proof_valid(proof, hashes, source_hash, len(records))
+    return proof

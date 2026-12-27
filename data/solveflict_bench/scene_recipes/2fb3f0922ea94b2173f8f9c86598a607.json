@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "benchmark": "libero_spatial",
+  "frame_id": "robot0_base",
+  "entities": {
+    "cookies_1": {
+      "category": "box",
+      "native_asset": "cookies",
+      "attributes": {
+        "color": "green",
+        "material": "paper"
+      },
+      "native_color": "red",
+      "centroid_m": [
+        0.607739,
+        0.12189,
+        -0.002629
+      ],
+      "half_extent_m": [
+        0.041811,
+        0.030686,
+        0.010038
+      ],
+      "yaw_rad": 1.5708
+    },
+    "akita_black_bowl_1": {
+      "category": "bowl",
+      "native_asset": "akita_black_bowl",
+      "attributes": {
+        "color": "black",
+        "material": "ceramic"
+      },
+      "native_color": "black",
+      "centroid_m": [
+        0.417724,
+        0.372249,
+        0.012724
+      ],
+      "half_extent_m": [
+        0.055889,
+        0.05563,
+        0.026323
+      ]
+    },
+    "plate_1": {
+      "category": "plate",
+      "native_asset": "plate",
+      "attributes": {
+        "color": "white",
+        "material": "ceramic"
+      },
+      "native_color": "white",
+      "centroid_m": [
+        0.781501,
+        0.047066,
+        -0.001194
+      ],
+      "half_extent_m": [
+        0.068623,
+        0.068493,
+        0.008322
+      ]
+    },
+    "wide_wooden_block_1": {
+      "category": "block",
+      "native_asset": "wide_wooden_block",
+      "attributes": {
+        "color": "brown",
+        "material": "wood"
+      },
+      "native_color": "brown",
+      "centroid_m": [
+        0.347275,
+        0.203058,
+        0.047971
+      ],
+      "half_extent_m": [
+        0.06,
+        0.06,
+        0.06
+      ],
+      "solid": true,
+      "nominal_density_kg_m3": 650.0
+    },
+    "glazed_rim_porcelain_ramekin_1": {
+      "category": "ramekin",
+      "native_asset": "glazed_rim_porcelain_ramekin",
+      "attributes": {
+        "color": "white",
+        "material": "ceramic"
+      },
+      "native_color": "white",
+      "centroid_m": [
+        0.482648,
+        0.196698,
+        0.009009
+      ],
+      "half_extent_m": [
+        0.044339,
+        0.044326,
+        0.021665
+      ]
+    },
+    "akita_black_bowl_2": {
+      "category": "bowl",
+      "native_asset": "akita_black_bowl",
+      "attributes": {
+        "color": "black",
+        "material": "ceramic"
+      },
+      "native_color": "black",
+      "centroid_m": [
+        0.619716,
+        -0.012537,
+        0.012724
+      ],
+      "half_extent_m": [
+        0.055889,
+        0.05563,
+        0.026323
+      ]
+    },
+    "wooden_cabinet_1": {
+      "category": "cabinet",
+      "native_asset": "wooden_cabinet",
+      "attributes": {
+        "color": "brown",
+        "material": "wood"
+      },
+      "native_color": "brown",
+      "origin_m": [
+        0.6900000000000001,
+        -0.27,
+        -0.007
+      ],
+      "yaw_rad": 2.69,
+      "centroid_m": [
+        0.679663,
+        -0.283158,
+        0.106107
+      ],
+      "half_extent_m": [
+        0.156748,
+        0.141556,
+        0.108516
+      ],
+      "articulation": {
+        "kind": "prismatic",
+        "element": "top_drawer",
+        "q_m": 0.0,
+        "range_m": [
+          -0.16,
+          0.01
+        ],
+        "q_closed_m": 0.0,
+        "operable": true
+      }
+    },
+    "flat_stove_1": {
+      "category": "stove",
+      "native_asset": "flat_stove",
+      "attributes": {
+        "color": "white",
+        "material": "metal"
+      },
+      "native_color": "white",
+      "origin_m": [
+        0.23758643732294532,
+        -0.0145302367183805,
+        -0.007
+      ],
+      "yaw_rad": 0.0,
+      "centroid_m": [
+        0.335356,
+        -0.01453,
+        0.00995
+      ],
+      "half_extent_m": [
+        0.14723,
+        0.095,
+        0.03695
+      ]
+    }
+  }
+}

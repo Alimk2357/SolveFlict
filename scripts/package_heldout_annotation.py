@@ -33,8 +33,8 @@ def package(root: Path, output: Path) -> dict:
         render_path = contained(root, render_ref)
         if not render_path.is_file():
             raise FileNotFoundError(
-                f"Annotation image missing: {render_ref}. Images are excluded from Git; "
-                "restore the pinned WP-13 annotation assets before packaging."
+                f"Annotation image missing: {render_ref}. "
+                "Restore the committed render before packaging."
             )
         if hashlib.sha256(render_path.read_bytes()).hexdigest() != assets["files"][render_ref]:
             raise ValueError(f"Annotation image differs from the pinned asset: {render_ref}")
