@@ -108,7 +108,7 @@ def frozen_setup(args):
     freeze = ROOT / "configs/freeze_manifest.json"
     if not verifier.is_file() or not freeze.is_file():
         raise RuntimeError("WP-10 freeze missing. Held-out inputs remain closed.")
-    subprocess.run([sys.executable, str(verifier)], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, str(verifier), "--require-m3"], cwd=ROOT, check=True)
     # This integration module ships after the WP-10 and WP-11 interfaces are locked.
     if not (ROOT / "src/solveflict/regime1_backends.py").is_file():
         raise RuntimeError("WP-10/WP-11 matched model adapters pending. Inputs remain closed.")

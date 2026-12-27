@@ -85,3 +85,18 @@ def test_frozen_input_contract_with_generated_source():
     rows.pop()
     with pytest.raises(ValueError, match="partition"):
         load(manifest, raw)
+
+
+def test_candidate_with_matching_hashes_cannot_unlock_inputs(tmp_path):
+    """An integrity-only check passes for a candidate. M3 readiness must fail."""
+    (tmp_path / "configs").mkdir()
+    (tmp_path / "configs/freeze_manifest.json").write_text('{"milestone":"M3-candidate"}')
+    (tmp_path / "scripts").mkdir()
+    verifier = tmp_path / "scripts/verify_freeze.py"
+    verifier.write_text("import sys\nsys.exit(2 if '--require-m3' in sys.argv else 0)\n")
+    setup = runpy.run_path(str(CLI))["frozen_setup"]
+    setup.__globals__["ROOT"] = tmp_path
+    with pytest.raises(subprocess.CalledProcessError) as error:
+        setup(None)
+    assert error.value.returncode == 2
+    assert error.value.cmd[1:] == [str(verifier), "--require-m3"]

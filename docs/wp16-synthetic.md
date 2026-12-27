@@ -35,7 +35,7 @@ measurements as independent task examples.
 
 ## Post-freeze integration
 
-The frozen mode requires the WP-10 verifier and manifest, plus the pending
+Frozen runs enforce `verify_freeze.py --require-m3`. Matching hashes alone cannot unlock inputs. This requires the WP-10 verifier and manifest, plus the pending
 `solveflict.regime1_backends.build_methods(device, dtype, seed)` integration with the
 merged arbiter and WP-11. It stops before reading the split or source if these are absent.
 Each method must share the pinned Qwen runner. Return a label, CLARA stage1_ms
