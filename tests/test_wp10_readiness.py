@@ -447,6 +447,22 @@ def test_sagc_binary_gate_mode_passes_and_libero_remains_strict(tmp_path: Path):
     assert len(dev_rows) == 30
     validate_m3(cfg)
 
+    for key in (SAGC, *(f"{SAGC}_loro_{role}" for role in ROLES)):
+        invalid = cfg.model_copy(deep=True)
+        stats = invalid.conformal.calibration_metadata[key]["score_distribution"]
+        stats["n_interior"] += 1
+        stats["n_zero"] -= 1
+        with pytest.raises(ValueError, match="Expected binary scores"):
+            validate_m3(invalid)
+
+    for successes in (0, -1, 1.0, True):
+        invalid = cfg.model_copy(deep=True)
+        smoke = invalid.conformal.calibration_metadata["m3_audit"]["parser_smoke"]
+        smoke["successes"] = successes
+        smoke["failures"]["generation"] = 30 - int(successes)
+        with pytest.raises(ValueError, match="Invalid parser smoke"):
+            validate_m3(invalid)
+
     # LIBERO must NEVER be allowed to use live_symbolic_binary_gate.
     bad_libero = cfg.model_copy(deep=True)
     bad_libero.conformal.calibration_metadata[LIBERO]["calibration_mode"] = SAGC_BINARY_GATE_MODE
@@ -644,6 +660,16 @@ def test_libero_partial_conformal_feasibility_m3_and_cli_guards(tmp_path: Path):
     assert arb.default_alpha == 0.1
     assert arb.threshold_for()[1] == pytest.approx(libero_summary.quantiles[0.10])
     assert arb.threshold_for(0.05)[1] == 1.0
+
+    from solveflict.arbiter.conformal import BinarySaturationError
+    from solveflict.schemas import BranchScore
+
+    scores = [BranchScore(branch_id=k, score=float(k == "C")) for k in "ABC"]
+    assert not arb.decide(scores).dispatch
+    with pytest.raises(BinarySaturationError):
+        arb.decide(scores, alpha=0.05)
+    with pytest.raises(BinarySaturationError):
+        SplitConformalArbiter.from_config(cfg, regime=LIBERO, alpha=0.05)
 
     # Adversarial tampering checks on live_partial_conformal.
     for mutation in (

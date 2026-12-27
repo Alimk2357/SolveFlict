@@ -442,6 +442,11 @@ def main(argv: list[str] | None = None) -> int:
                         continue
                     if metadata[key]["binary_saturation_ok"]:
                         continue
+                    stats = metadata[key]["score_distribution"]
+                    if stats["n_interior"] or (
+                        stats["n_zero"] + stats["n_saturated_one"] != metadata[key]["n_cal"]
+                    ):
+                        raise ValueError(f"Expected binary scores for {key}.")
                     observed = {
                         str(float(a)): float(updated_cfg.conformal.regime_q_hat[key][a])
                         for a in target_alphas_sorted

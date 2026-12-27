@@ -387,7 +387,9 @@ class SplitConformalArbiter:
                     "Run scripts/recalibrate.py before instantiating SplitConformalArbiter."
                 )
             validated[alpha] = _validate_unit_score(raw_q, name=f"q_hat[{alpha}]")
-        resolved_default, _ = _resolve_alpha_key(validated, default_alpha)
+        resolved_default, default_q = _resolve_alpha_key(validated, default_alpha)
+        if default_q == 1.0:
+            raise BinarySaturationError(f"Saturated default alpha={resolved_default}")
         self.q_hat_by_alpha: dict[float, float] = validated
         self.default_alpha: float = resolved_default
 
@@ -448,6 +450,8 @@ class SplitConformalArbiter:
         start = perf_counter()
         resolved_mode = SceneMode(mode)
         resolved_alpha, q_hat = self.threshold_for(alpha)
+        if q_hat == 1.0:
+            raise BinarySaturationError(f"Saturated operating alpha={resolved_alpha}")
         if isinstance(branches_output, BranchesOutput):
             branch_scores = list(branches_output.branch_scores)
             parse_failed = parse_failed or branches_output.parse_failed

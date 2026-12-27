@@ -293,6 +293,10 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
         )
         if is_binary_gate:
             _require(
+                stats.n_interior == 0 and stats.n_zero + stats.n_saturated_one == n,
+                f"Expected binary scores for {regime}.",
+            )
+            _require(
                 data["n_cal"] == n
                 and data["binary_saturation_ok"] is False
                 and data["saturated_alphas"] == [0.05, 0.1]
@@ -415,6 +419,8 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
     smoke = audit["parser_smoke"]
     _require(
         smoke["samples"] == 30
+        and type(smoke["successes"]) is int
+        and 0 < smoke["successes"] <= 30
         and smoke["successes"] + sum(smoke["failures"].values()) == 30
         and smoke["manifest_sha256"] == compute_file_sha256(root / MANIFESTS[LIBERO])
         and smoke["prompt_sha256"] == compute_file_sha256(root / "configs/prompts/parser_v1.txt")
