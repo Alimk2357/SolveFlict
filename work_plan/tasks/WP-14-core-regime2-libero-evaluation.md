@@ -11,7 +11,7 @@
 | **Phase / Milestone** | Phase 5 — `M5` (Core Experiments Complete) |
 | **Deadline** | **2026-12-25** |
 | **Blocked By** | `WP-12`, `WP-13` |
-| **Blocks** | `WP-17`, `WP-18` |
+| **Blocks** | `WP-17` |
 | **Labels** | `core`, `experiment` |
 
 ---

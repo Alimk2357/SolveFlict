@@ -30,7 +30,7 @@ Execute the **Core Component Ablation Suite (`RQ2`)** and **Conformal vs. 80th-P
   2. **`w/o DeBERTaV3 NLI`**: Measures exact Branch A paraphrase recall drop without NLI cross-encoding.
   3. **`w/o Confidence/Occlusion Band`**: Measures how many detector misses / partial occlusions falsely trigger Branch B premise conflicts (`PERCEPTION_UNCERTAIN` disabled).
   4. **Calibration Comparison**: Evaluates **Split Conformal $\hat{q}_{1-\alpha}$** ($\alpha \in \{0.05, 0.10\}$) vs. **CLARA-style 80th-percentile $\epsilon$** calibrated on the same valid scores (`empirical FRR` vs. `conflict recall` tradeoff).
-  5. **Witness Conditioning Ablation**: Pairs with `WP-18` by recording witness-conditioned vs. unconstrained explanation inputs on conflict stops.
+  5. **Witness Conditioning Ablation**: Pairs with `WP-17` (consolidated `WP-18` RQ4 scope) by recording witness-conditioned vs. unconstrained explanation inputs on conflict stops.
 - `scripts/verify_reproducibility.py`: Audits all JSONL artifacts across `results/regime2/` and `results/ablations/` against `configs/freeze_manifest.json` and `heldout_keys_v1.json` checksums, verifying zero missing IDs, consistent denominators, and deterministic replay of symbolic/conformal scoring from saved perception/parser outputs.
 - `results/ablations/ablation_metrics.json` and `results/ablations/per_branch_breakdown.json`.
 - `tests/test_reproducibility.py`: CPU tests running `verify_reproducibility.py` on synthetic trace fixtures + verifying exact conformal vs. 80th-percentile threshold math.
