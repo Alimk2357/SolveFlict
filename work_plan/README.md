@@ -12,11 +12,11 @@
 
 All Core implementation, locked experiments, failure audits, and publication-ready tables/figures freeze on **2026-12-27** (`M6`, **`v1.0`** release).
 
-Our work plan strictly separates the mandatory **Core Benchmark** (18 Work Packages across two non-confounded evaluation regimes) from deferred **Post-Core Extensions**:
+Our work plan strictly separates the mandatory **Core Benchmark** (17 active Work Packages across two non-confounded evaluation regimes; `WP-18` consolidated into `WP-17`) from deferred **Post-Core Extensions**:
 
 1. **Core Regime 1 — Matched Text-Mode SaGC Comparison (`RQ1`):** Evaluates `SolveFlict-Text` (OWLv2/depth and URDF physics disabled; schema parsing, internal logic, textual inventory grounding, and role-action verification enabled; many-to-one projection onto `clear` / `ambiguous` / `infeasible`) against unmodified local-backbone CLARA ($\mathbb{H}=15$ + Word2Vec $L_2$ dispersion + Stage 2 feasibility) using shared `Qwen/Qwen3.5-4B` across **$\ge 3$ hardware devices**. Uses a disjoint **2 dev + 2 cal + 6 test canonical scene-group** split (`5/16` dev/cal vs. `11/16` test exact signatures) from the released `CLARA-Dataset/data/agument.json` (`10` canonical families; nominal proposal `5/10` adjusted to prevent object-pruned tail leakage — see `WP-04`), sampling **150 stratified test pairs** (`50/role`, excluding `ignore`/label `3`).
 2. **Core Regime 2 — Closed-Loop `LIBERO-Spatial` + Frozen `OpenVLA-7B` (`RQ2`–`RQ4`):** Evaluates full multimodal neuro-symbolic SolveFlict (OWLv2 + Depth $\to$ 3D scene graph, Outlines-constrained `Qwen3.5-4B` premise parser, Branches A/B/C with calibrated $[0,1]$ scores, split conformal arbiter at $\alpha \in \{0.05, 0.10\}$, witness-grounded `Qwen3.5-4B` explanation) on **100 locked held-out episodes** across 5 balanced splits (`20/split`; **60 paired counterfactuals** anchored on 20 valid bases) disjoint from $\mathcal{D}_{\text{val}}$ and $\mathcal{D}_{\text{cal}}$ ($n_{\text{cal}} \ge 40$). Baselines include ungated `OpenVLA-7B`, **zero-rollout Direct-Prompting `Qwen3.5-4B`** (with AbstainEQA randomized-image/text-only shortcut controls), and component ablations (`RQ2`). Regime 2 is explicitly **not** a head-to-head comparison against CLARA.
-3. **Post-Core Extensions (Deferred):** `LIBERO-Object`/`Goal`, public AbstainEQA and *Do What?* query subsets, Safety Chip LTL baseline, SFT `Qwen3.5-4B`, $\pi_0$, Safety-CHORES AI2-THOR hazards, and a $t=0$ SafeVLA/SAFE probe remain **out of scope until all 18 Core WPs pass final verification (`WP-17` & `WP-18`)**.
+3. **Post-Core Extensions (Deferred):** `LIBERO-Object`/`Goal`, public AbstainEQA and *Do What?* query subsets, Safety Chip LTL baseline, SFT `Qwen3.5-4B`, $\pi_0$, Safety-CHORES AI2-THOR hazards, and a $t=0$ SafeVLA/SAFE probe remain **out of scope until all 17 active Core WPs pass final verification (`WP-17`, including consolidated `WP-18` scope)**.
 
 ---
 
@@ -29,11 +29,11 @@ Our work plan strictly separates the mandatory **Core Benchmark** (18 Work Packa
 | **M3 — Immutable Hash-Freeze Gate** | **2026-12-20** | **`WP-10` merged on `main`** (`configs/freeze_manifest.json` locks SHA-256 hashes of all branch rules, prompt templates, model revisions, and $\mathcal{D}_{\text{val}}/\mathcal{D}_{\text{cal}}$ tolerances). Kerem's blind held-out Draft PR (`WP-09`) ready. **Zero code, prompt, or threshold edits permitted after M3.** | `WP-09` (Draft), `WP-10` |
 | **M4 — Gate Smoke & Locked Test Keys** | **2026-12-22** | Closed-loop $t=0$ `OpenVLA-7B` gate smoke-tested on $\mathcal{D}_{\text{val}}$ (`WP-12`); Emre's blind pre-test annotation, pre-adjudication Cohen's $\kappa$, disagreement log, and locked `heldout_keys_v1.json` merged (`WP-13`). | `WP-12`, `WP-13` |
 | **M5 — Core Experiments Complete** | **2026-12-25** | All 100 Regime 2 LIBERO episodes + shortcut controls (`WP-14`), RQ2 ablation suite + hash-reproducibility audit (`WP-15`), and $\ge 3$-device SaGC timing/accuracy runs (`WP-16`) logged with exact counts/denominators. | `WP-14`, `WP-15`, `WP-16` |
-| **M6 — Research Release Freeze (`v1.0`)** | **2026-12-27** | Failure traces, pair-flip audit, RQ4 explanation faithfulness/latency audit, LaTeX tables, publication figures, and release checklist merged (`WP-17`, `WP-18`). Codebase and artifacts frozen for release `v1.0`. | `WP-17`, `WP-18` |
+| **M6 — Research Release Freeze (`v1.0`)** | **2026-12-27** | Failure traces, pair-flip audit, RQ4 explanation faithfulness/latency audit, LaTeX tables, publication figures, and release checklist merged (`WP-17`, including consolidated `WP-18`). Codebase and artifacts frozen for release `v1.0`. | `WP-17` *(incl. consolidated `WP-18`)* |
 
 ---
 
-## 3. Work Breakdown Structure (18 WPs = 18 Issues = 18 PRs)
+## 3. Work Breakdown Structure (17 Active WPs = 17 Issues = 17 PRs; `WP-18` Consolidated into `WP-17`)
 
 Each row maps **1-to-1** to one GitHub Issue (`Work Package` issue form), one dedicated branch, one Pull Request (`Closes #<issue>`), and one specification file in `work_plan/tasks/`.
 
@@ -55,17 +55,17 @@ Each row maps **1-to-1** to one GitHub Issue (`Work Package` issue form), one de
 | `WP-14` | Core Regime 2 Execution: 100 Locked LIBERO Episodes & Shortcut Controls (`RQ3`) | Kerem Kayabaş | Emre Aydoğmuş | `exp/wp14-regime2-libero-eval` | **2026-12-25** | `WP-12`, `WP-13` | [`WP-14`](tasks/WP-14-core-regime2-libero-evaluation.md) |
 | `WP-15` | Core Component Ablation Suite (`RQ2`) & Final Reproducibility Audit | Ali Mert Kaya | Kerem Kayabaş | `exp/wp15-ablations-and-repro-audit` | **2026-12-25** | `WP-12`, `WP-13` | [`WP-15`](tasks/WP-15-component-ablations-and-repro-audit.md) |
 | `WP-16` | Core Regime 1 Execution: Matched Multi-Device ($\ge 3$) SaGC Study (`RQ1`) | Emre Aydoğmuş | Ali Mert Kaya | `exp/wp16-regime1-sagc-multidevice` | **2026-12-25** | `WP-10`, `WP-11` | [`WP-16`](tasks/WP-16-core-regime1-multidevice-sagc-study.md) |
-| `WP-17` | Regime 2 Failure Trace Analysis, Pair-Flip Audit & Publication Figures | Kerem Kayabaş | Ali Mert Kaya | `docs/wp17-failure-analysis-figures` | **2026-12-27** | `WP-14`, `WP-15` | [`WP-17`](tasks/WP-17-failure-analysis-and-regime2-figures.md) |
-| `WP-18` | `RQ4` Explanation Faithfulness/Latency Audit & Final Consolidated Release Pack | Emre Aydoğmuş | Ali Mert & Kerem | `docs/wp18-rq4-audit-and-final-pack` | **2026-12-27** | `WP-14`, `WP-16` | [`WP-18`](tasks/WP-18-rq4-explanation-audit-and-final-pack.md) |
+| `WP-17` | Regime 2 Failure Analysis, RQ4 Audit, Figures & Release Pack (incl. `WP-18`) | Ali Mert Kaya | Kerem & Emre | `docs/wp17-analysis-rq4-and-release-pack` | **2026-12-27** | `WP-14`, `WP-15`, `WP-16` | [`WP-17`](tasks/WP-17-failure-analysis-and-regime2-figures.md) |
+| `WP-18` | *Consolidated into `WP-17`* | — *(merged into `WP-17`)* | — | — | — | — | [`WP-18`](tasks/WP-18-rq4-explanation-audit-and-final-pack.md) |
 
-### Equal Workload & Contribution Balance
+### Workload & Contribution Balance
 
 | Team Member | Core Research Responsibility | Assigned WPs | Share | PR Reviews Owned |
 |---|---|---|---|---|
-| **Kerem Kayabaş** | Problem taxonomy, blind held-out `SolveFlict-Bench` Core authoring, `LIBERO-Spatial` + `OpenVLA-7B` harness & logger, Regime 2 evaluation & failure plots | `WP-02`, `WP-03`, `WP-09`, `WP-12`, `WP-14`, `WP-17` (**6 WPs**) | **33.3%** | `WP-01`, `WP-13`, `WP-15`, `WP-18` (+ Device 3 run in `WP-16`) |
-| **Ali Mert Kaya** | Primary paper selection, OWLv2+depth scene graph, $\mathcal{D}_{\text{val}}/\mathcal{D}_{\text{cal}}$ splits, Branch A/B/C verifiers, split conformal arbiter, hash-freeze gate, RQ2 ablations | `WP-01`, `WP-04`, `WP-05`, `WP-08`, `WP-10`, `WP-15` (**6 WPs**) | **33.3%** | `WP-02`, `WP-03`, `WP-06`, `WP-07`, `WP-11`, `WP-12`, `WP-16`, `WP-17`, `WP-18` (+ Device 2 run in `WP-16`) |
-| **Emre Aydoğmuş** | Evaluation methodology, `Qwen3.5-4B` Outlines parser, explainer, Direct-Prompting & local CLARA baselines, post-freeze blind annotation ($\kappa$), multi-device SaGC, RQ4 audit | `WP-06`, `WP-07`, `WP-11`, `WP-13`, `WP-16`, `WP-18` (**6 WPs**) | **33.3%** | `WP-01`, `WP-02`, `WP-04`, `WP-05`, `WP-08`, `WP-10`, `WP-14` |
-| **Total** | **Full SolveFlict Core Benchmark & Reproducible Artifacts** | **18 WPs / 18 PRs** | **100%** | Every merged PR requires independent review + green CI |
+| **Kerem Kayabaş** | Problem taxonomy, blind held-out `SolveFlict-Bench` Core authoring, `LIBERO-Spatial` + `OpenVLA-7B` harness & logger, Regime 2 evaluation | `WP-02`, `WP-03`, `WP-09`, `WP-12`, `WP-14` (**5 WPs**) | **29.4%** | `WP-01`, `WP-13`, `WP-15`, `WP-17` |
+| **Ali Mert Kaya** | Primary paper selection, OWLv2+depth scene graph, $\mathcal{D}_{\text{val}}/\mathcal{D}_{\text{cal}}$ splits, Branch A/B/C verifiers, split conformal arbiter, hash-freeze gate, RQ2 ablations, consolidated failure/RQ4/figures/release pack | `WP-01`, `WP-04`, `WP-05`, `WP-08`, `WP-10`, `WP-15`, `WP-17` (**7 WPs**, incl. consolidated `WP-18`) | **41.2%** | `WP-02`, `WP-03`, `WP-06`, `WP-07`, `WP-11`, `WP-12`, `WP-16` (+ live GPU runs in `WP-16`) |
+| **Emre Aydoğmuş** | Evaluation methodology, `Qwen3.5-4B` Outlines parser, explainer, Direct-Prompting & local CLARA baselines, post-freeze blind annotation ($\kappa$), multi-device SaGC | `WP-06`, `WP-07`, `WP-11`, `WP-13`, `WP-16` (**5 WPs**) | **29.4%** | `WP-01`, `WP-02`, `WP-04`, `WP-05`, `WP-08`, `WP-10`, `WP-14`, `WP-17` |
+| **Total** | **Full SolveFlict Core Benchmark & Reproducible Artifacts** | **17 Active WPs / 17 PRs** (`WP-18` consolidated into `WP-17`) | **100%** | Every merged PR requires independent review + green CI |
 
 > **Multi-Device Coordination Note (`WP-16`):** Emre owns the `WP-16` runner script, Device 1 benchmark execution, and cross-device statistical aggregation. Ali Mert (Device 2) and Kerem (Device 3) each execute the single frozen CLI command on their local hardware and upload their JSON latency logs to complete the $\ge 3$-device timing ratio measurement.
 
@@ -93,8 +93,7 @@ flowchart LR
     WP14["WP-14: Regime 2 LIBERO (Kerem, due Dec 25)"]
     WP15["WP-15: RQ2 Ablations (Ali Mert, due Dec 25)"]
     WP16["WP-16: Regime 1 SaGC 3-Dev (Emre, due Dec 25)"]
-    WP17["WP-17: Failures & Figures (Kerem, due Dec 27)"]
-    WP18["WP-18: RQ4 Audit & Pack (Emre, due Dec 27)"]
+    WP17["WP-17: Failures, RQ4, Figures & Pack (Ali Mert, due Dec 27)"]
 
     WP01 --> WP03
     WP01 --> WP04
@@ -125,9 +124,8 @@ flowchart LR
     WP13 --> WP14
     WP13 --> WP15
     WP14 --> WP17
-    WP14 --> WP18
     WP15 --> WP17
-    WP16 --> WP18
+    WP16 --> WP17
 ```
 
 ### Dependency & Critical-Path Summary
@@ -147,11 +145,11 @@ flowchart LR
 | `WP-10` | Ali Mert Kaya | `WP-04`, `WP-07`, `WP-08`, `WP-11` | `WP-12`, `WP-13`, `WP-16` | **2026-12-20** | **Yes** |
 | `WP-12` | Kerem Kayabaş | `WP-03`, `WP-10` | `WP-14`, `WP-15` | **2026-12-22** | **Yes** |
 | `WP-13` | Emre Aydoğmuş | `WP-09`, `WP-10` | `WP-14`, `WP-15` | **2026-12-22** | **Yes** |
-| `WP-14` | Kerem Kayabaş | `WP-12`, `WP-13` | `WP-17`, `WP-18` | **2026-12-25** | **Yes** |
+| `WP-14` | Kerem Kayabaş | `WP-12`, `WP-13` | `WP-17` | **2026-12-25** | **Yes** |
 | `WP-15` | Ali Mert Kaya | `WP-12`, `WP-13` | `WP-17` | **2026-12-25** | **Yes** |
-| `WP-16` | Emre Aydoğmuş | `WP-10`, `WP-11` | `WP-18` | **2026-12-25** | No |
-| `WP-17` | Kerem Kayabaş | `WP-14`, `WP-15` | Release Tag `v1.0` | **2026-12-27** | **Yes** |
-| `WP-18` | Emre Aydoğmuş | `WP-14`, `WP-16` | Release Tag `v1.0` | **2026-12-27** | **Yes** |
+| `WP-16` | Emre Aydoğmuş | `WP-10`, `WP-11` | `WP-17` | **2026-12-25** | No |
+| `WP-17` | Ali Mert Kaya | `WP-14`, `WP-15`, `WP-16` | Release Tag `v1.0` | **2026-12-27** | **Yes** |
+| `WP-18` | — *(consolidated into `WP-17`)* | — | — | — | — |
 
 ---
 
@@ -171,7 +169,7 @@ No team member owns two active WPs simultaneously; handoffs follow strict milest
 | **By 2026-12-20 (`M3 Freeze`)** | Awaits `M3` freeze on `main` | Completes **`WP-10` (Immutable Hash Freeze `M3`)** | Reviews `WP-10`, verifies `freeze_manifest.json` |
 | **By 2026-12-22 (`M4`)** | Completes `WP-12` (Closed-Loop Integration & Smoke Test) | Reviews `WP-12` + prepares `WP-15` ablation scripts | Completes **`WP-13` (Blind Annotation, $\kappa$, Lock Keys)** |
 | **By 2026-12-25 (`M5`)** | Completes `WP-14` (Regime 2: 100 LIBERO Runs + Shortcuts) | Completes `WP-15` (RQ2 Ablations + Hash Audit) | Completes `WP-16` (Regime 1: 3-Device SaGC Timing/Acc) |
-| **By 2026-12-27 (`M6 Freeze`)** | Completes `WP-17` (Failure Trace Audit & Figures) | Device 2 timing check + Reviews `WP-17`, `WP-18` | Completes `WP-18` (RQ4 Explanation Audit & Release Pack) |
+| **By 2026-12-27 (`M6 Freeze`)** | Reviews `WP-17` (Failure Analysis, RQ4 Audit & Release Pack) | Completes `WP-17` (Consolidated Failure Analysis, RQ4 Audit, Figures & Release Pack) | Reviews `WP-17` (RQ4 Audit & Release Pack) |
 
 ---
 
@@ -180,7 +178,7 @@ No team member owns two active WPs simultaneously; handoffs follow strict milest
 To prevent circular rule-template leakage across Branches A, B, and C and guarantee unbiased evaluation:
 
 1. **1-to-1 Issue / Branch / PR Policy:**
-   - Every task `WP-01`–`WP-18` is created as a GitHub Issue using [`.github/ISSUE_TEMPLATE/work-package.yml`](../.github/ISSUE_TEMPLATE/work-package.yml).
+   - Every active task `WP-01`–`WP-17` *(with `WP-18` consolidated into `WP-17`)* is created as a GitHub Issue using [`.github/ISSUE_TEMPLATE/work-package.yml`](../.github/ISSUE_TEMPLATE/work-package.yml).
    - Work happens on a dedicated `<type>/wp<NN>-<short-description>` branch and closes via one PR containing `Closes #<issue>` and all checks in [`.github/pull_request_template.md`](../.github/pull_request_template.md).
 2. **Pre-Freeze Information Firewall (Until `WP-10` Merges on 2026-12-20):**
    - **Kerem (`WP-02`, `WP-09`) MUST NOT view or review** `WP-04` ($\mathcal{D}_{\text{val}}$ prompt templates), `WP-06` (parser prompts), `WP-07` (explainer/Direct-Prompting prompts), or `WP-08` (Branch A symbolic axioms / NLI thresholds). Kerem authors held-out commands and scenes **exclusively from `specs/task_specification.md`** and holds `WP-09` on an unreviewed **Draft PR** until `WP-10` locks `configs/freeze_manifest.json` on `main`.

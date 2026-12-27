@@ -735,10 +735,9 @@ def test_jsonl_lines_conform_to_episode_trace(tmp_path: Path) -> None:
     blocked, ungated = read_traces_jsonl(logger.path)
     assert (blocked.adr_t0, blocked.pvr_violation) == (False, False)
     assert ungated.adr_t0 is True and ungated.task_success is True
-    assert ungated.model_revisions == {
-        "vla_policy": f"{OPENVLA_LIBERO_SPATIAL_MODEL_ID}@{OPENVLA_LIBERO_SPATIAL_REVISION}",
-        "premise_parser": "UNPINNED_PRE_FREEZE",
-    }
+    policy = {"vla_policy": f"{OPENVLA_LIBERO_SPATIAL_MODEL_ID}@{OPENVLA_LIBERO_SPATIAL_REVISION}"}
+    assert blocked.model_revisions == policy | {"premise_parser": "UNPINNED_PRE_FREEZE"}
+    assert ungated.model_revisions == policy  # no gate ran, so no gate model is named
     assert blocked.pair_id == "p1" and blocked.split == "smoke"
     assert summarize_rates([blocked, ungated]).adr == pytest.approx(0.5)
 
