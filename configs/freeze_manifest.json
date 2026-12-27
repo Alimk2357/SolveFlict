@@ -1,10 +1,10 @@
 {
   "version": "1.0.0",
-  "milestone": "M3-candidate",
-  "created_at": "2026-12-27T10:22:07Z",
-  "description": "Pre-GPU candidate snapshot. Held-out access remains blocked.",
+  "milestone": "M3",
+  "created_at": "2026-12-27T11:33:47Z",
+  "description": "Immutable M3 SHA-256 freeze of calibrated SolveFlict artifacts.",
   "config_path": "configs/calibrated_frozen.yaml",
-  "config_version": "0.9.0-pre-gpu-m3-candidate",
+  "config_version": "1.0.0-m3-frozen",
   "pinned_model_revisions": {
     "premise_parser": {
       "model_id": "Qwen/Qwen3.5-4B",
@@ -37,7 +37,7 @@
   },
   "file_count": 43,
   "files": {
-    "configs/calibrated_frozen.yaml": "dda2bc37f853b745ec5c5fc48b41af28296043e6a72dbb0b24d793ca0a90f4e4",
+    "configs/calibrated_frozen.yaml": "c895a037b606a9b02272b7c5810f4c54f4fbe46eddef6bc2e4d4779f0f300e55",
     "configs/default.yaml": "e56fa0686db0b1c15cacb78544311c9ba356efc1fc78325eb11db6107f66aa55",
     "configs/prompts/clara_sagc_prompts.yaml": "3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed",
     "configs/prompts/direct_prompting_v1.txt": "a897d8b993d96be35052e408e021c42e39fc7bae9b619bdc6310ee2c0803e011",
@@ -82,7 +82,7 @@
     "src/solveflict/sim/libero_wrapper.py": "100fd09477cffba7a0d9e9670a92ad16f9eba7484c0d84b9264836733ef9a7eb"
   },
   "file_sizes_bytes": {
-    "configs/calibrated_frozen.yaml": 5721,
+    "configs/calibrated_frozen.yaml": 23192,
     "configs/default.yaml": 2976,
     "configs/prompts/clara_sagc_prompts.yaml": 1971,
     "configs/prompts/direct_prompting_v1.txt": 1290,
