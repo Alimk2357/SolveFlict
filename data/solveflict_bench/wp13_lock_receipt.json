@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "freeze_commit": "8fbff027ca0f59ad8c7b4f674f733dd92e8c8b15",
+  "annotation_commit": "951f0f8febc67eecc1ff0821bbeb6b40b4736b49",
+  "locked_key_ref": "heldout_keys_v1.json",
+  "locked_key_sha256": "e110cc3cd674be34ec0cabd14b6cc5e3cf05897682fb6e425ce2d15e6b9281bd",
+  "blind_annotation_complete": true,
+  "blind_annotation_mode": "AI-only (Gemini Neon (Medium))",
+  "blind_annotation_sha256": "a679dd187e109d1c5d953e42bee3488af4c9dfdfc89906e6c52c3f3ff52e06f6",
+  "author_key_sha256": "1d3d7ad191dc559dbb6d59cd320d3085ee0bdc623fa440592378bb2e2fb36279",
+  "pre_adjudication_primary_kappa": 1.0,
+  "adjudication_log_ref": "adjudication_log.md"
+}

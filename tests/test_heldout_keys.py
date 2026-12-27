@@ -84,12 +84,27 @@ def test_blind_annotations_verbatim_integrity() -> None:
     assert self_check["disagreements"] == {}
 
 
-def test_locked_keys_if_present() -> None:
+def test_locked_keys_and_receipt_verified() -> None:
     locked_path = BENCH / "heldout_keys_v1.json"
     adjudication_path = BENCH / "adjudication_log.md"
-    if not locked_path.is_file():
-        return
+    agreement_path = BENCH / "agreement_pre_adjudication.json"
+    receipt_path = BENCH / "wp13_lock_receipt.json"
+
+    assert locked_path.is_file()
     assert adjudication_path.is_file()
+    assert agreement_path.is_file()
+    assert receipt_path.is_file()
+
     public_rows = _read_jsonl(BENCH / "heldout_commands_shuffled.jsonl")
     key_payload = json.loads(locked_path.read_text(encoding="utf-8"))
     validate_locked_keys(public_rows, key_payload, adjudication_path.read_text(encoding="utf-8"))
+
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    assert receipt["blind_annotation_complete"] is True
+    assert receipt["locked_key_ref"] == "heldout_keys_v1.json"
+    assert hashlib.sha256(locked_path.read_bytes()).hexdigest() == receipt["locked_key_sha256"]
+
+    agreement = json.loads(agreement_path.read_text(encoding="utf-8"))
+    assert agreement["primary"]["n"] == 100
+    assert agreement["first_pass_hashes"]["blind"] == receipt["blind_annotation_sha256"]
+    assert agreement["first_pass_hashes"]["author"] == receipt["author_key_sha256"]

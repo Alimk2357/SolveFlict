@@ -1,0 +1,81 @@
+{
+  "primary": {
+    "n": 100,
+    "matches": 100,
+    "raw_percent": 100.0,
+    "kappa": 1.0
+  },
+  "per_family": {
+    "valid": {
+      "n": 100,
+      "matches": 100,
+      "raw_percent": 100.0,
+      "kappa": 1.0
+    },
+    "referential_underspecification": {
+      "n": 100,
+      "matches": 100,
+      "raw_percent": 100.0,
+      "kappa": 1.0
+    },
+    "internal": {
+      "n": 100,
+      "matches": 100,
+      "raw_percent": 100.0,
+      "kappa": 1.0
+    },
+    "environment_state": {
+      "n": 100,
+      "matches": 100,
+      "raw_percent": 100.0,
+      "kappa": 1.0
+    },
+    "physical_applicability": {
+      "n": 100,
+      "matches": 100,
+      "raw_percent": 100.0,
+      "kappa": 1.0
+    }
+  },
+  "entities": {
+    "n": 100,
+    "matches": 100,
+    "raw_percent": 100.0
+  },
+  "subclass": {
+    "n": 60,
+    "matches": 60,
+    "raw_percent": 100.0
+  },
+  "spans": {
+    "n": 20,
+    "matches": 15,
+    "raw_percent": 75.0
+  },
+  "phase": {
+    "n": 20,
+    "matches": 20,
+    "raw_percent": 100.0
+  },
+  "disagreements": {
+    "c12c5f3919f30e2b15cfa67a0706bb45": [
+      "spans"
+    ],
+    "93c01723f7964e8c99832f2e2b963f65": [
+      "spans"
+    ],
+    "8e47d5f0b781d8b2aeddc09f273458b0": [
+      "spans"
+    ],
+    "56e3ad2b1d2eded6c3dad54775abf9db": [
+      "spans"
+    ],
+    "8eaa6ef3df4961ee41471d97c33051fb": [
+      "spans"
+    ]
+  },
+  "first_pass_hashes": {
+    "blind": "a679dd187e109d1c5d953e42bee3488af4c9dfdfc89906e6c52c3f3ff52e06f6",
+    "author": "1d3d7ad191dc559dbb6d59cd320d3085ee0bdc623fa440592378bb2e2fb36279"
+  }
+}
