@@ -33,6 +33,8 @@ from solveflict.arbiter.calibration import (
 from solveflict.arbiter.conformal import BinarySaturationError
 from solveflict.arbiter.freeze import compute_file_sha256
 from solveflict.arbiter.readiness import (
+    LIBERO,
+    LIBERO_PARTIAL_CONFORMAL_MODE,
     M3_CONFIG_VERSION,
     SAGC,
     SAGC_BINARY_GATE_MODE,
@@ -229,6 +231,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     cli.add_argument(
+        "--allow-partial-conformal-feasibility",
+        action="store_true",
+        help=(
+            "Allowed only for --regime regime2_libero_spatial episode calibration: if a "
+            "tighter alpha (e.g., 0.05) saturates at 1.0 while a looser target alpha "
+            "(e.g., 0.10) remains strictly unsaturated (< 1.0) on a continuous score "
+            "distribution (n_interior > 0, p80 < 1.0), keep the exact quantile 1.0 for "
+            "the infeasible alpha, lock default_alpha to the strictest feasible target "
+            "alpha, and record honest partial-feasibility diagnostics."
+        ),
+    )
+    cli.add_argument(
         "--allow-missing-nli-logits",
         action="store_true",
         help=(
@@ -265,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
             or args.min_cal
             or args.allow_saturation
             or args.text_binary_gate_on_saturation
+            or args.allow_partial_conformal_feasibility
             or args.allow_missing_nli_logits
             or args.no_primary
             or args.config_version
@@ -295,11 +310,26 @@ def main(argv: list[str] | None = None) -> int:
             return 2
         return 0
     if args.text_binary_gate_on_saturation and (
-        args.regime != SAGC or not use_episodes or args.allow_saturation
+        args.regime != SAGC
+        or not use_episodes
+        or args.allow_saturation
+        or args.allow_partial_conformal_feasibility
     ):
         print(
             "Error: --text-binary-gate-on-saturation is restricted to --regime regime1_sagc "
             "episode calibration without --allow-saturation.",
+            file=sys.stderr,
+        )
+        return 2
+    if args.allow_partial_conformal_feasibility and (
+        args.regime != LIBERO
+        or not use_episodes
+        or args.allow_saturation
+        or args.text_binary_gate_on_saturation
+    ):
+        print(
+            "Error: --allow-partial-conformal-feasibility is restricted to "
+            "--regime regime2_libero_spatial episode calibration without --allow-saturation.",
             file=sys.stderr,
         )
         return 2
@@ -361,7 +391,11 @@ def main(argv: list[str] | None = None) -> int:
         validated_conformal = ConformalConfig.model_validate(conformal_data)
         cfg = cfg.model_copy(update={"conformal": validated_conformal})
 
-        strict_sat = not args.allow_saturation and not args.text_binary_gate_on_saturation
+        strict_sat = (
+            not args.allow_saturation
+            and not args.text_binary_gate_on_saturation
+            and not args.allow_partial_conformal_feasibility
+        )
         primary_branches = cfg.branches
         if use_episodes:
             if overrides:
@@ -400,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             metadata = updated_cfg.conformal.calibration_metadata
             binary_gate_keys: set[str] = set()
+            partial_conformal_keys: set[str] = set()
             if args.text_binary_gate_on_saturation:
                 target_alphas_sorted = sorted(float(a) for a in updated_cfg.conformal.target_alphas)
                 for key in updated_cfg.conformal.regime_q_hat:
@@ -435,6 +470,58 @@ def main(argv: list[str] | None = None) -> int:
                     report["operating_threshold_policy"] = "fixed_binary_symbolic_midpoint"
                     report["operating_threshold"] = SAGC_BINARY_GATE_THRESHOLD
                     report["binary_gate_keys"] = sorted(binary_gate_keys)
+            if args.allow_partial_conformal_feasibility:
+                key = args.regime
+                if not metadata[key]["binary_saturation_ok"]:
+                    target_alphas_sorted = sorted(
+                        float(a) for a in updated_cfg.conformal.target_alphas
+                    )
+                    saturated = sorted(float(a) for a in metadata[key]["saturated_alphas"])
+                    feasible = [a for a in target_alphas_sorted if a not in saturated]
+                    dist = metadata[key]["score_distribution"]
+                    if (
+                        not feasible
+                        or int(dist["n_interior"]) <= 0
+                        or float(dist["p80_score"]) >= 1.0
+                    ):
+                        raise BinarySaturationError(
+                            f"Partial-feasibility calibration rejected for {key}: "
+                            f"saturated_alphas={saturated}, feasible_alphas={feasible}, "
+                            f"n_interior={dist['n_interior']}, p80={dist['p80_score']:.4f}."
+                        )
+                    active_alpha = min(feasible)
+                    active_q = updated_cfg.conformal.regime_q_hat[key][active_alpha]
+                    if active_q is None or float(active_q) >= 1.0:
+                        raise BinarySaturationError(
+                            f"Strictest feasible alpha {active_alpha} is saturated on {key}."
+                        )
+                    metadata[key]["operating_threshold_policy"] = (
+                        "strictest_feasible_conformal_alpha"
+                    )
+                    metadata[key]["feasible_alphas"] = feasible
+                    metadata[key]["active_operating_alpha"] = active_alpha
+                    metadata[key]["partial_feasibility_rationale"] = (
+                        f"Passive RGB-D calibration produced {dist['n_saturated_one']}/"
+                        f"{dist['n_samples']} valid score-1.0/PU episodes "
+                        f"({dist['saturated_one_rate']:.1%}) with {dist['n_interior']} interior "
+                        f"scores (p80={dist['p80_score']:.4f}). Target alpha={active_alpha} is "
+                        f"strictly split-conformal calibrated (q_hat={float(active_q):.6f} < 1.0), "
+                        f"whereas tighter alpha(s) {saturated} are conformally infeasible and "
+                        "retained truthfully at 1.0."
+                    )
+                    if not args.no_primary:
+                        updated_cfg = updated_cfg.model_copy(
+                            update={
+                                "conformal": updated_cfg.conformal.model_copy(
+                                    update={"default_alpha": active_alpha}
+                                )
+                            }
+                        )
+                        metadata = updated_cfg.conformal.calibration_metadata
+                    report["operating_threshold_policy"] = "strictest_feasible_conformal_alpha"
+                    report["feasible_alphas"] = feasible
+                    report["active_operating_alpha"] = active_alpha
+                    partial_conformal_keys.add(key)
             if all(summaries):
                 metadata[args.regime]["extraction"] = evidence
                 cal_ep_sha = evidence["cal"]["episode_sha256"]["cal"]
@@ -465,9 +552,13 @@ def main(argv: list[str] | None = None) -> int:
                     if key == args.regime or key.startswith(f"{args.regime}_loro_"):
                         if metadata[key]["calibration_mode"] != "precomputed_episodes":
                             raise ValueError("Cannot promote symbolic calibration.")
-                        metadata[key]["calibration_mode"] = (
-                            SAGC_BINARY_GATE_MODE if key in binary_gate_keys else "live_calibrated"
-                        )
+                        if key in binary_gate_keys:
+                            mode_label = SAGC_BINARY_GATE_MODE
+                        elif key in partial_conformal_keys:
+                            mode_label = LIBERO_PARTIAL_CONFORMAL_MODE
+                        else:
+                            mode_label = "live_calibrated"
+                        metadata[key]["calibration_mode"] = mode_label
                         lock_sha = calibration_lock_digest(
                             key,
                             updated_cfg.conformal.regime_branches[key],
@@ -482,6 +573,9 @@ def main(argv: list[str] | None = None) -> int:
             elif binary_gate_keys:
                 for key in binary_gate_keys:
                     metadata[key]["calibration_mode"] = "precomputed_symbolic_binary_gate"
+            elif partial_conformal_keys:
+                for key in partial_conformal_keys:
+                    metadata[key]["calibration_mode"] = "precomputed_partial_conformal"
         else:
             scores = _load_score_series(args.cal_scores)
             updated_cfg, report = recalibrate_from_scores(

@@ -29,6 +29,7 @@ COUNTS = {
 SAGC_CAL_UNIQUE_ROLE_GOALS = 65
 SAGC_BINARY_GATE_MODE = "live_symbolic_binary_gate"
 SAGC_BINARY_GATE_THRESHOLD = 0.5
+LIBERO_PARTIAL_CONFORMAL_MODE = "live_partial_conformal"
 
 
 def calibration_lock_digest(
@@ -279,6 +280,9 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
                 f"Text regime {regime} must not alter RGB-D Branch B/C parameters.",
             )
         is_binary_gate = is_sagc and data.get("calibration_mode") == SAGC_BINARY_GATE_MODE
+        is_partial_conformal = (
+            regime == LIBERO and data.get("calibration_mode") == LIBERO_PARTIAL_CONFORMAL_MODE
+        )
         q = c.regime_q_hat[regime]
         stats = ScoreDistributionStats.model_validate(data["score_distribution"])
         _require(
@@ -312,6 +316,35 @@ def _validate(cfg: SolveFlictConfig, root: Path) -> None:
                     f"Binary-gate fallback for {regime} requires proven saturation at "
                     f"alpha={alpha}.",
                 )
+        elif is_partial_conformal:
+            _require(
+                data["n_cal"] == n
+                and data["binary_saturation_ok"] is False
+                and data.get("operating_threshold_policy") == "strictest_feasible_conformal_alpha"
+                and data.get("feasible_alphas") == [0.1]
+                and data["saturated_alphas"] == [0.05]
+                and data.get("active_operating_alpha") == 0.1
+                and c.default_alpha == 0.1,
+                f"Invalid partial-feasibility conformal record for {regime}.",
+            )
+            _require(
+                set(q) == {0.05, 0.1}
+                and None not in q.values()
+                and stats.n_interior > 0
+                and stats.p80_score < 1.0
+                and stats.min_score <= q[0.1] < 1.0
+                and q[0.05] == 1.0,
+                f"Invalid partial-feasibility quantiles or score distribution for {regime}.",
+            )
+            rank_05 = conformal_order_statistic(n, 0.05)
+            rank_10 = conformal_order_statistic(n, 0.1)
+            _require(
+                data["order_statistics"]["0.05"] == rank_05
+                and data["order_statistics"]["0.1"] == rank_10
+                and stats.n_saturated_one > n - rank_05
+                and stats.n_saturated_one <= n - rank_10,
+                f"Partial-feasibility saturation proof failed for {regime}.",
+            )
         else:
             _require(
                 data["calibration_mode"] == "live_calibrated"

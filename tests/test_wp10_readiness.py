@@ -13,10 +13,11 @@ from solveflict.arbiter.calibration import (
     build_updated_config,
     dump_config_yaml,
 )
-from solveflict.arbiter.conformal import calibrate_split_conformal
+from solveflict.arbiter.conformal import SplitConformalArbiter, calibrate_split_conformal
 from solveflict.arbiter.freeze import compute_file_sha256
 from solveflict.arbiter.readiness import (
     COUNTS,
+    LIBERO_PARTIAL_CONFORMAL_MODE,
     M3_CONFIG_VERSION,
     MANIFESTS,
     ROOT,
@@ -480,4 +481,406 @@ def test_sagc_binary_gate_mode_passes_and_libero_remains_strict(tmp_path: Path):
             ]
         )
         == 2
+    )
+
+
+def test_libero_partial_conformal_feasibility_m3_and_cli_guards(tmp_path: Path):
+    """LIBERO may freeze alpha=0.10 (< 1.0) with alpha=0.05 truthfully recorded at 1.0."""
+    from solveflict.arbiter.calibration import CalibrationEpisode
+    from solveflict.schemas import (
+        BoundingBox3D,
+        ConflictType,
+        PremiseAssertion,
+        PremiseFrame,
+        RobotCapabilityProfile,
+        SceneGraph,
+        SceneMode,
+        SceneObject,
+        TemporalScope,
+    )
+
+    cfg = load_config(ROOT / "configs/calibrated_frozen.yaml")
+    cfg.config_version = "0.9.0-pre-gpu-m3-candidate"
+    cfg.branches = load_config(ROOT / "configs/default.yaml").branches
+    cfg.conformal.calibration_metadata.clear()
+    cal_locks: dict[str, str] = {}
+
+    # SaGC in live_symbolic_binary_gate mode (matches live cal_v2 behavior).
+    sagc_scores = [0.0] * 65 + [1.0] * 21
+    sagc_loro_counts = {"cleaning": (60, 15), "cooking": (42, 7), "massaging": (28, 20)}
+    sagc_summary = calibrate_split_conformal(sagc_scores, strict_no_saturation=False)
+    sagc_loro = {
+        role: calibrate_split_conformal([0.0] * n0 + [1.0] * n1, strict_no_saturation=False)
+        for role, (n0, n1) in sagc_loro_counts.items()
+    }
+    cfg = build_updated_config(
+        cfg,
+        locked_branches=cfg.branches,
+        regime=SAGC,
+        summary=sagc_summary,
+        loro_summaries=sagc_loro,
+        set_as_primary=False,
+        extra_metadata={
+            "n_val": 135,
+            "nli_logits_missing_count": 0,
+            "nli_logits_present_count": COUNTS[SAGC],
+            "unique_role_goal_count": SAGC_CAL_UNIQUE_ROLE_GOALS,
+            "calibration_mode": SAGC_BINARY_GATE_MODE,
+        },
+    )
+    for key in (SAGC, *(f"{SAGC}_loro_{r}" for r in ROLES)):
+        meta_k = cfg.conformal.calibration_metadata[key]
+        meta_k["calibration_mode"] = SAGC_BINARY_GATE_MODE
+        meta_k["conformal_quantiles_observed"] = {"0.05": 1.0, "0.1": 1.0}
+        meta_k["operating_threshold_policy"] = "fixed_binary_symbolic_midpoint"
+        meta_k["operating_threshold"] = SAGC_BINARY_GATE_THRESHOLD
+        cfg.conformal.regime_q_hat[key] = {
+            0.05: SAGC_BINARY_GATE_THRESHOLD,
+            0.1: SAGC_BINARY_GATE_THRESHOLD,
+        }
+
+    # LIBERO with 29 zeros, 18 continuous interior scores, and 3 saturated ones (6% noise floor).
+    libero_scores = [0.0] * 29 + [0.05 + 0.01 * i for i in range(17)] + [0.25] + [1.0] * 3
+    assert len(libero_scores) == COUNTS[LIBERO]
+    libero_summary = calibrate_split_conformal(libero_scores, strict_no_saturation=False)
+    assert libero_summary.quantiles[0.05] == 1.0
+    assert libero_summary.quantiles[0.10] < 1.0
+    cfg = build_updated_config(
+        cfg,
+        locked_branches=cfg.branches,
+        regime=LIBERO,
+        summary=libero_summary,
+        set_as_primary=True,
+        extra_metadata={
+            "n_val": 30,
+            "nli_logits_missing_count": 0,
+            "nli_logits_present_count": COUNTS[LIBERO],
+            "calibration_mode": LIBERO_PARTIAL_CONFORMAL_MODE,
+            "operating_threshold_policy": "strictest_feasible_conformal_alpha",
+            "feasible_alphas": [0.1],
+            "active_operating_alpha": 0.1,
+        },
+    )
+    cfg = cfg.model_copy(
+        update={"conformal": cfg.conformal.model_copy(update={"default_alpha": 0.1})}
+    )
+
+    for regime, n, dev in [(SAGC, COUNTS[SAGC], 135), (LIBERO, COUNTS[LIBERO], 30)]:
+        report = {
+            "regime": regime,
+            "val_count": dev,
+            "cal_count": n,
+            "nli_extracted": True,
+            "gpu_verified": True,
+            "mps_fallback_enabled": False,
+            "scene_source": "text" if regime == SAGC else "precomputed",
+            "models": cfg.models.model_dump(),
+            "observed_devices": {k: ["cuda:0"] for k in ("premise_parser", "nli", "detector")},
+            "source_sha256": DIGEST,
+            "precomputed_sha256": DIGEST,
+            "episode_sha256": {"val": DIGEST, "cal": DIGEST},
+            "config_sha256": DIGEST,
+            "summary_sha256": DIGEST,
+            "seeds": cfg.seeds.model_dump(),
+            "versions": {"torch": "test", "transformers": "test", "outlines": "test"},
+            "manifest_sha256": compute_file_sha256(ROOT / MANIFESTS[regime]),
+            "source_digest": source_digest(),
+        }
+        cfg.conformal.calibration_metadata[regime]["extraction"] = {"val": report, "cal": report}
+        keys = (SAGC, *(f"{SAGC}_loro_{r}" for r in ROLES)) if regime == SAGC else (LIBERO,)
+        for key in keys:
+            lock = calibration_lock_digest(
+                key,
+                cfg.conformal.regime_branches[key],
+                cfg.conformal.regime_q_hat[key],
+                cfg.conformal.empirical_80th_percentile_threshold[key],
+                cfg.conformal.calibration_metadata[key]["score_distribution"],
+                DIGEST,
+            )
+            cfg.conformal.calibration_metadata[key]["calibration_lock_sha256"] = lock
+            cal_locks[key] = lock
+
+    cfg.conformal.calibration_metadata.update(
+        calibration_mode="live_calibrated",
+        live_gpu_models_executed=True,
+        m3_audit={
+            "semantic_review_passed": True,
+            "calibration_locks": cal_locks,
+            "libero_dev_visibility": {
+                "reviewed": 30,
+                "failed": 0,
+                "max_drift_m": 0.001,
+                "precomputed_sha256": DIGEST,
+            },
+            "reviewed_commands": 30,
+            "semantic_review_sha256": DIGEST,
+            "nli_smoke_sha256": DIGEST,
+            "clara_report_sha256": DIGEST,
+            "clara_verification": "reproduced",
+            "clara_code_sha256": compute_file_sha256(ROOT / "src/solveflict/baselines/clara.py"),
+            "parser_smoke_sha256": DIGEST,
+            "parser_smoke": {
+                "samples": 30,
+                "successes": 30,
+                "failures": dict.fromkeys(
+                    ("json", "schema", "grounding", "incomplete", "generation"), 0
+                ),
+                "observed_devices": ["cuda:0"],
+                "mps_fallback_enabled": False,
+                "model": cfg.models.premise_parser.model_dump(),
+                "observed_dtype": "torch." + cfg.models.premise_parser.dtype,
+                "torch_seed": cfg.seeds.torch_seed,
+                "manifest_sha256": compute_file_sha256(ROOT / MANIFESTS[LIBERO]),
+                "prompt_sha256": compute_file_sha256(ROOT / "configs/prompts/parser_v1.txt"),
+                "source_digest": source_digest(),
+            },
+        },
+    )
+    cfg.conformal.calibration_metadata.pop("requires_live_recalibration_before_m3_merge", None)
+    cfg = cfg.model_copy(update={"config_version": M3_CONFIG_VERSION})
+    validate_m3(cfg)
+
+    arb = SplitConformalArbiter.from_config(cfg, regime=LIBERO)
+    assert arb.default_alpha == 0.1
+    assert arb.threshold_for()[1] == pytest.approx(libero_summary.quantiles[0.10])
+    assert arb.threshold_for(0.05)[1] == 1.0
+
+    # Adversarial tampering checks on live_partial_conformal.
+    for mutation in (
+        "default_alpha_005",
+        "fake_q05",
+        "total_saturation",
+        "no_interior",
+        "p80_one",
+        "unproven_005_sat",
+        "violated_010_sat",
+        "applied_to_sagc",
+        "lie_sat_ok",
+    ):
+        bad = cfg.model_copy(deep=True)
+        meta_l = bad.conformal.calibration_metadata[LIBERO]
+        if mutation == "default_alpha_005":
+            bad.conformal.default_alpha = 0.05
+        elif mutation == "fake_q05":
+            bad.conformal.regime_q_hat[LIBERO][0.05] = 0.5
+            bad.conformal.calibrated_q_hat[0.05] = 0.5
+        elif mutation == "total_saturation":
+            bad.conformal.regime_q_hat[LIBERO][0.1] = 1.0
+            bad.conformal.calibrated_q_hat[0.1] = 1.0
+        elif mutation == "no_interior":
+            meta_l["score_distribution"]["n_zero"] = 47
+            meta_l["score_distribution"]["n_interior"] = 0
+        elif mutation == "p80_one":
+            meta_l["score_distribution"]["p80_score"] = 1.0
+            bad.conformal.empirical_80th_percentile_threshold[LIBERO] = 1.0
+        elif mutation == "unproven_005_sat":
+            meta_l["score_distribution"]["n_saturated_one"] = 1
+            meta_l["score_distribution"]["n_zero"] = 31
+        elif mutation == "violated_010_sat":
+            meta_l["score_distribution"]["n_saturated_one"] = 5
+            meta_l["score_distribution"]["n_zero"] = 27
+        elif mutation == "applied_to_sagc":
+            bad.conformal.calibration_metadata[SAGC]["calibration_mode"] = (
+                LIBERO_PARTIAL_CONFORMAL_MODE
+            )
+        elif mutation == "lie_sat_ok":
+            meta_l["binary_saturation_ok"] = True
+        with pytest.raises(ValueError):
+            validate_m3(bad)
+
+    # CLI scope guards & end-to-end episode behavior.
+    main = runpy.run_path(str(ROOT / "scripts/recalibrate.py"))["main"]
+    assert (
+        main(
+            [
+                "--regime",
+                SAGC,
+                "--cal-episodes",
+                str(tmp_path / "unused.jsonl"),
+                "--allow-partial-conformal-feasibility",
+                "--output",
+                str(tmp_path / "bad_sagc.yaml"),
+            ]
+        )
+        == 2
+    )
+    assert (
+        main(
+            [
+                "--regime",
+                LIBERO,
+                "--cal-episodes",
+                str(tmp_path / "unused.jsonl"),
+                "--allow-partial-conformal-feasibility",
+                "--allow-saturation",
+                "--output",
+                str(tmp_path / "bad_combo.yaml"),
+            ]
+        )
+        == 2
+    )
+
+    def _libero_ep(
+        ep_id: str,
+        split: str,
+        *,
+        bowl_y: float,
+        expected_conflict: bool = False,
+        conflict_type: ConflictType | None = None,
+    ) -> CalibrationEpisode:
+        frame = PremiseFrame(
+            instruction="Pick up the black bowl left of the box.",
+            assertions=[
+                PremiseAssertion(
+                    action="state",
+                    target_object="the black bowl",
+                    attributes=["black"],
+                    relation="left_of",
+                    reference_object="the box",
+                    temporal_scope=TemporalScope.INITIAL,
+                    source_phrase="the black bowl left of the box",
+                )
+            ],
+        )
+        sg = SceneGraph(
+            mode=SceneMode.RGBD_3D,
+            scene_id=f"scene_{ep_id}",
+            objects=[
+                SceneObject(
+                    object_id="box_0",
+                    label="box",
+                    bbox_3d=BoundingBox3D(center_m=(0.50, 0.00, 0.05), extent_m=(0.10, 0.10, 0.10)),
+                    confidence=0.9,
+                    visible_pixels=400,
+                ),
+                SceneObject(
+                    object_id="bowl_0",
+                    label="bowl",
+                    attributes=["black"],
+                    bbox_3d=BoundingBox3D(
+                        center_m=(0.50, bowl_y, 0.05), extent_m=(0.10, 0.10, 0.08)
+                    ),
+                    confidence=0.9,
+                    visible_pixels=400,
+                ),
+            ],
+        )
+        return CalibrationEpisode(
+            episode_id=ep_id,
+            split=split,  # type: ignore[arg-type]
+            regime=LIBERO,
+            scene_id=f"scene_{ep_id}",
+            expected_conflict=expected_conflict,
+            expected_conflict_type=conflict_type,
+            frame=frame,
+            scene_graph=sg,
+            capability_profile=RobotCapabilityProfile(robot_name="franka_panda"),
+            nli_raw_logits={},
+        )
+
+    def _write_jsonl(eps: list[CalibrationEpisode], dest: Path) -> Path:
+        dest.write_text("".join(ep.model_dump_json() + "\n" for ep in eps), encoding="utf-8")
+        return dest
+
+    val_eps = [
+        _libero_ep("val_0", "val", bowl_y=0.20),
+        _libero_ep(
+            "val_1",
+            "val",
+            bowl_y=-0.20,
+            expected_conflict=True,
+            conflict_type=ConflictType.ENVIRONMENT_STATE,
+        ),
+    ]
+    val_path = _write_jsonl(val_eps, tmp_path / "val.jsonl")
+
+    # 30 clean (0.0), 17 mild interior margins (0.04m -> score in (0, 1)), 3 flipped (1.0).
+    cal_partial = (
+        [_libero_ep(f"cal_p_{i}", "cal", bowl_y=0.20) for i in range(30)]
+        + [_libero_ep(f"cal_p_{30 + i}", "cal", bowl_y=0.04) for i in range(17)]
+        + [_libero_ep(f"cal_p_{47 + i}", "cal", bowl_y=-0.20) for i in range(3)]
+    )
+    cal_partial_path = _write_jsonl(cal_partial, tmp_path / "cal_partial.jsonl")
+    out_partial = tmp_path / "partial.yaml"
+    rep_partial = tmp_path / "partial_report.json"
+    rc = main(
+        [
+            "--base-config",
+            str(ROOT / "configs/default.yaml"),
+            "--regime",
+            LIBERO,
+            "--val-episodes",
+            str(val_path),
+            "--cal-episodes",
+            str(cal_partial_path),
+            "--allow-partial-conformal-feasibility",
+            "--output",
+            str(out_partial),
+            "--report",
+            str(rep_partial),
+        ]
+    )
+    assert rc == 0
+    reloaded = load_config(out_partial)
+    assert reloaded.conformal.default_alpha == 0.1
+    assert reloaded.conformal.calibrated_q_hat[0.05] == 1.0
+    assert reloaded.conformal.calibrated_q_hat[0.10] is not None
+    assert 0.0 < reloaded.conformal.calibrated_q_hat[0.10] < 1.0
+    assert (
+        reloaded.conformal.calibration_metadata[LIBERO]["calibration_mode"]
+        == "precomputed_partial_conformal"
+    )
+    assert (
+        reloaded.conformal.calibration_metadata[LIBERO]["operating_threshold_policy"]
+        == "strictest_feasible_conformal_alpha"
+    )
+
+    # Total saturation (5/50 ones -> both 0.05 and 0.10 saturate) MUST STILL FAIL with code 1.
+    cal_total_sat = (
+        [_libero_ep(f"cal_t_{i}", "cal", bowl_y=0.20) for i in range(40)]
+        + [_libero_ep(f"cal_t_{40 + i}", "cal", bowl_y=0.04) for i in range(5)]
+        + [_libero_ep(f"cal_t_{45 + i}", "cal", bowl_y=-0.20) for i in range(5)]
+    )
+    cal_total_path = _write_jsonl(cal_total_sat, tmp_path / "cal_total.jsonl")
+    assert (
+        main(
+            [
+                "--base-config",
+                str(ROOT / "configs/default.yaml"),
+                "--regime",
+                LIBERO,
+                "--val-episodes",
+                str(val_path),
+                "--cal-episodes",
+                str(cal_total_path),
+                "--allow-partial-conformal-feasibility",
+                "--output",
+                str(tmp_path / "total.yaml"),
+            ]
+        )
+        == 1
+    )
+
+    # Purely binary distribution (47 zeros + 3 ones, n_interior == 0) MUST ALSO FAIL with code 1.
+    cal_binary = [_libero_ep(f"cal_b_{i}", "cal", bowl_y=0.20) for i in range(47)] + [
+        _libero_ep(f"cal_b_{47 + i}", "cal", bowl_y=-0.20) for i in range(3)
+    ]
+    cal_binary_path = _write_jsonl(cal_binary, tmp_path / "cal_binary.jsonl")
+    assert (
+        main(
+            [
+                "--base-config",
+                str(ROOT / "configs/default.yaml"),
+                "--regime",
+                LIBERO,
+                "--val-episodes",
+                str(val_path),
+                "--cal-episodes",
+                str(cal_binary_path),
+                "--allow-partial-conformal-feasibility",
+                "--output",
+                str(tmp_path / "binary.yaml"),
+            ]
+        )
+        == 1
     )

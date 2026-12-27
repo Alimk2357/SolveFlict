@@ -431,10 +431,11 @@ def test_arbiter_from_config_and_witness_explainer_integration() -> None:
     with pytest.raises(ValueError, match="Uncalibrated"):
         SplitConformalArbiter.from_config(DEFAULT_CFG_PATH)
 
-    # Calibrated frozen config loads cleanly for all regimes.
+    # Calibrated frozen config loads cleanly for all regimes; active operating thresholds are < 1.0.
     arb_r2 = SplitConformalArbiter.from_config(FROZEN_CFG_PATH, regime="regime2_libero_spatial")
     arb_r1 = SplitConformalArbiter.from_config(FROZEN_CFG_PATH, regime="regime1_sagc")
-    assert arb_r2.threshold_for(0.05)[1] < 1.0
+    assert arb_r2.threshold_for()[1] < 1.0
+    assert arb_r2.threshold_for(0.10)[1] < 1.0
     assert arb_r1.threshold_for(0.10)[1] < 1.0
 
     # End-to-end BranchRunner -> SplitConformalArbiter.gate_and_explain -> WitnessExplainer.
