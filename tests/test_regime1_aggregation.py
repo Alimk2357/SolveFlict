@@ -159,3 +159,69 @@ def test_cli(tmp_path):
     output = tmp_path / "synthetic" / "summary.json"
     subprocess.run([sys.executable, SCRIPT, *paths, "--output", output], check=True)
     assert json.loads(output.read_text("utf-8")) == aggregate(_reports())
+
+
+def test_parse_failed_scoring_follows_section_9_5_and_rejects_inconsistent_rows():
+    reports = _reports()
+    # Mark direct on mock-0 (truth=clear, role=cooking) as parse_failed=True across all 3 devices.
+    for report in reports:
+        for row in report["rows"]:
+            if row["method"] == "direct" and row["id"] == "mock-0":
+                row["parse_failed"] = True
+                row["label"] = None
+                row["cross_role_label"] = None
+
+    result = aggregate(reports)
+    direct = result["devices"]["1"]["methods"]["direct"]
+    assert direct["parse_failed_count"] == 1
+    assert direct["unparsed_by_truth"] == {"clear": 1, "ambiguous": 0, "infeasible": 0}
+    # 3-class: clear TP=1 (mock-3), actual=2 (mock-0 unparsed + mock-3), pred=1 -> F1 = 2/3
+    # ambiguous: TP=1, actual=1, pred=1 -> F1 = 1; infeasible: TP=1, actual=1, pred=1 -> F1 = 1
+    assert direct["three_class"]["confusion_matrix"] == [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+    assert direct["three_class"]["f1"]["clear"] == pytest.approx(2 / 3)
+    assert direct["three_class"]["macro_f1"] == pytest.approx((2 / 3 + 1 + 1) / 3)
+    assert direct["three_class"]["accuracy"] == pytest.approx(3 / 4)
+    # Binary: mock-0 (actual=execute) withholds on parse_failed -> [[1, 1], [0, 2]]
+    assert direct["binary"]["confusion_matrix"] == [[1, 1], [0, 2]]
+    # Cross-role: mock-0 (cooking, truth=clear) has cross_role_label=None -> incorrect (1/2)
+    assert direct["cross_role"]["cooking"] == {"n": 2, "correct": 1, "accuracy": 0.5}
+
+    # Inconsistent parse_failed rows must be rejected
+    bad = _reports()
+    bad[0]["rows"][0]["parse_failed"] = True
+    with pytest.raises(ValueError, match="null label"):
+        aggregate(bad)
+    bad2 = _reports()
+    bad2[0]["rows"][0]["parse_failed"] = "true"
+    with pytest.raises(ValueError, match="parse_failed"):
+        aggregate(bad2)
+
+
+def test_cross_role_parse_failed_and_strict_protocol_ints():
+    reports = _reports()
+    for report in reports:
+        for row in report["rows"]:
+            if row["method"] == "clara" and row["id"] == "mock-0":
+                row["cross_role_parse_failed"] = True
+                row["cross_role_label"] = None
+
+    result = aggregate(reports)
+    clara = result["devices"]["1"]["methods"]["clara"]
+    assert clara["parse_failed_count"] == 0
+    assert clara["cross_role_parse_failed_count"] == 1
+    assert clara["three_class"]["accuracy"] == 1.0
+    assert clara["cross_role"]["cooking"] == {"n": 2, "correct": 1, "accuracy": 0.5}
+
+    # Non-null cross_role_label with cross_role_parse_failed=True must fail
+    bad = _reports()
+    bad[0]["rows"][0]["cross_role_parse_failed"] = True
+    with pytest.raises(ValueError, match="Cross-role parse failure"):
+        aggregate(bad)
+
+    # Boolean / negative protocol ints must be rejected
+    for field, bad_val in (("warmup", -1), ("warmup", True), ("batch_size", True), ("h", True)):
+        bad_proto = _reports()
+        for rep in bad_proto:
+            rep["protocol"][field] = bad_val
+        with pytest.raises(ValueError, match="batch size 1"):
+            aggregate(bad_proto)

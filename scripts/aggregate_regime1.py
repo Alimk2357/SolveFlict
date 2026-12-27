@@ -21,35 +21,55 @@ def _latency(values: list[float]) -> dict:
     return {"mean": fmean(values), "median": float(median), "p95": float(p95)}
 
 
-def _classification(matrix: np.ndarray, names: tuple[str, ...]) -> dict:
+def _classification(
+    matrix: np.ndarray, names: tuple[str, ...], *, unparsed: np.ndarray | None = None
+) -> dict:
     # Rows are actual, columns predicted. Include all classes even when unsupported.
-    denominators = matrix.sum(axis=1) + matrix.sum(axis=0)
+    # Per task specification §9.5, unparsed (parse_failed) items count as false negatives
+    # for their true class and false positives for no class.
+    actual_totals = matrix.sum(axis=1) + (unparsed if unparsed is not None else 0)
+    pred_totals = matrix.sum(axis=0)
+    denominators = actual_totals + pred_totals
     f1 = 2 * matrix.diagonal() / np.maximum(denominators, 1)
+    total = int(actual_totals.sum())
     return {
         "labels": list(names),
         "confusion_matrix": matrix.tolist(),
         "f1": dict(zip(names, f1.tolist(), strict=True)),
         "macro_f1": float(f1.mean()),
-        "accuracy": float(matrix.trace() / matrix.sum()),
+        "accuracy": float(matrix.trace() / max(total, 1)),
     }
 
 
 def _metrics(method: str, rows: list[dict]) -> dict:
     three = np.zeros((3, 3), dtype=int)
+    unparsed = np.zeros(3, dtype=int)
     binary = np.zeros((2, 2), dtype=int)
     transfer = {role: {"correct": 0, "n": 0} for role in ROLES}
+    cross_role_parse_failed = 0
     for row in rows:
-        actual, predicted = LABELS.index(row["truth"]), LABELS.index(row["label"])
-        three[actual, predicted] += 1
-        binary[int(actual != 0), int(predicted != 0)] += 1
+        actual = LABELS.index(row["truth"])
         role = transfer[row["role"]]
         role["n"] += 1
-        role["correct"] += int(row["truth"] == row["cross_role_label"])
+        if row.get("parse_failed", False):
+            unparsed[actual] += 1
+            binary[int(actual != 0), 1] += 1
+        else:
+            predicted = LABELS.index(row["label"])
+            three[actual, predicted] += 1
+            binary[int(actual != 0), int(predicted != 0)] += 1
+            if row.get("cross_role_parse_failed", False):
+                cross_role_parse_failed += 1
+            else:
+                role["correct"] += int(row["truth"] == row["cross_role_label"])
     for role in transfer.values():
         role["accuracy"] = role["correct"] / role["n"]
     return {
         "n": len(rows),
-        "three_class": _classification(three, LABELS),
+        "parse_failed_count": int(unparsed.sum()),
+        "cross_role_parse_failed_count": cross_role_parse_failed,
+        "unparsed_by_truth": dict(zip(LABELS, unparsed.tolist(), strict=True)),
+        "three_class": _classification(three, LABELS, unparsed=unparsed),
         "binary": _classification(binary, DECISIONS),
         "cross_role": transfer,
         "cross_role_accuracy": sum(r["correct"] for r in transfer.values()) / len(rows),
@@ -74,7 +94,14 @@ def _validate_protocol(protocol: dict) -> None:
     }
     if not required.issubset(protocol) or type(protocol["synthetic"]) is not bool:
         raise ValueError("Missing or invalid WP-16 protocol metadata")
-    if protocol["batch_size"] != 1 or protocol["h"] != 15 or not protocol["warmup"]:
+    if (
+        type(protocol["batch_size"]) is not int
+        or protocol["batch_size"] != 1
+        or type(protocol["h"]) is not int
+        or protocol["h"] != 15
+        or type(protocol["warmup"]) is not int
+        or protocol["warmup"] < 1
+    ):
         raise ValueError("Expected batch size 1, H=15 and warm-up")
     if not protocol["synthetic"] and not re.fullmatch(
         r"[0-9a-f]{64}", str(protocol["freeze_sha256"])
@@ -95,8 +122,27 @@ def _index(rows: list[dict]) -> tuple[dict, dict]:
             or role not in ROLES
         ):
             raise ValueError("Invalid sample ID, method or role")
-        if any(row[field] not in LABELS for field in ("truth", "label", "cross_role_label")):
+        parse_failed = row.get("parse_failed", False)
+        if type(parse_failed) is not bool:
+            raise ValueError(f"Invalid parse_failed flag for {key}")
+        cross_role_failed = row.get("cross_role_parse_failed", False)
+        if type(cross_role_failed) is not bool:
+            raise ValueError(f"Invalid cross_role_parse_failed flag for {key}")
+        if row["truth"] not in LABELS:
             raise ValueError(f"Invalid SaGC label for {key}")
+        if parse_failed:
+            if row["label"] is not None or row["cross_role_label"] is not None:
+                raise ValueError(f"Parse failure for {key} must have null label/cross_role_label")
+        else:
+            if row["label"] not in LABELS:
+                raise ValueError(f"Invalid SaGC label for {key}")
+            if cross_role_failed:
+                if row["cross_role_label"] is not None:
+                    raise ValueError(
+                        f"Cross-role parse failure for {key} must have null cross_role_label"
+                    )
+            elif row["cross_role_label"] not in LABELS:
+                raise ValueError(f"Invalid SaGC label for {key}")
         if (key, method) in seen:
             raise ValueError(f"Duplicate sample {key} for {method}")
         seen.add((key, method))
@@ -155,10 +201,13 @@ def aggregate(reports: list[dict]) -> dict:
                 raise ValueError("Real runs require exactly 50 samples per role")
         elif samples != reference:
             raise ValueError("Unmatched sample IDs, roles or ground truth across devices")
-        devices[str(slot)] = {
+        entry = {
             "hardware": hardware,
             "methods": {name: _metrics(name, group) for name, group in groups.items()},
         }
+        if "diagnostics" in report and report["diagnostics"] is not None:
+            entry["diagnostics"] = report["diagnostics"]
+        devices[str(slot)] = entry
 
     # Report both definitions explicitly. A ratio of means weights slower devices more.
     speedup = {}

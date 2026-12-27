@@ -134,3 +134,187 @@ def test_scene_allowlist_and_positive_timer(monkeypatch):
     monkeypatch.setattr(regime1, "perf_counter_ns", lambda: 0)
     with pytest.raises(ValueError, match="positive"):
         regime1.run([case], methods, warmup=1, synchronize=lambda: None)
+
+
+def test_parse_failed_support_and_diagnostics_exclude_warmup(monkeypatch):
+    now = 0
+
+    def advance(ms):
+        nonlocal now
+        now += ms * 1_000_000
+
+    monkeypatch.setattr(regime1, "perf_counter_ns", lambda: now)
+
+    def sf(_sample):
+        advance(5)
+        return {
+            "label": "infeasible",
+            "explain": lambda: (advance(3), {"grounding_ok": False})[1],
+        }
+
+    def cl(_sample):
+        advance(8)
+        return {
+            "label": None,
+            "parse_failed": True,
+            "stage1_ms": 6.0,
+            "diagnostics": {"clara_exhausted": 1},
+        }
+
+    def dr(_sample):
+        advance(4)
+        return {"label": None, "parse_failed": True}
+
+    diag: dict[str, int] = {}
+    rows = regime1.run(
+        CASES,
+        {"solveflict": sf, "clara": cl, "direct": dr},
+        warmup=2,
+        synchronize=lambda: advance(1),
+        diagnostics=diag,
+    )
+    assert len(rows) == 9
+    # Warm-up (2 cases) must be excluded from measured diagnostics (only 3 measured cases counted).
+    assert diag["direct_parse_failures"] == 3
+    assert diag["clara_parse_failures"] == 3
+    assert diag["clara_exhausted"] == 3
+    assert diag["solveflict_explanation_calls"] == 3
+    assert diag["solveflict_explanation_grounding_failures"] == 3
+    for row in rows:
+        if row["method"] in ("clara", "direct"):
+            assert row["parse_failed"] is True
+            assert row["label"] is None
+            assert row["cross_role_label"] is None
+        else:
+            assert row["parse_failed"] is False
+            assert row["label"] == "infeasible"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"label": "clear", "parse_failed": True},
+        {"label": None, "parse_failed": False},
+        {"label": None, "parse_failed": "yes"},
+        {"label": None, "parse_failed": True, "explain": lambda: None},
+        {"label": None, "parse_failed": True, "cross_role": lambda: "clear"},
+    ],
+)
+def test_inconsistent_parse_failed_outputs_rejected(monkeypatch, bad):
+    ticks = iter(range(0, 50_000_000, 1_000_000))
+    monkeypatch.setattr(regime1, "perf_counter_ns", lambda: next(ticks))
+    methods = {
+        "solveflict": lambda _: bad,
+        "clara": lambda _: {"label": "clear", "stage1_ms": 0.5},
+        "direct": lambda _: {"label": "clear"},
+    }
+    with pytest.raises(ValueError):
+        regime1.run([CASES[0]], methods, warmup=1, synchronize=lambda: None)
+
+
+def test_resume_from_start_case_preserves_order_and_warmup(monkeypatch):
+    calls: list[tuple[str, str]] = []
+    ticks = iter(range(0, 500_000_000, 1_000_000))
+    monkeypatch.setattr(regime1, "perf_counter_ns", lambda: next(ticks))
+
+    def make_methods():
+        def mk(name):
+            def fn(sample):
+                calls.append((name, sample["id"]))
+                if name == "clara":
+                    return {"label": "clear", "stage1_ms": 0.5}
+                return {"label": "clear"}
+
+            return fn
+
+        return {name: mk(name) for name in regime1.METHODS}
+
+    full = regime1.run(CASES, make_methods(), warmup=1, synchronize=lambda: None, seed=42)
+    calls.clear()
+    part1_cb = []
+    part1 = regime1.run(
+        CASES,
+        make_methods(),
+        warmup=1,
+        synchronize=lambda: None,
+        seed=42,
+        start_case=0,
+        on_case_complete=lambda idx, cid, crows: part1_cb.append((idx, cid, len(crows))),
+    )
+    assert len(part1_cb) == 3
+    assert [(r["id"], r["method"], r["position"]) for r in part1] == [
+        (r["id"], r["method"], r["position"]) for r in full
+    ]
+
+    calls.clear()
+    tail = regime1.run(
+        CASES,
+        make_methods(),
+        warmup=2,
+        synchronize=lambda: None,
+        seed=42,
+        start_case=1,
+    )
+    # 2 warm-up cases (6 calls) + 2 remaining cases (6 calls) = 12 calls
+    assert len(calls) == 12
+    assert [(r["id"], r["method"], r["position"]) for r in tail] == [
+        (r["id"], r["method"], r["position"]) for r in full[3:]
+    ]
+
+    calls.clear()
+    empty = regime1.run(CASES, make_methods(), warmup=1, synchronize=lambda: None, start_case=3)
+    assert empty == []
+    assert calls == []
+
+
+def test_cross_role_structured_parse_failure_is_recorded_without_crashing(monkeypatch):
+    ticks = iter(range(0, 500_000_000, 1_000_000))
+    monkeypatch.setattr(regime1, "perf_counter_ns", lambda: next(ticks))
+
+    def clara(_sample):
+        return {
+            "label": "clear",
+            "stage1_ms": 0.5,
+            "cross_role": lambda: {
+                "label": None,
+                "parse_failed": True,
+                "diagnostics": {"clara_cross_role_empty_stage2": 1},
+            },
+        }
+
+    diag: dict[str, int] = {}
+    rows = regime1.run(
+        [CASES[0]],
+        {
+            "solveflict": lambda _: {"label": "clear"},
+            "clara": clara,
+            "direct": lambda _: {"label": "clear"},
+        },
+        warmup=1,
+        synchronize=lambda: None,
+        diagnostics=diag,
+    )
+    clara_row = next(r for r in rows if r["method"] == "clara")
+    assert clara_row["label"] == "clear"
+    assert clara_row["parse_failed"] is False
+    assert clara_row["cross_role_label"] is None
+    assert clara_row["cross_role_parse_failed"] is True
+    assert diag["clara_cross_role_parse_failures"] == 1
+    assert diag["clara_cross_role_empty_stage2"] == 1
+
+    # Plain None returned from cross_role without parse_failed flag must still be rejected.
+    with pytest.raises(ValueError, match="Invalid cross-role"):
+        regime1.run(
+            [CASES[0]],
+            {
+                "solveflict": lambda _: {"label": "clear"},
+                "clara": lambda _: {
+                    "label": "clear",
+                    "stage1_ms": 0.5,
+                    "cross_role": lambda: None,
+                },
+                "direct": lambda _: {"label": "clear"},
+            },
+            warmup=1,
+            synchronize=lambda: None,
+        )

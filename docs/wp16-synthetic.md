@@ -35,12 +35,15 @@ measurements as independent task examples.
 
 ## Post-freeze integration
 
-Frozen runs enforce `verify_freeze.py --require-m3`. Matching hashes alone cannot unlock inputs. This requires the WP-10 verifier and manifest, plus the pending
-`solveflict.regime1_backends.build_methods(device, dtype, seed)` integration with the
-merged arbiter and WP-11. It stops before reading the split or source if these are absent.
-Each method must share the pinned Qwen runner. Return a label, CLARA stage1_ms
-(including all 15 generations and dispersion), an optional explanation callback and a
-cross_role callback for any method calibrated on role-specific samples. Use leave-one-role-out
-thresholds for transfer. A method with no fitted role parameters may reuse its original label.
-Run three distinct devices with identical software, precision, warm-up and seed.
-Use float16 everywhere if any GPU lacks native BF16. Publish real logs only after verification.
+Frozen runs enforce `verify_freeze.py --require-m3` against `1.0.0-m3-frozen`
+(`configs/calibrated_frozen.yaml` and `configs/freeze_manifest.json`) via
+`solveflict.regime1_backends.build_runtime` / `build_methods`. Matching hashes alone cannot
+unlock held-out inputs. Each method shares one pinned `QwenRunner` (`Qwen/Qwen3.5-4B`),
+returns a label (or `label=None, parse_failed=True` per task specification §9.5), CLARA
+`stage1_ms` (including all 15 generations and Word2Vec dispersion), an optional
+`WitnessExplainer` callback (timed separately outside the gate), and a `cross_role`
+leave-one-role-out callback. Direct-Prompting has no fitted role parameters and reuses its
+original label. Run at least three distinct hardware devices with identical software,
+precision, warm-up and seed (use `float16` everywhere if any GPU lacks native BF16).
+See [the live WP-16 Colab & CLI runbook](wp16-live.md) for GPU-specific notebooks and
+post-run merge instructions.
