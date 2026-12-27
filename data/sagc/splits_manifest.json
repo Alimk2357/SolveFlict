@@ -252,6 +252,8 @@
       "dev_pool": 1110,
       "dev_clear_pool": 390,
       "cal": 60,
+      "cal_v2_records": 86,
+      "cal_v2_unique_role_goals": 65,
       "test": 150
     },
     "dev_by_role_label": {
@@ -288,6 +290,28 @@
         "infeasible": 0
       }
     },
+    "cal_v2_by_role_label": {
+      "cooking": {
+        "clear": 37,
+        "ambiguous": 0,
+        "infeasible": 0
+      },
+      "cleaning": {
+        "clear": 11,
+        "ambiguous": 0,
+        "infeasible": 0
+      },
+      "massaging": {
+        "clear": 38,
+        "ambiguous": 0,
+        "infeasible": 0
+      }
+    },
+    "cal_v2_unique_by_role": {
+      "cooking": 28,
+      "cleaning": 10,
+      "massaging": 27
+    },
     "test_by_role_label": {
       "cooking": {
         "clear": 17,
@@ -310,6 +334,17 @@
       "cleaning": 40,
       "massaging": 40
     },
+    "cal_v2_leave_one_role_out_counts": {
+      "cooking": 49,
+      "cleaning": 75,
+      "massaging": 48
+    },
+    "cal_v2_unique_leave_one_role_out_counts": {
+      "cooking": 37,
+      "cleaning": 55,
+      "massaging": 38
+    },
+    "cal_v2_duplicate_records": 21,
     "canonical_scene_overlap": 0,
     "exact_scene_sig_overlap": 0,
     "goal_overlap_devcal_vs_test": 0,
@@ -3377,6 +3412,696 @@
       },
       {
         "example_id": "2307",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      }
+    ],
+    "cal_v2": [
+      {
+        "example_id": "1",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "3",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "7",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "9",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "10",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "12",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "16",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "18",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "19",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "24",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "28",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "38",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "50",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1891",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1894",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1896",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1899",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1900",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1903",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1908",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1911",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1916",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1918",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1919",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1924",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1926",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1928",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1932",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1933",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1934",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1937",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1939",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1940",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1941",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1942",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "1947",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cooking",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "90",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "92",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "105",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "107",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "109",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "113",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "115",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "131",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "144",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2076",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2133",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "cleaning",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "180",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "185",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "186",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "187",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "189",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "191",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "194",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "195",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "196",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "199",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "201",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "203",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "208",
+        "scene_id": "sagc_scene_00",
+        "exact_scene_sig": "sig_00",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2250",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2251",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2252",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2258",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2261",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2263",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2264",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2266",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2267",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2273",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2274",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2279",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2280",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2281",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2283",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2290",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2295",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2296",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2297",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2300",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2302",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2304",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2305",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2306",
+        "scene_id": "sagc_scene_05",
+        "exact_scene_sig": "sig_06",
+        "role": "massaging",
+        "label": 0,
+        "label_name": "clear"
+      },
+      {
+        "example_id": "2308",
         "scene_id": "sagc_scene_05",
         "exact_scene_sig": "sig_06",
         "role": "massaging",

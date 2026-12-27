@@ -3,14 +3,17 @@
 from solveflict.perception.scene_graph import (
     BASE_FRAME_ID,
     DEFAULT_TABLETOP_QUERIES,
+    MMGD_TABLETOP_QUERIES,
     NOMINAL_MATERIAL_DENSITIES_KG_M3,
     Detection2D,
     DetectorBackend,
+    MMGroundingDinoDetector,
     Owlv2Detector,
     PerceptionConfig,
     SceneGraphBuilder,
     backproject_pixels_to_base,
     compute_relation_margin,
+    create_detector_backend,
     validate_detector_slot,
 )
 from solveflict.perception.text_adapter import (
@@ -28,6 +31,7 @@ from solveflict.perception.text_adapter import (
 __all__ = [
     "BASE_FRAME_ID",
     "DEFAULT_TABLETOP_QUERIES",
+    "MMGD_TABLETOP_QUERIES",
     "NOMINAL_MATERIAL_DENSITIES_KG_M3",
     "SAGC_LABEL_NAMES",
     "SAGC_ROLE_ACTION_SETS",
@@ -35,6 +39,7 @@ __all__ = [
     "AdaptedSaGCRecord",
     "Detection2D",
     "DetectorBackend",
+    "MMGroundingDinoDetector",
     "Owlv2Detector",
     "PerceptionConfig",
     "SceneGraphBuilder",
@@ -43,6 +48,7 @@ __all__ = [
     "build_sagc_capability_profile",
     "build_sagc_scene_graph",
     "compute_relation_margin",
+    "create_detector_backend",
     "extract_text_attributes",
     "summarize_text_scene",
     "validate_detector_slot",

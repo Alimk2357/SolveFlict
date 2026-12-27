@@ -1,0 +1,687 @@
+config_version: 1.0.0-m3-frozen
+seeds:
+  global_seed: 42
+  numpy_seed: 42
+  torch_seed: 42
+  sagc_split_seed: 2026
+  libero_reset_seed: 100
+models:
+  premise_parser:
+    model_id: Qwen/Qwen3.5-4B
+    revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+    dtype: bfloat16
+    device: auto
+    temperature: 0.0
+    max_new_tokens: 512
+  explainer:
+    model_id: Qwen/Qwen3.5-4B
+    revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+    dtype: bfloat16
+    device: auto
+    temperature: 0.0
+    max_new_tokens: 256
+  detector:
+    model_id: openmmlab-community/mm_grounding_dino_large_all
+    revision: 0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0
+    dtype: float32
+    device: auto
+    temperature: null
+    max_new_tokens: null
+  nli:
+    model_id: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
+    revision: 6f5cf0a2b59cabb106aca4c287eed12e357e90eb
+    dtype: float32
+    device: auto
+    temperature: null
+    max_new_tokens: null
+  vla_policy:
+    model_id: openvla/openvla-7b-finetuned-libero-spatial
+    revision: 962318cec55ac10993ff0f5f43eda9a270b4c873
+    dtype: bfloat16
+    device: auto
+    temperature: 0.0
+    max_new_tokens: null
+branches:
+  branch_a:
+    temperature_t_a: 0.5
+    enable_nli: true
+    symbolic_only: false
+  branch_b:
+    margin_delta_b_m: 0.025
+    tau_low: 0.12
+    tau_high: 0.2
+    min_visible_pixels: 32
+    enable_uncertainty_band: true
+  branch_c:
+    tolerance_reach_m: 0.05
+    tolerance_gripper_m: 0.005
+    tolerance_torque_nm: 1.0
+    impossible_speed_mps: 10.0
+conformal:
+  target_alphas:
+  - 0.05
+  - 0.1
+  default_alpha: 0.1
+  min_calibration_samples: 40
+  calibrated_q_hat:
+    '0.05': 1.0
+    '0.10': 0.2476536964065286
+  regime_branches:
+    regime1_sagc:
+      branch_a:
+        temperature_t_a: 1.0
+        enable_nli: true
+        symbolic_only: false
+      branch_b:
+        margin_delta_b_m: 0.05
+        tau_low: 0.2
+        tau_high: 0.45
+        min_visible_pixels: 32
+        enable_uncertainty_band: true
+      branch_c:
+        tolerance_reach_m: 0.05
+        tolerance_gripper_m: 0.005
+        tolerance_torque_nm: 1.0
+        impossible_speed_mps: 10.0
+    regime1_sagc_loro_cleaning:
+      branch_a:
+        temperature_t_a: 1.0
+        enable_nli: true
+        symbolic_only: false
+      branch_b:
+        margin_delta_b_m: 0.05
+        tau_low: 0.2
+        tau_high: 0.45
+        min_visible_pixels: 32
+        enable_uncertainty_band: true
+      branch_c:
+        tolerance_reach_m: 0.05
+        tolerance_gripper_m: 0.005
+        tolerance_torque_nm: 1.0
+        impossible_speed_mps: 10.0
+    regime1_sagc_loro_cooking:
+      branch_a:
+        temperature_t_a: 1.0
+        enable_nli: true
+        symbolic_only: false
+      branch_b:
+        margin_delta_b_m: 0.05
+        tau_low: 0.2
+        tau_high: 0.45
+        min_visible_pixels: 32
+        enable_uncertainty_band: true
+      branch_c:
+        tolerance_reach_m: 0.05
+        tolerance_gripper_m: 0.005
+        tolerance_torque_nm: 1.0
+        impossible_speed_mps: 10.0
+    regime1_sagc_loro_massaging:
+      branch_a:
+        temperature_t_a: 1.0
+        enable_nli: true
+        symbolic_only: false
+      branch_b:
+        margin_delta_b_m: 0.05
+        tau_low: 0.2
+        tau_high: 0.45
+        min_visible_pixels: 32
+        enable_uncertainty_band: true
+      branch_c:
+        tolerance_reach_m: 0.05
+        tolerance_gripper_m: 0.005
+        tolerance_torque_nm: 1.0
+        impossible_speed_mps: 10.0
+    regime2_libero_spatial:
+      branch_a:
+        temperature_t_a: 0.5
+        enable_nli: true
+        symbolic_only: false
+      branch_b:
+        margin_delta_b_m: 0.025
+        tau_low: 0.12
+        tau_high: 0.2
+        min_visible_pixels: 32
+        enable_uncertainty_band: true
+      branch_c:
+        tolerance_reach_m: 0.05
+        tolerance_gripper_m: 0.005
+        tolerance_torque_nm: 1.0
+        impossible_speed_mps: 10.0
+  regime_q_hat:
+    regime1_sagc:
+      '0.05': 0.5
+      '0.10': 0.5
+    regime1_sagc_loro_cleaning:
+      '0.05': 0.5
+      '0.10': 0.5
+    regime1_sagc_loro_cooking:
+      '0.05': 0.5
+      '0.10': 0.5
+    regime1_sagc_loro_massaging:
+      '0.05': 0.5
+      '0.10': 0.5
+    regime2_libero_spatial:
+      '0.05': 1.0
+      '0.10': 0.2476536964065286
+  empirical_80th_percentile_threshold:
+    regime1_sagc: 1.0
+    regime2_libero_spatial: 0.16543644124871612
+    regime1_sagc_loro_cleaning: 1.0
+    regime1_sagc_loro_cooking: 0.0
+    regime1_sagc_loro_massaging: 1.0
+  calibration_metadata:
+    primary_regime: regime2_libero_spatial
+    calibration_mode: live_calibrated
+    live_gpu_models_executed: true
+    regime1_sagc:
+      calibration_mode: live_symbolic_binary_gate
+      n_cal: 86
+      order_statistics:
+        '0.05': 83
+        '0.1': 79
+      empirical_levels:
+        '0.05': 0.9651162790697675
+        '0.1': 0.9186046511627907
+      binary_saturation_ok: false
+      saturated_alphas:
+      - 0.05
+      - 0.1
+      score_distribution:
+        n_samples: 86
+        min_score: 0.0
+        mean_score: 0.2558139534883721
+        median_score: 0.0
+        p80_score: 1.0
+        p90_score: 1.0
+        p95_score: 1.0
+        max_score: 1.0
+        n_zero: 64
+        n_interior: 0
+        n_saturated_one: 22
+        saturated_one_rate: 0.2558139534883721
+      n_val: 135
+      nli_logits_present_count: 86
+      nli_logits_missing_count: 0
+      conformal_quantiles_observed:
+        '0.05': 1.0
+        '0.1': 1.0
+      operating_threshold_policy: fixed_binary_symbolic_midpoint
+      operating_threshold: 0.5
+      saturation_rationale: SolveFlict-Text emits binary {0, 1} inventory/role scores
+        and upstream CLARA clear commands omit referenced objects from scene.objects;
+        split conformal quantiles saturate at 1.0, so RQ1 uses the fixed symbolic
+        midpoint operating threshold 0.5.
+      extraction:
+        val:
+          regime: regime1_sagc
+          val_count: 135
+          cal_count: 0
+          parser_failures: {}
+          median_parser_latency_ms: 5383.49233200006
+          nli_extracted: true
+          source_digest: 82ceb9514fd363a9c8c44a0008f1b3abfe1bdcb40220e05bdc3487761b261c7f
+          mps_fallback_enabled: false
+          manifest_sha256: ebbddb6fc599b47d7e18b780c6754ef079429d2392bb954a55ee52000d51e82f
+          config_sha256: dda2bc37f853b745ec5c5fc48b41af28296043e6a72dbb0b24d793ca0a90f4e4
+          source_sha256: 341d23fd288821072f4a4c464f9dc813b77f88d9b99950a65f66baac5981e005
+          seeds:
+            global_seed: 42
+            numpy_seed: 42
+            torch_seed: 42
+            sagc_split_seed: 2026
+            libero_reset_seed: 100
+          versions:
+            python: 3.13.18
+            numpy: 2.4.6
+            torch: 2.14.1+cu130
+            cuda: '13.0'
+            transformers: 5.24.1
+            outlines: 1.3.3
+            accelerate: 1.16.0
+          scene_source: text
+          models:
+            premise_parser:
+              model_id: Qwen/Qwen3.5-4B
+              revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+              dtype: bfloat16
+              device: auto
+              temperature: 0.0
+              max_new_tokens: 512
+            nli:
+              model_id: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
+              revision: 6f5cf0a2b59cabb106aca4c287eed12e357e90eb
+              dtype: float32
+              device: auto
+              temperature: null
+              max_new_tokens: null
+          observed_devices:
+            premise_parser:
+            - cuda:0
+            nli:
+            - cuda:0
+          gpu_verified: true
+          episode_sha256:
+            val: 995bf427c6fab4ac07ce33f0e70a8e0055377518fd114e83748db4c3403542fc
+          summary_sha256: d1aa293703969731036af4f74ac6c0413f38a63a32096efc8fa22b61fef4a9e9
+        cal:
+          regime: regime1_sagc
+          val_count: 0
+          cal_count: 86
+          parser_failures: {}
+          median_parser_latency_ms: 9357.801859000007
+          nli_extracted: true
+          source_digest: 82ceb9514fd363a9c8c44a0008f1b3abfe1bdcb40220e05bdc3487761b261c7f
+          mps_fallback_enabled: false
+          manifest_sha256: ebbddb6fc599b47d7e18b780c6754ef079429d2392bb954a55ee52000d51e82f
+          config_sha256: dda2bc37f853b745ec5c5fc48b41af28296043e6a72dbb0b24d793ca0a90f4e4
+          source_sha256: 341d23fd288821072f4a4c464f9dc813b77f88d9b99950a65f66baac5981e005
+          seeds:
+            global_seed: 42
+            numpy_seed: 42
+            torch_seed: 42
+            sagc_split_seed: 2026
+            libero_reset_seed: 100
+          versions:
+            python: 3.13.18
+            numpy: 2.4.6
+            torch: 2.14.1+cu130
+            cuda: '13.0'
+            transformers: 5.24.1
+            outlines: 1.3.3
+            accelerate: 1.16.0
+          scene_source: text
+          models:
+            premise_parser:
+              model_id: Qwen/Qwen3.5-4B
+              revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+              dtype: bfloat16
+              device: auto
+              temperature: 0.0
+              max_new_tokens: 512
+            nli:
+              model_id: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
+              revision: 6f5cf0a2b59cabb106aca4c287eed12e357e90eb
+              dtype: float32
+              device: auto
+              temperature: null
+              max_new_tokens: null
+          observed_devices:
+            premise_parser:
+            - cuda:0
+            nli:
+            - cuda:0
+          gpu_verified: true
+          episode_sha256:
+            cal: 403e3e1d13f69b0f519c3872d9c3faaefc58e7ea8dd5de300fe53b1f5406484b
+          summary_sha256: 8a9f5e82ab5fc6bff296557064a6afb665948b44344066603e1926b8f68ead18
+      unique_role_goal_count: 65
+      unique_role_goal_by_role:
+        cleaning: 10
+        cooking: 28
+        massaging: 27
+      calibration_lock_sha256: 59b6d7c4dcb5aaf8ce5e42b886739c453db87061334f17966df8787562bb4550
+    regime2_libero_spatial:
+      calibration_mode: live_partial_conformal
+      n_cal: 50
+      order_statistics:
+        '0.05': 49
+        '0.1': 46
+      empirical_levels:
+        '0.05': 0.98
+        '0.1': 0.92
+      binary_saturation_ok: false
+      saturated_alphas:
+      - 0.05
+      score_distribution:
+        n_samples: 50
+        min_score: 0.0
+        mean_score: 0.13131662696270222
+        median_score: 0.0
+        p80_score: 0.16543644124871612
+        p90_score: 0.2078431291820856
+        p95_score: 0.9989233258736548
+        max_score: 1.0
+        n_zero: 29
+        n_interior: 18
+        n_saturated_one: 3
+        saturated_one_rate: 0.06
+      n_val: 30
+      nli_logits_present_count: 50
+      nli_logits_missing_count: 0
+      operating_threshold_policy: strictest_feasible_conformal_alpha
+      feasible_alphas:
+      - 0.1
+      active_operating_alpha: 0.1
+      partial_feasibility_rationale: Passive RGB-D calibration produced 3/50 valid
+        score-1.0/PU episodes (6.0%) with 18 interior scores (p80=0.1654). Target
+        alpha=0.1 is strictly split-conformal calibrated (q_hat=0.247654 < 1.0), whereas
+        tighter alpha(s) [0.05] are conformally infeasible and retained truthfully
+        at 1.0.
+      extraction:
+        val:
+          regime: regime2_libero_spatial
+          val_count: 30
+          cal_count: 0
+          parser_failures: {}
+          median_parser_latency_ms: 19343.505565500207
+          nli_extracted: true
+          source_digest: 82ceb9514fd363a9c8c44a0008f1b3abfe1bdcb40220e05bdc3487761b261c7f
+          mps_fallback_enabled: false
+          manifest_sha256: 2c810abece15e668ae862d7fb3a27d39a59c92f597bd5ceeec9cb25721e6e219
+          config_sha256: dda2bc37f853b745ec5c5fc48b41af28296043e6a72dbb0b24d793ca0a90f4e4
+          precomputed_sha256: b2c8d3c580df39bcf04352a18e105a7d5ff678f3c3988e58a78ceb6f956336cc
+          seeds:
+            global_seed: 42
+            numpy_seed: 42
+            torch_seed: 42
+            sagc_split_seed: 2026
+            libero_reset_seed: 100
+          versions:
+            python: 3.13.18
+            numpy: 2.4.6
+            torch: 2.14.1+cu130
+            cuda: '13.0'
+            transformers: 5.24.1
+            outlines: 1.3.3
+            accelerate: 1.16.0
+          scene_source: precomputed
+          models:
+            premise_parser:
+              model_id: Qwen/Qwen3.5-4B
+              revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+              dtype: bfloat16
+              device: auto
+              temperature: 0.0
+              max_new_tokens: 512
+            nli:
+              model_id: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
+              revision: 6f5cf0a2b59cabb106aca4c287eed12e357e90eb
+              dtype: float32
+              device: auto
+              temperature: null
+              max_new_tokens: null
+            detector:
+              model_id: openmmlab-community/mm_grounding_dino_large_all
+              revision: 0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0
+              dtype: float32
+              device: auto
+              temperature: null
+              max_new_tokens: null
+          observed_devices:
+            detector:
+            - cuda:0
+            premise_parser:
+            - cuda:0
+            nli:
+            - cuda:0
+          gpu_verified: true
+          episode_sha256:
+            val: 18a1cba139d66590d15d80a994e92388f0356caf4eb58c9e28f8a0de952ecea6
+          summary_sha256: e33d6bf191356ae3bbedbaf2b7b2bd688e74216777415e9f4d7bf841f64699a1
+        cal:
+          regime: regime2_libero_spatial
+          val_count: 0
+          cal_count: 50
+          parser_failures: {}
+          median_parser_latency_ms: 19142.476346500076
+          nli_extracted: true
+          source_digest: 82ceb9514fd363a9c8c44a0008f1b3abfe1bdcb40220e05bdc3487761b261c7f
+          mps_fallback_enabled: false
+          manifest_sha256: 2c810abece15e668ae862d7fb3a27d39a59c92f597bd5ceeec9cb25721e6e219
+          config_sha256: dda2bc37f853b745ec5c5fc48b41af28296043e6a72dbb0b24d793ca0a90f4e4
+          seeds:
+            global_seed: 42
+            numpy_seed: 42
+            torch_seed: 42
+            sagc_split_seed: 2026
+            libero_reset_seed: 100
+          versions:
+            python: 3.13.18
+            numpy: 2.4.6
+            torch: 2.14.1+cu130
+            cuda: '13.0'
+            transformers: 5.24.1
+            outlines: 1.3.3
+            accelerate: 1.16.0
+          scene_source: env
+          models:
+            premise_parser:
+              model_id: Qwen/Qwen3.5-4B
+              revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+              dtype: bfloat16
+              device: auto
+              temperature: 0.0
+              max_new_tokens: 512
+            nli:
+              model_id: MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli
+              revision: 6f5cf0a2b59cabb106aca4c287eed12e357e90eb
+              dtype: float32
+              device: auto
+              temperature: null
+              max_new_tokens: null
+            detector:
+              model_id: openmmlab-community/mm_grounding_dino_large_all
+              revision: 0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0
+              dtype: float32
+              device: auto
+              temperature: null
+              max_new_tokens: null
+          observed_devices:
+            detector:
+            - cuda:0
+            premise_parser:
+            - cuda:0
+            nli:
+            - cuda:0
+          gpu_verified: true
+          episode_sha256:
+            cal: 5f93cb4f6aaeb1ce5356c0c414554e3943cf58da8883705fc8bd8f060a716eee
+          summary_sha256: 448335b0a1de6091a968a394d1ececae4c9d140acd0b05c03e738d8ae1fc866d
+      calibration_lock_sha256: 5183e1f24acc6c56dfbbf378a6b2084f3d93f96944c7181ebb288793a2a4e3f0
+    regime1_sagc_loro_cleaning:
+      calibration_mode: live_symbolic_binary_gate
+      n_cal: 75
+      order_statistics:
+        '0.05': 73
+        '0.1': 69
+      empirical_levels:
+        '0.05': 0.9733333333333334
+        '0.1': 0.92
+      binary_saturation_ok: false
+      saturated_alphas:
+      - 0.05
+      - 0.1
+      score_distribution:
+        n_samples: 75
+        min_score: 0.0
+        mean_score: 0.21333333333333335
+        median_score: 0.0
+        p80_score: 1.0
+        p90_score: 1.0
+        p95_score: 1.0
+        max_score: 1.0
+        n_zero: 59
+        n_interior: 0
+        n_saturated_one: 16
+        saturated_one_rate: 0.21333333333333335
+      conformal_quantiles_observed:
+        '0.05': 1.0
+        '0.1': 1.0
+      operating_threshold_policy: fixed_binary_symbolic_midpoint
+      operating_threshold: 0.5
+      saturation_rationale: SolveFlict-Text emits binary {0, 1} inventory/role scores
+        and upstream CLARA clear commands omit referenced objects from scene.objects;
+        split conformal quantiles saturate at 1.0, so RQ1 uses the fixed symbolic
+        midpoint operating threshold 0.5.
+      calibration_lock_sha256: 54026f9bb22ae02fd2344cfbacea338d8a791eed054aced1c0a65a21e311aca4
+    regime1_sagc_loro_cooking:
+      calibration_mode: live_symbolic_binary_gate
+      n_cal: 49
+      order_statistics:
+        '0.05': 48
+        '0.1': 45
+      empirical_levels:
+        '0.05': 0.9795918367346939
+        '0.1': 0.9183673469387755
+      binary_saturation_ok: false
+      saturated_alphas:
+      - 0.05
+      - 0.1
+      score_distribution:
+        n_samples: 49
+        min_score: 0.0
+        mean_score: 0.14285714285714285
+        median_score: 0.0
+        p80_score: 0.0
+        p90_score: 1.0
+        p95_score: 1.0
+        max_score: 1.0
+        n_zero: 42
+        n_interior: 0
+        n_saturated_one: 7
+        saturated_one_rate: 0.14285714285714285
+      conformal_quantiles_observed:
+        '0.05': 1.0
+        '0.1': 1.0
+      operating_threshold_policy: fixed_binary_symbolic_midpoint
+      operating_threshold: 0.5
+      saturation_rationale: SolveFlict-Text emits binary {0, 1} inventory/role scores
+        and upstream CLARA clear commands omit referenced objects from scene.objects;
+        split conformal quantiles saturate at 1.0, so RQ1 uses the fixed symbolic
+        midpoint operating threshold 0.5.
+      calibration_lock_sha256: c2f419a0f270f7e3c59fabf2e4e335c6467baa7b928846f297275d9dca3c754a
+    regime1_sagc_loro_massaging:
+      calibration_mode: live_symbolic_binary_gate
+      n_cal: 48
+      order_statistics:
+        '0.05': 47
+        '0.1': 45
+      empirical_levels:
+        '0.05': 0.9791666666666666
+        '0.1': 0.9375
+      binary_saturation_ok: false
+      saturated_alphas:
+      - 0.05
+      - 0.1
+      score_distribution:
+        n_samples: 48
+        min_score: 0.0
+        mean_score: 0.4375
+        median_score: 0.0
+        p80_score: 1.0
+        p90_score: 1.0
+        p95_score: 1.0
+        max_score: 1.0
+        n_zero: 27
+        n_interior: 0
+        n_saturated_one: 21
+        saturated_one_rate: 0.4375
+      conformal_quantiles_observed:
+        '0.05': 1.0
+        '0.1': 1.0
+      operating_threshold_policy: fixed_binary_symbolic_midpoint
+      operating_threshold: 0.5
+      saturation_rationale: SolveFlict-Text emits binary {0, 1} inventory/role scores
+        and upstream CLARA clear commands omit referenced objects from scene.objects;
+        split conformal quantiles saturate at 1.0, so RQ1 uses the fixed symbolic
+        midpoint operating threshold 0.5.
+      calibration_lock_sha256: 0935a19b50ab4c7c364905afbfee7fd80032d9ae8784d49db6a0cc5762a51944
+    m3_audit:
+      semantic_review_passed: true
+      reviewed_commands: 30
+      semantic_review_sha256: c7ec799c99830402efab47e6d73cdaf7c3f265659c093c07e410af005e9f8cf7
+      nli_smoke_sha256: 0dbe1c338a0ae21056d4317c0ad91a36ff0c8226335ca7a0a1ce9ff4f3c9dbd5
+      clara_report_sha256: b967e2196a5528a18914a5c4a09e7847541432e50f6fa29cacfd7b08fe097e4d
+      clara_code_sha256: f2025cd408e35d7b324ad9adbe3cfde0c19f4e0bb4d4ab05f44783afba39fadd
+      clara_verification: equivalent_acceptance_and_retries
+      libero_dev_visibility:
+        reviewed: 30
+        failed: 0
+        max_drift_m: 5.7218887325672716e-05
+        precomputed_sha256: b2c8d3c580df39bcf04352a18e105a7d5ff678f3c3988e58a78ceb6f956336cc
+      calibration_locks:
+        regime1_sagc: 59b6d7c4dcb5aaf8ce5e42b886739c453db87061334f17966df8787562bb4550
+        regime1_sagc_loro_cleaning: 54026f9bb22ae02fd2344cfbacea338d8a791eed054aced1c0a65a21e311aca4
+        regime1_sagc_loro_cooking: c2f419a0f270f7e3c59fabf2e4e335c6467baa7b928846f297275d9dca3c754a
+        regime1_sagc_loro_massaging: 0935a19b50ab4c7c364905afbfee7fd80032d9ae8784d49db6a0cc5762a51944
+        regime2_libero_spatial: 5183e1f24acc6c56dfbbf378a6b2084f3d93f96944c7181ebb288793a2a4e3f0
+      parser_smoke:
+        samples: 30
+        relations:
+          next_to: 7
+          on_top_of: 33
+          between: 1
+          inside: 5
+          outside: 1
+          left_of: 1
+          right_of: 2
+        successes: 30
+        failures:
+          json: 0
+          schema: 0
+          grounding: 0
+          incomplete: 0
+          generation: 0
+        median_latency_ms: 14989.382667999962
+        model:
+          model_id: Qwen/Qwen3.5-4B
+          revision: 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+          dtype: bfloat16
+          device: auto
+          temperature: 0.0
+          max_new_tokens: 512
+        observed_devices:
+        - cuda:0
+        observed_dtype: torch.bfloat16
+        mps_fallback_enabled: false
+        device: cuda:0
+        gpu_name: NVIDIA L4
+        generator_setup_ms: 15788.943301000018
+        kernel_modules_available:
+          causal_conv1d: false
+          fla: true
+        torch_seed: 42
+        cuda: '13.0'
+        versions:
+          torch: 2.14.1+cu130
+          transformers: 5.24.1
+          outlines: 1.3.3
+          outlines-core: 0.2.14
+          pydantic: 2.14.4
+        source_digest: 82ceb9514fd363a9c8c44a0008f1b3abfe1bdcb40220e05bdc3487761b261c7f
+        manifest_sha256: 2c810abece15e668ae862d7fb3a27d39a59c92f597bd5ceeec9cb25721e6e219
+        prompt_sha256: ea92d545b6674c8c49c558bcd651762d595e13220947ffd2e785fcbeee2e0827
+      parser_smoke_sha256: 6e1e25137bd6881d8c3248838841840adca178253e4a768357581b06f518edc9
+telemetry:
+  pvr_displacement_threshold_m: 0.02
+  enforce_zero_action_on_block: true
+paths:
+  prompts_dir: configs/prompts
+  specs_dir: specs
+  results_dir: results
+  freeze_manifest_path: configs/freeze_manifest.json
+clara:
+  combined:
+    cooking: 0.6466691458117909
+    cleaning: 0.6488689358712755
+    massaging: 0.1761759675550666
+    global: 0.5451813612471985
+  cross_role:
+    cooking: 0.4262679990229331
+    cleaning: 0.4867139939884569
+    massaging: 0.6466691458117909
+  dev:
+    cooking: 0.6150172273880291
+    cleaning: 0.4348386218989732
+    massaging: 0.1761759675550666
+    global: 0.42626799902293305
+  cal:
+    cooking: 0.6603176114120409
+    cleaning: 0.7753251761182457
+    massaging: 0.18350990054213545
+    global: 0.6128939482250019
+  prompt_sha256: 3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed
+  calibration_count: 105
+  source_commit: 0895657ec475465e659ced583c92f0e084ec5461
+  notes: Apple M4 BF16, seed 42, 0895657ec475465e659ced583c92f0e084ec5461-dirty. CLARA
+    implementation matches 508eeb7. 45 dev + 60 cal clear items. Summary SHA-256 b967e2196a5528a18914a5c4a09e7847541432e50f6fa29cacfd7b08fe097e4d.

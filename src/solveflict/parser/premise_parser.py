@@ -10,7 +10,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from solveflict.config import ModelSlotConfig, load_config
-from solveflict.schemas import PremiseAssertion, PremiseFrame, TemporalScope
+from solveflict.parser.grounding import ground_explicit_cues
+from solveflict.schemas import PremiseAssertion, PremiseFrame, SceneMode, TemporalScope
 
 logger = logging.getLogger(__name__)
 Runner = Callable[[str, str], str]
@@ -156,9 +157,11 @@ class PremiseParser:
         *,
         runner: Runner | None = None,
         prompt_path: str | Path | None = None,
+        mode: SceneMode = SceneMode.RGBD_3D,
     ) -> "PremiseParser":
         config = load_config(path)
-        prompt = read_prompt(path, config.paths.prompts_dir, prompt_path)
+        filename = "parser_text_v1.txt" if SceneMode(mode) == SceneMode.TEXT else "parser_v1.txt"
+        prompt = read_prompt(path, config.paths.prompts_dir, prompt_path, filename=filename)
         if runner is None:
             runner = QwenRunner(config.models.premise_parser)
         return cls(runner, prompt)
@@ -189,6 +192,7 @@ class PremiseParser:
                 status = "grounding"
             else:
                 frame = PremiseFrame(instruction=instruction, **result.model_dump())
+                ground_explicit_cues(frame)
         except ValidationError as exc:
             status = (
                 "json" if exc.errors(include_input=False)[0]["type"] == "json_invalid" else "schema"

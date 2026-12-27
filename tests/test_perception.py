@@ -14,10 +14,12 @@ import pytest
 from solveflict.config import load_config
 from solveflict.perception import (
     BASE_FRAME_ID,
+    MMGD_TABLETOP_QUERIES,
     NOMINAL_MATERIAL_DENSITIES_KG_M3,
     SAGC_ROLE_ACTION_SETS,
     TEXT_FRAME_ID,
     Detection2D,
+    MMGroundingDinoDetector,
     Owlv2Detector,
     PerceptionConfig,
     SceneGraphBuilder,
@@ -26,6 +28,7 @@ from solveflict.perception import (
     build_sagc_capability_profile,
     build_sagc_scene_graph,
     compute_relation_margin,
+    create_detector_backend,
     extract_text_attributes,
     summarize_text_scene,
     validate_detector_slot,
@@ -49,6 +52,7 @@ from solveflict.sim.libero_wrapper import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CONFIG_PATH = REPO_ROOT / "configs" / "default.yaml"
+PINNED_DETECTOR_SHA = "0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0"
 PINNED_OWLV2_SHA = "cfd3195ba4ea9592eec887ded089f4c08eff231d"
 
 
@@ -460,6 +464,20 @@ def test_heavy_occlusion_detection_across_high_occluder_ratios():
     )
     assert slanted_graph.objects[0].occluded is False
 
+    # Continuous hollow cup / ramekin depth profile (front rim 1.06 m smoothly into 1.14 m
+    # interior, >30% of pixels >4 cm nearer than median but zero bimodal discontinuity) must
+    # NOT trigger a false depth_occluded alarm.
+    hollow_depth = np.full((120, 120), 1.20, dtype=np.float64)
+    yy_h, xx_h = np.mgrid[0:28, 0:28]
+    r_norm = np.clip(np.hypot(yy_h - 13.5, xx_h - 13.5) / 13.5, 0.0, 1.0)
+    hollow_depth[46:74, 46:74] = 1.14 - 0.08 * (r_norm**2)
+    hollow_graph = builder.build_from_detections(
+        _make_obs(calib, rgb, hollow_depth, world_from_base),
+        [Detection2D("ramekin", (40.0, 40.0, 80.0, 80.0), 0.6)],
+        scene_id="hollow_ramekin_no_fp",
+    )
+    assert hollow_graph.objects[0].occluded is False
+
     # No false alarm on tiny isolated depth noise (< 2% of eroded pixels), and safe on tiny boxes.
     noisy_depth = np.full((120, 120), 1.60, dtype=np.float64)
     noisy_depth[46:74, 46:74] = 0.50
@@ -846,7 +864,8 @@ def test_articulation_resolution_observable_mass_and_duplicate_instances():
 
 def test_owlv2_detector_and_config_timing_contract(monkeypatch):
     cfg = load_config(CONFIG_PATH)
-    assert cfg.models.detector.revision == PINNED_OWLV2_SHA
+    assert cfg.models.detector.model_id == "openmmlab-community/mm_grounding_dino_large_all"
+    assert cfg.models.detector.revision == PINNED_DETECTOR_SHA
     validate_detector_slot(cfg.models.detector)
     for bad_rev in ("UNPINNED_PRE_FREEZE", "main", "1234"):
         with pytest.raises(ValueError, match="pinned 40-character"):
@@ -904,7 +923,14 @@ def test_owlv2_detector_and_config_timing_contract(monkeypatch):
     monkeypatch.setitem(sys.modules, "transformers", transformers_mock)
     monkeypatch.setitem(sys.modules, "PIL", SimpleNamespace(Image=pil_image_mock))
 
-    cpu_slot = cfg.models.detector.model_copy(update={"device": "cpu", "dtype": "float16"})
+    cpu_slot = cfg.models.detector.model_copy(
+        update={
+            "model_id": "google/owlv2-base-patch16-ensemble",
+            "revision": PINNED_OWLV2_SHA,
+            "device": "cpu",
+            "dtype": "float16",
+        }
+    )
     detector = Owlv2Detector(cpu_slot)
     assert transformers_mock.Owlv2Processor.from_pretrained.call_args.kwargs["revision"] == (
         PINNED_OWLV2_SHA
@@ -989,6 +1015,122 @@ def test_owlv2_detector_and_config_timing_contract(monkeypatch):
         )
     assert failing_det.synchronize.call_count == 2
     assert fail_lat.t0_gate_total_ms == 55.0
+
+
+def test_mmgd_detector_span_decoding_dedup_and_factory(monkeypatch):
+    from solveflict.perception.scene_graph import (
+        _extract_phrase_token_spans,
+        _mmgd_tabletop_detections,
+        _suppress_cross_class_duplicates,
+    )
+
+    # Phrase token-span splitting ignores special tokens and splits on '.'.
+    spans = _extract_phrase_token_spans(
+        [101, 10, 11, 1012, 20, 1012, 30, 31, 32, 1012, 102, 0],
+        dot_token_id=1012,
+        special_token_ids={101, 102, 0},
+    )
+    assert spans == [[1, 2], [4], [6, 7, 8]]
+
+    # Cross-class duplicate suppression keeps the highest-confidence label on identical boxes
+    # while preserving drawer handles inside cabinets and background surfaces.
+    dups = [
+        Detection2D("wooden cabinet", (10.0, 10.0, 90.0, 90.0), 0.72),
+        Detection2D("block", (10.0, 10.0, 90.0, 90.0), 0.36),
+        Detection2D("drawer", (30.0, 20.0, 50.0, 35.0), 0.48),
+        Detection2D("bowl", (100.0, 100.0, 140.0, 140.0), 0.58),
+        Detection2D("ramekin", (101.0, 100.0, 140.0, 139.0), 0.35),
+        Detection2D("table", (0.0, 0.0, 200.0, 200.0), 0.60),
+    ]
+    kept = _suppress_cross_class_duplicates(dups, iou_threshold=0.70)
+    assert [d.label for d in kept] == ["wooden cabinet", "table", "bowl", "drawer"]
+
+    # Tabletop decoding preserves raw scores, dark-ceramic cue, and cast_iron material.
+    scores = np.zeros((3, len(MMGD_TABLETOP_QUERIES)), dtype=np.float64)
+    scores[0, MMGD_TABLETOP_QUERIES.index("bowl")] = 0.64
+    scores[1, MMGD_TABLETOP_QUERIES.index("cast iron block")] = 0.41
+    scores[2, MMGD_TABLETOP_QUERIES.index("red cookie box")] = 0.03
+    boxes = np.array([[0.3, 0.5, 0.2, 0.2], [0.7, 0.5, 0.2, 0.2], [0.5, 0.5, 0.1, 0.1]])
+    frame = np.full((100, 100, 3), 140, dtype=np.uint8)
+    frame[:, 20:25] = 20
+    hits = _mmgd_tabletop_detections(frame, scores, boxes, 0.05)
+    assert [h.label for h in hits] == ["bowl", "block"]
+    assert [h.confidence for h in hits] == [pytest.approx(0.64), pytest.approx(0.41)]
+    assert hits[0].attributes == ("black",)
+    assert hits[1].attributes == ("cast_iron",)
+
+    # Mock AutoProcessor + AutoModelForZeroShotObjectDetection for MMGroundingDinoDetector
+    # and verify create_detector_backend routes OWLv2 vs MM-Grounding-DINO cleanly.
+    cfg = load_config(CONFIG_PATH)
+    torch_mock = Mock()
+    torch_mock.float16 = "fp16"
+    torch_mock.float32 = "fp32"
+    torch_mock.inference_mode.return_value = MagicMock()
+
+    model_mock = Mock()
+    model_mock.to.return_value = model_mock
+    model_mock.eval.return_value = model_mock
+    model_mock.device = SimpleNamespace(type="cpu")
+
+    def _det_tensor(vals):
+        t = Mock()
+        t.detach.return_value.cpu.return_value.tolist.return_value = vals
+        t.detach.return_value.cpu.return_value.item.return_value = vals
+        return t
+
+    model_mock.return_value = SimpleNamespace(logits=None, pred_boxes=None)
+    pixel_values = Mock()
+    pixel_values.is_floating_point.return_value = True
+    pixel_values.to.return_value = "pv"
+    input_ids = Mock()
+    input_ids.is_floating_point.return_value = False
+    input_ids.to.return_value = "ids"
+    processor_mock = Mock()
+    processor_mock.tokenizer = None
+    processor_mock.return_value = {"pixel_values": pixel_values, "input_ids": input_ids}
+    processor_mock.post_process_grounded_object_detection.return_value = [
+        {
+            "boxes": [_det_tensor([10.0, 12.0, 40.0, 44.0]), _det_tensor([50.0, 10.0, 80.0, 40.0])],
+            "scores": [_det_tensor(0.74), _det_tensor(0.22)],
+            "text_labels": ["bowl", ""],
+        }
+    ]
+    transformers_mock = SimpleNamespace(
+        AutoProcessor=Mock(from_pretrained=Mock(return_value=processor_mock)),
+        AutoModelForZeroShotObjectDetection=Mock(from_pretrained=Mock(return_value=model_mock)),
+        Owlv2Processor=Mock(from_pretrained=Mock(return_value=processor_mock)),
+        Owlv2ForObjectDetection=Mock(from_pretrained=Mock(return_value=model_mock)),
+    )
+    monkeypatch.setitem(sys.modules, "torch", torch_mock)
+    monkeypatch.setitem(sys.modules, "transformers", transformers_mock)
+    monkeypatch.setitem(sys.modules, "PIL", SimpleNamespace(Image=Mock()))
+
+    mm_slot = cfg.models.detector.model_copy(update={"device": "cpu", "dtype": "float16"})
+    det = create_detector_backend(mm_slot)
+    assert isinstance(det, MMGroundingDinoDetector)
+    assert (
+        transformers_mock.AutoModelForZeroShotObjectDetection.from_pretrained.call_args.kwargs[
+            "revision"
+        ]
+        == PINNED_DETECTOR_SHA
+    )
+    assert (
+        transformers_mock.AutoModelForZeroShotObjectDetection.from_pretrained.call_args.kwargs[
+            "dtype"
+        ]
+        == "fp32"
+    )
+    rgb = np.full((64, 64, 3), 120, dtype=np.uint8)
+    out = det.detect(rgb, ("bowl", "plate"), score_threshold=0.05)
+    assert len(out) == 1 and out[0].label == "bowl" and out[0].confidence == pytest.approx(0.74)
+
+    owl_slot = mm_slot.model_copy(
+        update={
+            "model_id": "google/owlv2-base-patch16-ensemble",
+            "revision": PINNED_OWLV2_SHA,
+        }
+    )
+    assert isinstance(create_detector_backend(owl_slot), Owlv2Detector)
 
 
 def test_sagc_text_adapter_roles_multiplicity_and_guards():

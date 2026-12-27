@@ -141,6 +141,8 @@ class SceneObject(StrictModel):
     articulation_state: str | None = None
     operable: bool | None = None
     bbox_3d: BoundingBox3D | None = None
+    # A footprint inferred behind a foreground object is only evidence for support.
+    support_bbox_3d: BoundingBox3D | None = None
     graspable_width_m: PositiveFloat | None = None
     mass_kg: PositiveFloat | None = None
     confidence: UnitScore = 1.0
