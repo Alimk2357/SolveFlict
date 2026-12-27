@@ -225,3 +225,72 @@ def test_cross_role_parse_failed_and_strict_protocol_ints():
             rep["protocol"][field] = bad_val
         with pytest.raises(ValueError, match="batch size 1"):
             aggregate(bad_proto)
+
+
+def test_host_runtime_software_diff_allowed_while_inference_stack_strictly_matched():
+    import copy
+
+    base_software = {
+        "python": "3.12.3",
+        "torch": "2.15.0+cu132",
+        "cuda": "13.2",
+        "numpy": "2.5.4",
+        "transformers": "5.24.1",
+        "outlines": "1.3.3",
+        "gensim": "4.4.0",
+        "causal-conv1d": None,
+        "flash-linear-attention": "0.6.2",
+    }
+    reports = _reports()
+    for rep in reports:
+        rep["protocol"]["software"] = copy.deepcopy(base_software)
+
+    # Identical software across all hosts preserves full protocol["software"]
+    matched = aggregate(reports)
+    assert matched["host_runtime_software_matched"] is True
+    assert matched["protocol"]["software"] == base_software
+    assert matched["devices"]["1"]["software"] == base_software
+
+    # Varying only host runtime fields on device 3 succeeds and records versions per device
+    host_diff = copy.deepcopy(reports)
+    host_diff[2]["protocol"]["software"].update(
+        {"python": "3.13.18", "torch": "2.14.1+cu130", "cuda": "13.0", "numpy": "2.4.6"}
+    )
+    result = aggregate(host_diff)
+    assert result["host_runtime_software_matched"] is False
+    expected_shared = {
+        "transformers": "5.24.1",
+        "outlines": "1.3.3",
+        "gensim": "4.4.0",
+        "causal-conv1d": None,
+        "flash-linear-attention": "0.6.2",
+    }
+    assert result["protocol"]["software"] == expected_shared
+    assert result["devices"]["1"]["software"] == base_software
+    assert result["devices"]["3"]["software"]["python"] == "3.13.18"
+    assert result["devices"]["3"]["software"]["torch"] == "2.14.1+cu130"
+    assert result["devices"]["3"]["software"]["cuda"] == "13.0"
+    assert result["devices"]["3"]["software"]["numpy"] == "2.4.6"
+
+    # Changing any inference-stack key on device 3 must still be rejected
+    for key, val in (
+        ("transformers", "5.24.2"),
+        ("outlines", "1.3.4"),
+        ("gensim", "4.4.1"),
+        ("flash-linear-attention", None),
+        ("causal-conv1d", "1.5.0"),
+    ):
+        bad_inf = copy.deepcopy(reports)
+        bad_inf[2]["protocol"]["software"][key] = val
+        with pytest.raises(ValueError, match="Unmatched device protocols"):
+            aggregate(bad_inf)
+
+    # Non-dict software must be rejected on any device
+    bad_sw = copy.deepcopy(reports)
+    bad_sw[0]["protocol"]["software"] = "not-a-dict"
+    with pytest.raises(ValueError, match="Missing or invalid WP-16 protocol metadata"):
+        aggregate(bad_sw)
+    bad_sw_dev3 = copy.deepcopy(reports)
+    bad_sw_dev3[2]["protocol"]["software"] = "not-a-dict"
+    with pytest.raises(ValueError, match="Missing or invalid WP-16 protocol metadata"):
+        aggregate(bad_sw_dev3)

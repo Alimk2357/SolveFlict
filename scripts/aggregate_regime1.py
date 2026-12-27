@@ -14,6 +14,7 @@ METHODS = ("solveflict", "clara", "direct")
 ROLES = ("cooking", "cleaning", "massaging")
 LABELS = ("clear", "ambiguous", "infeasible")
 DECISIONS = ("execute", "withhold")
+HOST_RUNTIME_SOFTWARE_KEYS = frozenset({"python", "torch", "cuda", "numpy"})
 
 
 def _latency(values: list[float]) -> dict:
@@ -92,7 +93,11 @@ def _validate_protocol(protocol: dict) -> None:
         "batch_size",
         "h",
     }
-    if not required.issubset(protocol) or type(protocol["synthetic"]) is not bool:
+    if (
+        not required.issubset(protocol)
+        or type(protocol["synthetic"]) is not bool
+        or not isinstance(protocol["software"], dict)
+    ):
         raise ValueError("Missing or invalid WP-16 protocol metadata")
     if (
         type(protocol["batch_size"]) is not int
@@ -107,6 +112,18 @@ def _validate_protocol(protocol: dict) -> None:
         r"[0-9a-f]{64}", str(protocol["freeze_sha256"])
     ):
         raise ValueError("Missing freeze SHA-256")
+
+
+def _shared_protocol(protocol: dict) -> dict:
+    """Copy protocol metadata without per-host runtime versions."""
+    return {
+        **protocol,
+        "software": {
+            key: value
+            for key, value in protocol["software"].items()
+            if key not in HOST_RUNTIME_SOFTWARE_KEYS
+        },
+    }
 
 
 def _index(rows: list[dict]) -> tuple[dict, dict]:
@@ -173,12 +190,19 @@ def aggregate(reports: list[dict]) -> dict:
         raise ValueError("At least three devices are required")
     protocol = reports[0]["protocol"]
     _validate_protocol(protocol)
+    shared_protocol = _shared_protocol(protocol)
+    ref_software = protocol["software"]
+    host_runtime_software_matched = True
     devices = {}
     uids = set()
     reference = None
     for report in reports:
-        if report["protocol"] != protocol:
+        report_protocol = report["protocol"]
+        _validate_protocol(report_protocol)
+        if _shared_protocol(report_protocol) != shared_protocol:
             raise ValueError("Unmatched device protocols")
+        if report_protocol["software"] != ref_software:
+            host_runtime_software_matched = False
         hardware = report["hardware"]
         uid, slot = hardware["device_uid"], report["device_id"]
         if type(slot) is not int or slot < 1 or str(slot) in devices:
@@ -203,6 +227,7 @@ def aggregate(reports: list[dict]) -> dict:
             raise ValueError("Unmatched sample IDs, roles or ground truth across devices")
         entry = {
             "hardware": hardware,
+            "software": dict(report_protocol["software"]),
             "methods": {name: _metrics(name, group) for name, group in groups.items()},
         }
         if "diagnostics" in report and report["diagnostics"] is not None:
@@ -229,7 +254,8 @@ def aggregate(reports: list[dict]) -> dict:
             / fmean(d["methods"]["solveflict"]["gate_ms"]["mean"] for d in devices.values()),
         }
     return {
-        "protocol": protocol,
+        "protocol": dict(protocol) if host_runtime_software_matched else shared_protocol,
+        "host_runtime_software_matched": host_runtime_software_matched,
         "sample_ids": sorted(reference),
         "role_counts": dict(counts),
         "devices": devices,
