@@ -66,8 +66,9 @@ and calibration variants on CPU:
 
 - **Recommended Colab GPU:** `G4`, `A100`, or `L4` (`bfloat16`, native BF16).
   Estimated time: **~8–15 min**.
-- **Outputs:** `results/ablations/` (`heldout_t0_evidence.jsonl`, `witness_conditioning.jsonl`,
-  `ablation_metrics.json`, `per_branch_breakdown.json`) packaged into `wp15_ablations_outputs.zip`.
+- **Outputs:** `results/ablations/` (`heldout_t0_evidence.jsonl.gz` — losslessly gzipped for the
+  25 MB CI hygiene limit, `witness_conditioning.jsonl`, `ablation_metrics.json`,
+  `per_branch_breakdown.json`) packaged into `wp15_ablations_outputs.zip`.
 - **No `.git` required for verification:** `verify_reproducibility.py --check-all
   --require-ablations` checks raw-byte SHA-256 checksums and replays CPU scoring verbatim.
 """
@@ -356,22 +357,28 @@ if USE_GOOGLE_DRIVE and DRIVE_OUT_DIR is not None:
 """
 
     verify_cell = """# @title Cell 5 — Deterministic CPU Replay Audit & Download ZIP
+import gzip
 import zipfile
 
-# Copy into repo results/ablations/ and run full .git-free reproducibility audit
+# Copy into repo results/ablations/ (gzipping raw evidence losslessly for 25 MB CI limit)
+# and run full .git-free reproducibility audit
 dest = REPO_DIR / "results/ablations"
 dest.mkdir(parents=True, exist_ok=True)
 out_files = []
 for fname in (
     "ablation_metrics.json",
     "per_branch_breakdown.json",
-    "heldout_t0_evidence.jsonl",
     "witness_conditioning.jsonl",
 ):
     src = LOCAL_OUT_DIR / fname
     if src.is_file():
         shutil.copyfile(src, dest / fname)
         out_files.append(dest / fname)
+ev_src = LOCAL_OUT_DIR / "heldout_t0_evidence.jsonl"
+if ev_src.is_file():
+    ev_gz = dest / "heldout_t0_evidence.jsonl.gz"
+    ev_gz.write_bytes(gzip.compress(ev_src.read_bytes(), compresslevel=9, mtime=0))
+    out_files.append(ev_gz)
 
 run(
     [

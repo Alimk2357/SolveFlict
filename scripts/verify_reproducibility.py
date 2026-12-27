@@ -25,6 +25,9 @@ from solveflict.ablations import (  # noqa: E402
     WitnessConditioningRecord,
     evaluate_all_ablations,
     file_sha256,
+    jsonl_bytes_sha256,
+    read_jsonl_bytes,
+    resolve_evidence_path,
     verify_locked_keys_integrity,
 )
 from solveflict.arbiter.freeze import verify_freeze_manifest  # noqa: E402
@@ -42,7 +45,7 @@ REGIME2_FILES: tuple[str, ...] = (
 
 def _load_jsonl_models(path: Path, model_cls: Any) -> list[Any]:
     rows: list[Any] = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
+    for raw in read_jsonl_bytes(path).decode("utf-8").splitlines():
         if not raw.strip():
             continue
         rows.append(model_cls.model_validate_json(raw))
@@ -112,19 +115,22 @@ def check_ablations(
     abl_dir = repo_root / "results/ablations"
     metrics_path = abl_dir / "ablation_metrics.json"
     breakdown_path = abl_dir / "per_branch_breakdown.json"
-    evidence_path = abl_dir / "heldout_t0_evidence.jsonl"
+    evidence_path = resolve_evidence_path(abl_dir)
     witness_path = abl_dir / "witness_conditioning.jsonl"
 
-    present = any(p.is_file() for p in (metrics_path, breakdown_path, evidence_path))
+    present = any(p.is_file() for p in (metrics_path, breakdown_path)) or (
+        evidence_path is not None
+    )
     if not present and not require:
         return {"status": "pending_live_extraction", "dir": str(abl_dir)}
     for label, path in (
         ("ablation_metrics.json", metrics_path),
         ("per_branch_breakdown.json", breakdown_path),
-        ("heldout_t0_evidence.jsonl", evidence_path),
     ):
         if not path.is_file():
             raise ValueError(f"Missing WP-15 artifact {label} at {path}.")
+    if evidence_path is None:
+        raise ValueError(f"Missing WP-15 artifact heldout_t0_evidence.jsonl(.gz) under {abl_dir}.")
 
     locked_keys = json.loads(
         (repo_root / BENCH_REL / "heldout_keys_v1.json").read_text(encoding="utf-8")
@@ -132,7 +138,7 @@ def check_ablations(
     expected_ids = {str(ep["item_id"]) for ep in locked_keys["episodes"]}
     cfg = load_config(repo_root / "configs/calibrated_frozen.yaml")
     evidence_rows = _load_jsonl_models(evidence_path, HeldoutT0Evidence)
-    evidence_sha = file_sha256(evidence_path)
+    evidence_sha = jsonl_bytes_sha256(evidence_path)
 
     replayed_metrics, replayed_breakdown = evaluate_all_ablations(
         evidence_rows,
@@ -164,6 +170,7 @@ def check_ablations(
 
     return {
         "status": "pass",
+        "evidence_file": evidence_path.name,
         "evidence_sha256": evidence_sha,
         "n_episodes": len(evidence_rows),
         "n_variants": len(stored_metrics["variants"]),

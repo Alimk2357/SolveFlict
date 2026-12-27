@@ -37,6 +37,8 @@ from solveflict.ablations import (  # noqa: E402
     WitnessConditioningRecord,
     evaluate_all_ablations,
     file_sha256,
+    jsonl_bytes_sha256,
+    read_jsonl_bytes,
     verify_locked_keys_integrity,
 )
 from solveflict.arbiter.conformal import SplitConformalArbiter, select_cited_entities  # noqa: E402
@@ -68,7 +70,8 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 def _load_jsonl_models(path: Path, model_cls: Any) -> list[Any]:
     rows: list[Any] = []
-    for lineno, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+    text = read_jsonl_bytes(path).decode("utf-8")
+    for lineno, raw in enumerate(text.splitlines(), start=1):
         if not raw.strip():
             continue
         try:
@@ -472,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
         (repo_root / BENCH_REL / "heldout_keys_v1.json").read_text(encoding="utf-8")
     )
     evidence_rows = _load_jsonl_models(evidence_path, HeldoutT0Evidence)
-    evidence_sha = file_sha256(evidence_path)
+    evidence_sha = jsonl_bytes_sha256(evidence_path)
 
     ablation_metrics, per_branch_breakdown = evaluate_all_ablations(
         evidence_rows,

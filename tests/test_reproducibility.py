@@ -414,11 +414,49 @@ def test_cli_round_trip_and_tamper_rejection(tmp_path: Path) -> None:
     assert bad.returncode == 1
     assert "deterministic CPU replay" in bad.stdout
 
+    # Lossless .jsonl.gz round-trip must produce the identical canonical evidence_sha256
+    plain_ev = out_dir / "heldout_t0_evidence.jsonl"
+    raw_ev = plain_ev.read_bytes()
+    gz_ev = out_dir / "heldout_t0_evidence.jsonl.gz"
+    ablations.write_gzip_bytes(gz_ev, raw_ev)
+    plain_ev.unlink()
+    subprocess.run(
+        [
+            sys.executable,
+            str(ROOT / "scripts/run_ablations.py"),
+            "--from-evidence",
+            str(gz_ev),
+            "--repo-root",
+            str(fake_repo),
+            "--output-dir",
+            str(out_dir),
+        ],
+        check=True,
+    )
+    gz_res = subprocess.run(verify_cmd, capture_output=True, text=True, check=True)
+    gz_parsed = json.loads(gz_res.stdout)
+    assert gz_parsed["checks"]["ablations"]["status"] == "pass"
+    assert gz_parsed["checks"]["ablations"]["evidence_file"] == "heldout_t0_evidence.jsonl.gz"
+    assert (
+        gz_parsed["checks"]["ablations"]["evidence_sha256"]
+        == parsed["checks"]["ablations"]["evidence_sha256"]
+    )
+
+    # Mismatched plain + .gz pair must be rejected loudly
+    plain_ev.write_bytes(raw_ev + b"\n")
+    with pytest.raises(ValueError, match="mismatched content hashes"):
+        ablations.resolve_evidence_path(out_dir)
+
 
 def test_verify_reproducibility_passes_on_real_repo_and_validates_regime2(tmp_path: Path) -> None:
-    # Real repo check: M3 freeze + WP-13 keys + WP-16 Regime 1 replay must all pass cleanly
+    # Real repo check: M3 freeze + WP-13 keys + WP-16 Regime 1 + WP-15 ablations must all pass
     proc = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/verify_reproducibility.py"), "--check-all"],
+        [
+            sys.executable,
+            str(ROOT / "scripts/verify_reproducibility.py"),
+            "--check-all",
+            "--require-ablations",
+        ],
         capture_output=True,
         text=True,
         check=True,
@@ -428,6 +466,11 @@ def test_verify_reproducibility_passes_on_real_repo_and_validates_regime2(tmp_pa
     assert report["checks"]["freeze"]["status"] == "pass"
     assert report["checks"]["keys"]["status"] == "pass"
     assert report["checks"]["regime1"]["status"] == "pass"
+    assert report["checks"]["ablations"]["status"] == "pass"
+    assert report["checks"]["ablations"]["evidence_file"] == "heldout_t0_evidence.jsonl.gz"
+    assert report["checks"]["ablations"]["n_episodes"] == 100
+    assert report["checks"]["ablations"]["n_variants"] == 6
+    assert report["checks"]["ablations"]["witness_conditioning_records"] == 79
 
     # Synthetic Regime 2 validation: valid passes; wrong freeze ref or INFRA_CRASH fails
     verifier = runpy.run_path(str(ROOT / "scripts/verify_reproducibility.py"))

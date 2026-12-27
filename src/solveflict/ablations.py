@@ -6,6 +6,7 @@ Every scoring and verification function runs on pure CPU using only stdlib, ``nu
 
 from __future__ import annotations
 
+import gzip
 import hashlib
 import json
 import math
@@ -185,6 +186,48 @@ def file_sha256(path: str | Path) -> str:
         for chunk in iter(lambda: handle.read(65536), b""):
             hasher.update(chunk)
     return hasher.hexdigest()
+
+
+def read_jsonl_bytes(path: str | Path) -> bytes:
+    """Read raw UTF-8 JSONL bytes transparently from plain ``.jsonl`` or ``.jsonl.gz``."""
+    target = Path(path)
+    raw = target.read_bytes()
+    return gzip.decompress(raw) if target.suffix.lower() == ".gz" else raw
+
+
+def jsonl_bytes_sha256(path: str | Path) -> str:
+    """Compute SHA-256 over the canonical uncompressed UTF-8 JSONL byte stream."""
+    return hashlib.sha256(read_jsonl_bytes(path)).hexdigest()
+
+
+def write_gzip_bytes(path: str | Path, raw: bytes) -> None:
+    """Atomically write deterministic lossless gzip (level 9, ``mtime=0``)."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    compressed = gzip.compress(raw, compresslevel=9, mtime=0)
+    tmp = target.with_suffix(target.suffix + ".tmp")
+    tmp.write_bytes(compressed)
+    tmp.replace(target)
+
+
+def resolve_evidence_path(abl_dir: str | Path) -> Path | None:
+    """Locate ``heldout_t0_evidence.jsonl(.gz)`` and verify equality if both exist."""
+    base = Path(abl_dir)
+    plain = base / "heldout_t0_evidence.jsonl"
+    gz = base / "heldout_t0_evidence.jsonl.gz"
+    has_plain = plain.is_file()
+    has_gz = gz.is_file()
+    if has_plain and has_gz:
+        if jsonl_bytes_sha256(plain) != jsonl_bytes_sha256(gz):
+            raise ValueError(
+                f"Both {plain.name} and {gz.name} exist in {base} with mismatched content hashes."
+            )
+        return gz
+    if has_gz:
+        return gz
+    if has_plain:
+        return plain
+    return None
 
 
 def _ratio(numerator: int, denominator: int) -> dict[str, int | float | None]:
@@ -961,6 +1004,10 @@ __all__ = [
     "evaluate_all_ablations",
     "evaluate_variant",
     "file_sha256",
+    "jsonl_bytes_sha256",
     "map_textual_citations_m2",
+    "read_jsonl_bytes",
+    "resolve_evidence_path",
     "verify_locked_keys_integrity",
+    "write_gzip_bytes",
 ]
