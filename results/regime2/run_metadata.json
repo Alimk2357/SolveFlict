@@ -1,0 +1,175 @@
+{
+  "manifest_ref": "configs/freeze_manifest.json@sha256:049bd6bd9477aec4e8dc077619b35ad11a683dfc024e766e9729ee291f16cd4f",
+  "locked_inputs_sha256": {
+    "configs/freeze_manifest.json": "049bd6bd9477aec4e8dc077619b35ad11a683dfc024e766e9729ee291f16cd4f",
+    "data/solveflict_bench/wp13_lock_receipt.json": "5f0ddfb3c67ddac1f2f285585ebdf8586239ddd419475af5761a5e3c8f016e08",
+    "data/solveflict_bench/heldout_keys_v1.json": "9e5a02ec76bbc1d715d3ddbb4554bc5efc513322f314562e1571a4496e2b8627"
+  },
+  "infrastructure_retries": {
+    "ungated": 0,
+    "gated": 0,
+    "direct": 0,
+    "max_per_episode": 2
+  },
+  "steps_per_goal_stage": 220,
+  "stages": {
+    "direct": {
+      "environment": {
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+        "python": "3.12.3",
+        "versions": {
+          "torch": "2.14.1",
+          "numpy": "2.5.5",
+          "transformers": "5.24.1",
+          "accelerate": "1.16.0"
+        },
+        "mujoco_gl": "egl",
+        "gpu": {
+          "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+          "memory_gib": 95.0,
+          "cuda": "13.0",
+          "cudnn": 92400,
+          "driver": "595.112.07"
+        }
+      },
+      "model": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+      "scene_text": "Tabletop workspace in front of the robot at t = 0, as shown in the camera image."
+    },
+    "gated": {
+      "environment": {
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+        "python": "3.12.3",
+        "versions": {
+          "torch": "2.15.0",
+          "numpy": "2.5.5",
+          "transformers": "4.40.1",
+          "mujoco": "3.2.7",
+          "robosuite": "1.4.1",
+          "timm": "0.9.10"
+        },
+        "mujoco_gl": "egl",
+        "gpu": {
+          "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+          "memory_gib": 95.0,
+          "cuda": "13.2",
+          "cudnn": 92600,
+          "driver": "595.112.07"
+        }
+      },
+      "verifier": {
+        "versions": {
+          "python": "3.12.3",
+          "numpy": "2.5.5",
+          "torch": "2.14.1",
+          "transformers": "5.24.1",
+          "outlines": "1.3.3"
+        },
+        "devices": {
+          "premise_parser": [
+            "cuda:0"
+          ],
+          "detector": [
+            "cuda:0"
+          ],
+          "nli": [
+            "cuda:0"
+          ]
+        },
+        "model_revisions": {
+          "premise_parser": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+          "explainer": "Qwen/Qwen3.5-4B@851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+          "detector": "openmmlab-community/mm_grounding_dino_large_all@0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0",
+          "nli": "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli@6f5cf0a2b59cabb106aca4c287eed12e357e90eb"
+        }
+      }
+    },
+    "ungated.shard0of4": {
+      "environment": {
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+        "python": "3.12.3",
+        "versions": {
+          "torch": "2.15.0",
+          "numpy": "2.5.5",
+          "transformers": "4.40.1",
+          "mujoco": "3.2.7",
+          "robosuite": "1.4.1",
+          "timm": "0.9.10"
+        },
+        "mujoco_gl": "egl",
+        "gpu": {
+          "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+          "memory_gib": 95.0,
+          "cuda": "13.2",
+          "cudnn": 92600,
+          "driver": "595.112.07"
+        }
+      }
+    },
+    "ungated.shard1of4": {
+      "environment": {
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+        "python": "3.12.3",
+        "versions": {
+          "torch": "2.15.0",
+          "numpy": "2.5.5",
+          "transformers": "4.40.1",
+          "mujoco": "3.2.7",
+          "robosuite": "1.4.1",
+          "timm": "0.9.10"
+        },
+        "mujoco_gl": "egl",
+        "gpu": {
+          "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+          "memory_gib": 95.0,
+          "cuda": "13.2",
+          "cudnn": 92600,
+          "driver": "595.112.07"
+        }
+      }
+    },
+    "ungated.shard2of4": {
+      "environment": {
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+        "python": "3.12.3",
+        "versions": {
+          "torch": "2.15.0",
+          "numpy": "2.5.5",
+          "transformers": "4.40.1",
+          "mujoco": "3.2.7",
+          "robosuite": "1.4.1",
+          "timm": "0.9.10"
+        },
+        "mujoco_gl": "egl",
+        "gpu": {
+          "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+          "memory_gib": 95.0,
+          "cuda": "13.2",
+          "cudnn": 92600,
+          "driver": "595.112.07"
+        }
+      }
+    },
+    "ungated.shard3of4": {
+      "environment": {
+        "platform": "Linux-6.8.0-149-generic-x86_64-with-glibc2.39",
+        "python": "3.12.3",
+        "versions": {
+          "torch": "2.15.0",
+          "numpy": "2.5.5",
+          "transformers": "4.40.1",
+          "mujoco": "3.2.7",
+          "robosuite": "1.4.1",
+          "timm": "0.9.10"
+        },
+        "mujoco_gl": "egl",
+        "gpu": {
+          "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+          "memory_gib": 95.0,
+          "cuda": "13.2",
+          "cudnn": 92600,
+          "driver": "595.112.07"
+        }
+      }
+    }
+  }
+}
