@@ -448,6 +448,7 @@ def test_stale_installed_package_aborts(frozen_copy, monkeypatch) -> None:
 # --- Verifier process -----------------------------------------------------------------------
 
 WORKER = """
+import os
 import sys
 from multiprocessing.connection import Connection
 from types import SimpleNamespace as NS
@@ -455,7 +456,7 @@ from solveflict.pipeline.remote import serve
 from solveflict.schemas import GateDecision, StageLatencyMs
 
 class Gate:
-    manifest_ref, model_revisions = "ref", {"nli": "m@r"}
+    manifest_ref, model_revisions = "ref", {"nli": f"m@{os.getpid()}"}
     components = NS(
         parser=NS(runner=None), perception=NS(detector=None),
         branches=NS(branch_a=NS(nli_backend=None)),
@@ -490,17 +491,34 @@ def test_remote_gate_round_trip_errors_and_restart() -> None:
         decision, latency, error = remote(obs, VALID, PROFILE)
         assert not decision.dispatch and latency.t0_gate_total_ms == 5
         assert error == "parse_failure: json"
-        # A failed request leaves the process usable. Only host failures are rerun-eligible.
-        with pytest.raises(VerifierInfrastructureError) as caught:
-            remote(obs, "oom", PROFILE)
-        assert is_infrastructure_exception(caught.value)
+
+        def serving_process() -> str:
+            assert not remote(obs, VALID, PROFILE)[0].dispatch
+            return remote.info["model_revisions"]["nli"]
+
+        # An ordinary error leaves the process usable and is not rerun-eligible.
+        first = serving_process()
         with pytest.raises(VerifierError, match="KeyError") as caught:
             remote(obs, "bug", PROFILE)
         assert not is_infrastructure_exception(caught.value)
-        remote.close()
-        assert not remote(obs, VALID, PROFILE)[0].dispatch
+        assert serving_process() == first
+        # A host failure is rerun-eligible, and the rerun must not reuse the exhausted process.
+        with pytest.raises(VerifierInfrastructureError) as caught:
+            remote(obs, "oom", PROFILE)
+        assert is_infrastructure_exception(caught.value)
+        second = serving_process()
+        # The process dies while it handles a request (the reply reads as EOF) ...
         with pytest.raises(VerifierError, match="code 7"):
             remote(obs, "die", PROFILE)
+        third = serving_process()
+        # ... or between two requests (the send fails).
+        remote._process.kill()
+        remote._process.wait()
+        with pytest.raises(VerifierError, match="code -9"):
+            remote(obs, VALID, PROFILE)
+        fourth = serving_process()
+        remote.close()
+        assert len({first, second, third, fourth, serving_process()}) == 5
 
 
 def test_remote_gate_surfaces_a_freeze_failure_at_startup() -> None:
@@ -529,3 +547,44 @@ def test_smoke_uses_one_stock_dev_scene_per_label_and_checks_traces(
         assert check(trace, commands=len(env.commands), manifest_ref="other")
     leaked = trace.model_copy(update={"adr_t0": True})
     assert "a blocked episode reached the controller" in check(leaked, commands=0, manifest_ref=ref)
+
+
+def test_smoke_requires_an_explanation_exactly_on_explainable_halts(
+    make_gate, tmp_path, monkeypatch
+) -> None:
+    for name in ("CUBLAS_WORKSPACE_CONFIG", "MUJOCO_GL", "PYOPENGL_PLATFORM"):
+        monkeypatch.setenv(name, "")
+    check = runpy.run_path(str(ROOT / "scripts/smoke_closed_loop.py"))["check_trace"]
+
+    def problems(trace, *, explained: bool, explainer_ms: float) -> list[str]:
+        explanation = halt.decision.structured_explanation if explained else None
+        changed = trace.model_copy(
+            update={
+                "decision": trace.decision.model_copy(
+                    update={"structured_explanation": explanation}
+                ),
+                "latencies_ms": trace.latencies_ms.model_copy(
+                    update={"explainer_ms": explainer_ms}
+                ),
+            }
+        )
+        return check(changed, commands=trace.steps_executed, manifest_ref=verify_frozen_release())
+
+    halt, *_ = _run(make_gate(), IMPOSSIBLE, tmp_path / "halt")
+    valid, *_ = _run(make_gate(), VALID, tmp_path / "valid")
+    unparsed, *_ = _run(make_gate(llm=lambda p, x: "{"), VALID, tmp_path / "unparsed")
+    failed, *_ = _run(make_gate(decode=lambda p, pu: "{}"), IMPOSSIBLE, tmp_path / "failed")
+
+    assert problems(halt, explained=True, explainer_ms=1.0) == []
+    for explained, ms in ((False, 0.0), (True, 0.0), (False, 1.0)):
+        assert problems(halt, explained=explained, explainer_ms=ms) == [
+            "a halt has no timed explanation"
+        ]
+    # A reported explainer failure is a recorded outcome, not a wiring problem.
+    assert problems(failed, explained=False, explainer_ms=1.0) == []
+    for trace in (valid, unparsed):
+        assert problems(trace, explained=False, explainer_ms=0.0) == []
+        for explained, ms in ((True, 1.0), (True, 0.0), (False, 1.0)):
+            assert problems(trace, explained=explained, explainer_ms=ms) == [
+                "the explainer ran on a dispatch or a parse failure"
+            ]

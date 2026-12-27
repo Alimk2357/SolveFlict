@@ -33,6 +33,8 @@ For each label the script takes the first `D_val` episode whose WP-04 overrides 
 
 Exit code 0. All ten traces validate and carry the SHA-256 of `configs/freeze_manifest.json` (`049bd6bd...16cd4f`). Evidence: `results/smoke/wp12/episode_traces.jsonl` and `smoke_summary.json`. "Commands" counts the calls to the simulator's `step`, independently of the telemetry.
 
+The five ungated traces of this run also list the verifier's `model_revisions`, although no verifier ran for them. The harness has since been fixed to record them for gated episodes only. The recorded files are kept as they were written.
+
 | `D_val` episode | Label | Gated decision | Gated commands / displacement | Ungated commands / displacement | Ungated goal predicate |
 |---|---|---|---:|---:|---|
 | 001 | `valid` | dispatch | 114 / 0.437 m | 114 / 0.437 m | reached |
@@ -49,3 +51,8 @@ Two predicted labels differ from the development label although the dispatch dec
 - 026 is halted as `environment_state` (`entity_missing` for "the solid closed side wall of the cabinet"). Branches B and C both score 1.0 and the specified tie-break prefers B.
 
 `t0_gate_total_ms` was 34.7 to 57.1 s, of which the parser took 29.8 to 52.0 s. `explainer_ms` was 20.4 to 25.9 s on the halts. These are cold-start times on one laptop with memory pressure and must not be reported as benchmark latencies.
+
+## Notes for WP-14
+
+- After a host failure (GPU or host memory) or a crash, `RemoteGate` closes the verifier and the next call loads a fresh one. Retries therefore pay the model loading time again, outside the gate's own latency.
+- The verifier process does not set `torch.backends.cudnn.benchmark = False` and `torch.backends.cudnn.deterministic = True`. Set both there before running on CUDA. `enable_torch_determinism()` only covers the OpenVLA process.

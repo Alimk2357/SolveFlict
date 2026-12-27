@@ -164,7 +164,9 @@ class SolveFlictGate:
         latencies = StageLatencyMs()
 
         # The perception and parser stages synchronize the GPU at both ends of their own timers,
-        # and the NLI logits are copied to the host, so no kernel is pending at either boundary.
+        # and the NLI logits are copied to the host, so no kernel is pending at the end. Drain work
+        # queued before this call (an in-process policy, for example) so it is not timed here.
+        stages.perception.detector.synchronize()
         start = perf_counter()
         # A constant id: the gate must not see which episode or split it is judging.
         graph = stages.perception.build(obs_0, scene_id="t0", latencies=latencies)

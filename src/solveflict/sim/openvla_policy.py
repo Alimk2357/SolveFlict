@@ -441,7 +441,7 @@ class ClosedLoopHarness:
         code_revision = getattr(policy, "code_revision", None)
         if code_revision is not None:
             self._model_revisions["vla_policy_code"] = f"{OPENVLA_CODE_REPO}@{code_revision}"
-        self._model_revisions.update(extra_model_revisions or {})
+        self._gate_model_revisions = dict(extra_model_revisions or {})
 
     def run_episode(
         self,
@@ -513,7 +513,9 @@ class ClosedLoopHarness:
             "seed": seed,
             "pair_id": pair_id,
             "config_hash_manifest_ref": config_hash_manifest_ref,
-            "model_revisions": self._model_revisions,
+            # The extra revisions belong to the gate's models, which an ungated run never uses.
+            "model_revisions": self._model_revisions
+            | (self._gate_model_revisions if gate_fn is not None else {}),
         }
         try:
             obs = self.env.reset(scene_spec, seed)

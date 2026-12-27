@@ -37,7 +37,12 @@ class VerifierInfrastructureError(VerifierError):
 
 
 class RemoteGate:
-    """``PreExecutionHook`` client. Starts the verifier on first use and restarts after close."""
+    """``PreExecutionHook`` client. Starts the verifier on first use and restarts after close.
+
+    A dead verifier and a host failure both close the client, so the next call (for example a
+    harness infrastructure retry) gets a fresh process instead of a broken pipe or the GPU
+    context that just ran out of memory. Any other error leaves the process running.
+    """
 
     def __init__(self, python: str | Path, *, command: Sequence[str] | None = None) -> None:
         self._command = list(command or (str(python), "-m", "solveflict.pipeline.remote"))
@@ -83,7 +88,7 @@ class RemoteGate:
         try:
             self._connection.send((view, instruction, capability_profile.model_dump(mode="json")))
         except OSError as exc:
-            raise VerifierError("The verifier process is gone.") from exc
+            raise self._exited() from exc
         reply = self._receive()
         return (
             GateDecision.model_validate(reply["decision"]),
@@ -92,15 +97,24 @@ class RemoteGate:
         )
 
     def _receive(self) -> dict[str, Any]:
-        assert self._connection is not None and self._process is not None
+        assert self._connection is not None
         try:
             status, payload = self._connection.recv()
         except (EOFError, OSError) as exc:
-            code = self._process.wait()
-            raise VerifierError(f"The verifier process exited with code {code}.") from exc
+            raise self._exited() from exc
         if status == "ok":
             return payload
-        raise (VerifierInfrastructureError if status == "infra" else VerifierError)(payload)
+        if status == "infra":
+            self.close()
+            raise VerifierInfrastructureError(payload)
+        raise VerifierError(payload)
+
+    def _exited(self) -> VerifierError:
+        """Clean up after a broken connection and describe how the process ended."""
+        process = self._process
+        assert process is not None
+        self.close()
+        return VerifierError(f"The verifier process exited with code {process.returncode}.")
 
     def close(self) -> None:
         """Stop the verifier and release its GPU memory."""

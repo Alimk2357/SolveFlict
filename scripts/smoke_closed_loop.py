@@ -171,10 +171,12 @@ def check_trace(
         if {score.branch_id.value for score in decision.branch_scores} != {"A", "B", "C"}:
             problems.append("branch scores are incomplete")
         explained = decision.structured_explanation is not None
-        if explained != (latency.explainer_ms > 0.0) and trace.runtime_error is None:
-            problems.append("explanation and explainer_ms disagree")
-        if explained and decision.dispatch:
-            problems.append("a dispatched episode carries a refusal")
+        timed = latency.explainer_ms > 0.0
+        if decision.dispatch or decision.parse_failed:
+            if explained or timed:
+                problems.append("the explainer ran on a dispatch or a parse failure")
+        elif trace.runtime_error is None and not (explained and timed):
+            problems.append("a halt has no timed explanation")
     return problems
 
 
