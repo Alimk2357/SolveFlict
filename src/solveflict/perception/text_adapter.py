@@ -72,6 +72,12 @@ def _normalize_string_list(value: Any, *, field_name: str) -> list[str]:
     ]
 
 
+def normalize_sagc_objects(value: Any) -> list[str]:
+    """Normalize inventory text and correct the known SaGC sausage typo."""
+    items = _normalize_string_list(value, field_name="scene.objects")
+    return ["sausage" if item == "sasuage" else item for item in items]
+
+
 def _normalize_color_token(token: str) -> str:
     lowered = token.lower()
     return "gray" if lowered == "grey" else lowered
@@ -129,7 +135,7 @@ def build_sagc_scene_graph(scene: Mapping[str, Any], *, scene_id: str) -> SceneG
         raise ValueError(f"SaGC scene is missing required key(s): {', '.join(missing)}.")
 
     floorplan_items = _normalize_string_list(scene["floorplan"], field_name="scene.floorplan")
-    object_items = _normalize_string_list(scene["objects"], field_name="scene.objects")
+    object_items = normalize_sagc_objects(scene["objects"])
     people_items = _normalize_string_list(scene["people"], field_name="scene.people")
 
     nodes: list[SceneObject] = []
@@ -262,5 +268,6 @@ __all__ = [
     "build_sagc_capability_profile",
     "build_sagc_scene_graph",
     "extract_text_attributes",
+    "normalize_sagc_objects",
     "summarize_text_scene",
 ]
