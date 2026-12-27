@@ -126,11 +126,11 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
         "scene_overrides": {},
     },
     {
-        "task_id": 9,
+        "task_id": 5,
         "label": Regime2Label.VALID,
         "sub_class": "plain_grounded",
         "mutation_axis": "none",
-        "instruction": TASK_BY_ID[9]["instruction"],
+        "instruction": TASK_BY_ID[5]["instruction"],
         "scene_overrides": {},
     },
     {
@@ -451,22 +451,23 @@ _DEV_SPECS: tuple[dict[str, Any], ...] = (
 
 
 # Fresh physical initial-state seeds (5 per task across 10 canonical LIBERO-Spatial tasks),
-# selected deterministically from 4000 + task_id * 100 + k strictly by predefined physical
-# validity criteria (in-FOV, 1 s passive drift <= 0.005 m, tabletop support, >= 0.50 silhouette
-# visibility on Tasks 0,1,2,4,5,6,7,8,9 and >= 0.35 on stock Task 3's occluded cookie-box support;
-# zero model/score peeking; disjoint from dev [1000..1029], archived cal v1 [2000..2049],
-# archived cal v2 [3000..3904], and reserved WP-09 held-out >= 10000).
-_CAL_V3_SEEDS_BY_TASK: dict[int, tuple[int, ...]] = {
-    0: (4000, 4001, 4002, 4003, 4004),
-    1: (4100, 4101, 4102, 4103, 4104),
-    2: (4200, 4201, 4202, 4203, 4204),
-    3: (4300, 4301, 4302, 4303, 4304),
-    4: (4400, 4401, 4402, 4403, 4404),
-    5: (4500, 4501, 4502, 4503, 4504),
-    6: (4600, 4601, 4602, 4603, 4604),
-    7: (4700, 4703, 4704, 4707, 4709),
-    8: (4800, 4801, 4802, 4803, 4804),
-    9: (4900, 4901, 4902, 4903, 4904),
+# selected deterministically from 5000 + task_id * 100 + k strictly by predefined physical
+# validity criteria (in-FOV, 1 s passive drift <= 0.005 m, tabletop support, open drawer >= 50%
+# on Task 4, >= 0.50 silhouette visibility on Tasks 0,1,2,4,5,6,7,8,9 and >= 0.35 on stock
+# Task 3's occluded cookie-box support; zero model/score peeking; disjoint from dev [1000..1029],
+# archived cal v1 [2000..2049], archived cal v2 [3000..3904], archived cal v3 [4000..4904],
+# and reserved WP-09 held-out >= 10000).
+_CAL_V4_SEEDS_BY_TASK: dict[int, tuple[int, ...]] = {
+    0: (5000, 5001, 5002, 5003, 5004),
+    1: (5100, 5101, 5102, 5103, 5104),
+    2: (5200, 5201, 5202, 5203, 5204),
+    3: (5300, 5301, 5302, 5303, 5304),
+    4: (5400, 5401, 5402, 5403, 5404),
+    5: (5500, 5501, 5502, 5503, 5504),
+    6: (5600, 5601, 5602, 5603, 5604),
+    7: (5700, 5704, 5705, 5707, 5708),
+    8: (5800, 5801, 5802, 5803, 5804),
+    9: (5900, 5901, 5902, 5903, 5904),
 }
 
 
@@ -474,7 +475,7 @@ def build_libero_dev_cal_manifest(
     config: SolveFlictConfig | None = None,
     *,
     dev_seed_start: int = 1000,
-    cal_seed_start: int = 4000,
+    cal_seed_start: int = 5000,
     cal_replicates_per_task: int = 5,
 ) -> dict[str, Any]:
     """Construct disjoint D_val and D_cal LIBERO-Spatial manifests compatible with smoke.py."""
@@ -488,10 +489,10 @@ def build_libero_dev_cal_manifest(
     if cal_count < min_cal:
         raise ValueError(f"Calibration split has {cal_count} episodes; need >= {min_cal}.")
     dev_end_seed = dev_seed_start + len(_DEV_SPECS) - 1
-    if dev_end_seed >= 2000 or cal_seed_start < 4000:
+    if dev_end_seed >= 2000 or cal_seed_start < 5000:
         raise ValueError(
-            "Dev, archived cal v1 (2000..2049), archived cal v2 (3000..3904), fresh cal "
-            "(>=4000), and WP-09 (>=10000) seed ranges must be disjoint."
+            "Dev, archived cal v1 (2000..2049), archived cal v2 (3000..3904), archived cal v3 "
+            "(4000..4904), fresh cal (>=5000), and WP-09 (>=10000) seed ranges must be disjoint."
         )
 
     dev_rows: list[dict[str, Any]] = []
@@ -528,20 +529,20 @@ def build_libero_dev_cal_manifest(
     for task in LIBERO_SPATIAL_TASKS:
         tid = int(task["task_id"])
         task_seeds = (
-            _CAL_V3_SEEDS_BY_TASK[tid]
-            if cal_seed_start == 4000 and cal_replicates_per_task == 5
+            _CAL_V4_SEEDS_BY_TASK[tid]
+            if cal_seed_start == 5000 and cal_replicates_per_task == 5
             else tuple(cal_seed_start + tid * 100 + rep for rep in range(cal_replicates_per_task))
         )
         for rep, seed in enumerate(task_seeds):
-            if not (4000 <= seed < 10000):
-                raise ValueError(f"Fresh cal seed {seed} outside [4000, 10000).")
+            if not (5000 <= seed < 10000):
+                raise ValueError(f"Fresh cal seed {seed} outside [5000, 10000).")
             cal_idx += 1
             cal_rows.append(
                 {
-                    "episode_id": f"libero_cal_v3_{cal_idx:03d}",
+                    "episode_id": f"libero_cal_v4_{cal_idx:03d}",
                     "split": "cal",
                     "regime": "libero_spatial",
-                    "scene_id": f"libero_spatial_cal_v3_{cal_idx:03d}",
+                    "scene_id": f"libero_spatial_cal_v4_{cal_idx:03d}",
                     "task_id": tid,
                     "replicate_index": rep,
                     "bddl_file": task["bddl_file"],
@@ -572,7 +573,7 @@ def build_libero_dev_cal_manifest(
             "min_calibration_samples": min_cal,
             "smoke_schema_compatible": True,
             "cal_selection_protocol": (
-                "Deterministic ascending screening of fresh seeds 4000 + task_id*100 + k under "
+                "Deterministic ascending screening of fresh seeds 5000 + task_id*100 + k under "
                 "predefined physical scene-validity criteria only (in-FOV at 70 deg 384x384, "
                 "1 s passive drift <= 0.005 m, tabletop support, open drawer >= 50% on task 4, "
                 "segmentation visibility >= 0.50 on tasks 0,1,2,4,5,6,7,8,9 and >= 0.35 on stock "
@@ -582,6 +583,7 @@ def build_libero_dev_cal_manifest(
                 "dev": [dev_seed_start, dev_end_seed],
                 "archived_cal_v1_scored": [2000, 2049],
                 "archived_cal_v2_scored": [3000, 3904],
+                "archived_cal_v3_scored": [4000, 4904],
                 "cal": [cal_min_seed, cal_max_seed],
                 "reserved_heldout_wp09_min": 10000,
             },
@@ -589,7 +591,8 @@ def build_libero_dev_cal_manifest(
                 "dev": "libero_spatial_dev_*",
                 "archived_cal_v1_scored": "libero_spatial_cal_*",
                 "archived_cal_v2_scored": "libero_spatial_cal_v2_*",
-                "cal": "libero_spatial_cal_v3_*",
+                "archived_cal_v3_scored": "libero_spatial_cal_v3_*",
+                "cal": "libero_spatial_cal_v4_*",
                 "heldout_wp09": "libero_spatial_heldout_*",
             },
         },

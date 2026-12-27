@@ -381,3 +381,116 @@ def test_eroded_mask_cap_drawer_noise_filter_and_amodal_support_completion():
     assert (
         compute_relation_margin(by_lbl_flat["bowl"], by_lbl_flat["cookie box"], "on_top_of") < 0.0
     )
+
+
+def test_3d_drawer_proximity_rejects_background_and_stacked_support_ignores_noise_specks():
+    from solveflict.perception.scene_graph import (
+        Detection2D,
+        SceneGraphBuilder,
+        _suppress_cross_class_duplicates,
+        compute_relation_margin,
+    )
+    from solveflict.sim.libero_wrapper import CameraCalibration
+
+    # 1. Cross-class suppression at 0.85 preserves an upper stacked object (IoU ~0.71) inside a
+    # union support box while suppressing exact same-box duplicates (IoU >= 0.85).
+    stacked = [
+        Detection2D("ramekin", (230.0, 165.0, 260.0, 199.0), 0.40),
+        Detection2D("bowl", (230.0, 165.0, 260.0, 189.0), 0.27),  # IoU = 24/34 = 0.706
+        Detection2D("bowl", (230.0, 165.0, 260.0, 198.0), 0.30),  # IoU = 33/34 = 0.971
+    ]
+    kept = _suppress_cross_class_duplicates(stacked, iou_threshold=0.85)
+    assert [(d.label, d.confidence) for d in kept] == [("ramekin", 0.40), ("bowl", 0.27)]
+
+    # 2. Pass 1b 3D cabinet proximity rejects a far-away background handle (e.g., stove burner)
+    # inside the cabinet's 2D box and elects the attached 3D handle as top drawer.
+    size = 100
+    calib = CameraCalibration(
+        name="agentview",
+        height=size,
+        width=size,
+        fovy_deg=50.0,
+        intrinsic=np.array([[200.0, 0.0, 50.0], [0.0, 200.0, 50.0], [0.0, 0.0, 1.0]]),
+        world_from_camera=np.array(
+            [[1, 0, 0, 0.9], [0, -1, 0, 0.0], [0, 0, -1, 1.0], [0, 0, 0, 1]], dtype=float
+        ),
+        base_from_camera=np.array(
+            [[1, 0, 0, 0.9], [0, -1, 0, 0.0], [0, 0, -1, 1.0], [0, 0, 0, 1]], dtype=float
+        ),
+        raw_is_bottom_up=False,
+    )
+    rgb = np.full((size, size, 3), 160, dtype=np.uint8)
+    depth_cab = np.full((size, size), 1.00, dtype=np.float64)
+    depth_cab[20:80, 20:60] = 0.80  # cabinet at z=0.20, x in [0.78, 0.94]
+    depth_cab[22:32, 22:32] = 0.99  # background fixture far below at z=0.01 (outside cabinet Z)
+    depth_cab[50:62, 50:60] = 0.82  # real attached handle at z=0.18
+    obs_cab = Observation(
+        rgb={"agentview": rgb},
+        depth_m={"agentview": depth_cab},
+        cameras={"agentview": calib},
+        ee_pos_base_m=(0.0, 0.0, 0.5),
+        world_from_base=np.eye(4),
+    )
+    g_cab = SceneGraphBuilder().build_from_detections(
+        obs_cab,
+        [
+            Detection2D("wooden cabinet", (20.0, 20.0, 62.0, 80.0), 0.70),
+            Detection2D(
+                "top drawer", (22.0, 22.0, 32.0, 32.0), 0.22, attributes=("wood", "cabinet")
+            ),
+            Detection2D("drawer", (50.0, 50.0, 60.0, 62.0), 0.28, attributes=("wood", "cabinet")),
+        ],
+        scene_id="drawer_3d_prox",
+    )
+    top_drawers = [o for o in g_cab.objects if o.label == "top drawer"]
+    assert len(top_drawers) == 1 and top_drawers[0].confidence == pytest.approx(0.28)
+
+    # 3. Low-confidence noise / duplicate self-label specks do not block Pass 2b support completion.
+    depth_stack = np.full((size, size), 1.00, dtype=np.float64)
+    depth_stack[40:60, 28:35] = 0.972
+    depth_stack[40:60, 35:40] = 0.995
+    depth_stack[40:60, 10:30] = 0.920
+    depth_stack[45:55, 16:24] = 0.968
+    obs_stack = Observation(
+        rgb={"agentview": rgb},
+        depth_m={"agentview": depth_stack},
+        cameras={"agentview": calib},
+        ee_pos_base_m=(0.0, 0.0, 0.5),
+        world_from_base=np.eye(4),
+    )
+    g_noisy = SceneGraphBuilder().build_from_detections(
+        obs_stack,
+        [
+            Detection2D("cookie box", (28.0, 40.0, 40.0, 60.0), 0.45),
+            Detection2D("bowl", (10.0, 40.0, 30.0, 60.0), 0.38),
+            Detection2D("block", (10.0, 40.0, 35.0, 60.0), 0.09),  # weak noise speck
+        ],
+        scene_id="amodal_noise_guard",
+    )
+    cookie = next(o for o in g_noisy.objects if o.label == "cookie box")
+    bowl = next(o for o in g_noisy.objects if o.label == "bowl")
+    assert cookie.support_bbox_3d is not None
+    assert compute_relation_margin(bowl, cookie, "on_top_of") > 0.0
+
+    # 4. Pass 2a-iii 3D deduplication removes same-class nested duplicates (< 4 cm apart) and
+    # coplanar flat sub-patches while preserving stacked 3D objects above a flat support.
+    depth_dedup = np.full((size, size), 1.00, dtype=np.float64)
+    depth_dedup[20:60, 20:60] = 0.985  # flat stove at z = 0.015 m
+    depth_dedup[30:50, 30:50] = 0.984  # coplanar burner ring at z = 0.016 m
+    obs_dedup = Observation(
+        rgb={"agentview": rgb},
+        depth_m={"agentview": depth_dedup},
+        cameras={"agentview": calib},
+        ee_pos_base_m=(0.0, 0.0, 0.5),
+        world_from_base=np.eye(4),
+    )
+    g_dedup = SceneGraphBuilder().build_from_detections(
+        obs_dedup,
+        [
+            Detection2D("stove", (20.0, 20.0, 60.0, 60.0), 0.60),
+            Detection2D("plate", (30.0, 30.0, 50.0, 50.0), 0.25),  # coplanar sub-patch
+            Detection2D("stove", (26.0, 26.0, 54.0, 54.0), 0.28),  # nested same-class dup
+        ],
+        scene_id="dedup_3d",
+    )
+    assert [(o.label, o.confidence) for o in g_dedup.objects] == [("stove", 0.60)]

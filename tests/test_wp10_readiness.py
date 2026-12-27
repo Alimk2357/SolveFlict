@@ -42,6 +42,7 @@ def test_relabelling_without_evidence_is_insufficient():
 def test_synthetic_audit_and_rejections(tmp_path: Path):
     cfg = load_config(ROOT / "configs/calibrated_frozen.yaml")
     cfg.config_version = "0.9.0-pre-gpu-m3-candidate"
+    cfg.branches = load_config(ROOT / "configs/default.yaml").branches
     cfg.conformal.calibration_metadata.clear()
     cal_locks: dict[str, str] = {}
     for regime, n, dev in [(SAGC, COUNTS[SAGC], 135), (LIBERO, COUNTS[LIBERO], 30)]:
@@ -314,6 +315,7 @@ def test_sagc_binary_gate_mode_passes_and_libero_remains_strict(tmp_path: Path):
     """SaGC may use fixed midpoint 0.5 only with proven binary saturation; LIBERO cannot."""
     cfg = load_config(ROOT / "configs/calibrated_frozen.yaml")
     cfg.config_version = "0.9.0-pre-gpu-m3-candidate"
+    cfg.branches = load_config(ROOT / "configs/default.yaml").branches
     cfg.conformal.calibration_metadata.clear()
     cal_locks: dict[str, str] = {}
 

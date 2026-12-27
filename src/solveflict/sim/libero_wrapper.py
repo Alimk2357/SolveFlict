@@ -728,7 +728,29 @@ class LiberoSpatialEnv:
         """Get the calibrated gate stream immediately after reset."""
         if self._env is None or self._step_index != 0:
             raise RuntimeError("Gate observation must follow reset before the first action.")
-        return render_gate_observation(*self._model_data(), obs)
+        try:
+            return render_gate_observation(*self._model_data(), obs)
+        finally:
+            self._restore_render_context()
+
+    def _restore_render_context(self) -> None:
+        """Re-bind robosuite's offscreen GL context after ``mujoco.Renderer.close()`` unbinds it."""
+        sim = getattr(self._env, "sim", None)
+        if sim is None:
+            return
+        seen: set[int] = set()
+        candidates: list[Any] = []
+        offscreen = getattr(sim, "_render_context_offscreen", None)
+        if offscreen is not None:
+            candidates.append(offscreen)
+        for ctx in getattr(sim, "render_contexts", ()) or ():
+            candidates.append(ctx)
+        for ctx in candidates:
+            gl_ctx = getattr(ctx, "gl_ctx", None)
+            make_current = getattr(gl_ctx, "make_current", None)
+            if callable(make_current) and id(gl_ctx) not in seen:
+                seen.add(id(gl_ctx))
+                make_current()
 
     def step(self, action: np.ndarray) -> StepResult:
         if self._env is None:

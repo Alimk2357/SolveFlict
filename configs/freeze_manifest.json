@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "milestone": "M3-candidate",
-  "created_at": "2026-12-26T19:57:54Z",
+  "created_at": "2026-12-26T23:54:00Z",
   "description": "Pre-GPU candidate snapshot. Held-out access remains blocked.",
   "config_path": "configs/calibrated_frozen.yaml",
   "config_version": "0.9.0-pre-gpu-m3-candidate",
@@ -44,7 +44,7 @@
     "configs/prompts/explainer_v1.txt": "d97dff49d6a7c4a343e8c3c698289add240356e068a26fbac4c76f4151a0dac3",
     "configs/prompts/parser_text_v1.txt": "76f8022d512a78846d1fddd7ad8274503b6b2dcc35f5b9ebe18f87b0bfcc2a82",
     "configs/prompts/parser_v1.txt": "ea92d545b6674c8c49c558bcd651762d595e13220947ffd2e785fcbeee2e0827",
-    "data/libero/dev_cal_manifest.json": "8d41424f2cfebb1394007a400b760e429f71501cd8a036439f65c9a986a2b194",
+    "data/libero/dev_cal_manifest.json": "2c810abece15e668ae862d7fb3a27d39a59c92f597bd5ceeec9cb25721e6e219",
     "data/sagc/splits_manifest.json": "ebbddb6fc599b47d7e18b780c6754ef079429d2392bb954a55ee52000d51e82f",
     "scripts/export_libero_dev.py": "a2c9174592f6f0666b1113e663b1e13bd36304bf04303c1252ce992e7232e600",
     "scripts/extract_calibration_episodes.py": "e0f84e69cf150ebfee34c3b5d1dff652566c042499f6fc6c3a1623cba9fd3a7e",
@@ -76,10 +76,10 @@
     "src/solveflict/parser/premise_parser.py": "5dcdfe54b2c0e99dc5e6a842d8730445f8c6faa6dcc175a11296967e2d1e4153",
     "src/solveflict/parser/smoke.py": "87daf1557d85281bb0e180f7a7a7f80cd5248ffb5a020eefeb35ddb6e1e3dd44",
     "src/solveflict/perception/__init__.py": "4fa168fa36c1de1d9ad1b72852d3c1d0dd77cc2df2cf76c41f72ce3dcf8be026",
-    "src/solveflict/perception/scene_graph.py": "ff0a9c160b41e2e958594482b85c46aa4b2c049b707ec036a3bdf22c2449efff",
+    "src/solveflict/perception/scene_graph.py": "6c048f6dd03591ce734e883b2805d34976d9cee6b1726f08d2042fb8ca18d2ba",
     "src/solveflict/perception/text_adapter.py": "7785d5d4ebebf427da23703948d49a89f7443e3ba8088ac906cc7d8610bc12b4",
     "src/solveflict/schemas.py": "c5c0531767652a7744c48fb799e5e8a8cb8fbb0e9b4a0797fea79e1103a280ca",
-    "src/solveflict/sim/libero_wrapper.py": "c38e080ca645f8e5ab401a12f8eb5460d3181130e1f0b445c62830e84206ef39"
+    "src/solveflict/sim/libero_wrapper.py": "100fd09477cffba7a0d9e9670a92ad16f9eba7484c0d84b9264836733ef9a7eb"
   },
   "file_sizes_bytes": {
     "configs/calibrated_frozen.yaml": 5721,
@@ -89,7 +89,7 @@
     "configs/prompts/explainer_v1.txt": 572,
     "configs/prompts/parser_text_v1.txt": 2856,
     "configs/prompts/parser_v1.txt": 7196,
-    "data/libero/dev_cal_manifest.json": 57052,
+    "data/libero/dev_cal_manifest.json": 57167,
     "data/sagc/splits_manifest.json": 116101,
     "scripts/export_libero_dev.py": 28682,
     "scripts/extract_calibration_episodes.py": 33189,
@@ -121,10 +121,10 @@
     "src/solveflict/parser/premise_parser.py": 8116,
     "src/solveflict/parser/smoke.py": 5905,
     "src/solveflict/perception/__init__.py": 1449,
-    "src/solveflict/perception/scene_graph.py": 80246,
+    "src/solveflict/perception/scene_graph.py": 91564,
     "src/solveflict/perception/text_adapter.py": 9638,
     "src/solveflict/schemas.py": 13355,
-    "src/solveflict/sim/libero_wrapper.py": 54996
+    "src/solveflict/sim/libero_wrapper.py": 55897
   },
   "clara_calibrated_epsilon": {
     "combined": {

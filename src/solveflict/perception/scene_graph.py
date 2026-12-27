@@ -89,7 +89,6 @@ _MMGD_TABLETOP: dict[str, tuple[str, tuple[str, ...]]] = {
     "tabletop": ("table", ()),
     "robot arm": ("robot arm", ()),
     "gripper": ("gripper", ()),
-    "bottle": ("bottle", ()),
 }
 MMGD_TABLETOP_QUERIES = tuple(_MMGD_TABLETOP)
 DEFAULT_TABLETOP_QUERIES = tuple(_TABLETOP)
@@ -1217,7 +1216,7 @@ def _mmgd_tabletop_detections(
         det = _enrich_tabletop_detection(rgb, label, xyxy, conf, base_attrs)
         if det is not None:
             candidates.append(det)
-    deduped = _suppress_cross_class_duplicates(candidates, iou_threshold=0.70)
+    deduped = _suppress_cross_class_duplicates(candidates, iou_threshold=0.85)
     return _associate_drawers(deduped)
 
 
@@ -1599,11 +1598,152 @@ class SceneGraphBuilder:
                 }
             )
 
-        # Pass 2: assemble 3D AABBs, excluding pixels of strictly higher overlapping foreground
-        # objects from support Z bounds while preserving the full XY footprint.
+        # Pass 1b: 3D proximity verification for cabinet-associated drawer handles.
+        # Rejects background fixtures (e.g., a stove burner) that fall inside the cabinet's
+        # 2D bounding rectangle while lying far from the cabinet in 3D, and re-elects the
+        # true topmost attached drawer handle.
+        for cab_entry in staged:
+            if str(cab_entry["base_label"]) != "wooden cabinet":
+                continue
+            cab_pts = cab_entry["pts_base"]
+            cab_det = cab_entry["det"]
+            if not isinstance(cab_pts, np.ndarray) or cab_pts.size == 0:
+                continue
+            assert isinstance(cab_det, Detection2D)
+            c_x1, c_y1, c_x2, c_y2 = cab_det.box_xyxy
+            cab_c, cab_e = aabb_from_points(cab_pts, min_extent_m=cfg.min_extent_m)
+            cab_lo = cab_c - 0.5 * cab_e
+            cab_hi = cab_c + 0.5 * cab_e
+            attached: list[tuple[float, dict[str, object]]] = []
+            for entry in staged:
+                lbl = str(entry["base_label"])
+                det = entry["det"]
+                assert isinstance(det, Detection2D)
+                if lbl not in ("drawer", "top drawer") or "cabinet" not in det.attributes:
+                    continue
+                hx = 0.5 * (det.box_xyxy[0] + det.box_xyxy[2])
+                hy = 0.5 * (det.box_xyxy[1] + det.box_xyxy[3])
+                if not (c_x1 <= hx <= c_x2 and c_y1 <= hy <= c_y2):
+                    continue
+                h_pts = entry["pts_base"]
+                if not isinstance(h_pts, np.ndarray) or h_pts.size == 0:
+                    continue
+                h_c, h_e = aabb_from_points(h_pts, min_extent_m=cfg.min_extent_m)
+                h_lo = h_c - 0.5 * h_e
+                h_hi = h_c + 0.5 * h_e
+                xy_gap = _box_xy_gap(h_lo, h_hi, cab_lo, cab_hi)
+                z_ok = (cab_lo[2] - 0.03) <= float(h_c[2]) <= (cab_hi[2] + 0.03)
+                if xy_gap <= 0.10 and z_ok:
+                    attached.append((hy, entry))
+                elif lbl == "top drawer":
+                    entry["base_label"] = "drawer"
+                    entry["det"] = replace(
+                        det,
+                        label="drawer",
+                        attributes=tuple(a for a in det.attributes if a not in ("wood", "cabinet")),
+                    )
+            if attached:
+                max_conf = max(
+                    float(e["det"].confidence)  # type: ignore[union-attr]
+                    for _, e in attached
+                )
+                conf_floor = max(0.08, 0.70 * max_conf)
+                strong = [
+                    (hy, e)
+                    for hy, e in attached
+                    if float(e["det"].confidence) >= conf_floor  # type: ignore[union-attr]
+                ]
+                if strong:
+                    first_y = min(hy for hy, _ in strong)
+                    for hy, e in attached:
+                        det = e["det"]
+                        assert isinstance(det, Detection2D)
+                        is_top = (
+                            det.confidence >= conf_floor
+                            and hy <= first_y + 0.05 * (c_y2 - c_y1)
+                            and hy < c_y1 + 0.65 * (c_y2 - c_y1)
+                        )
+                        e["base_label"] = "top drawer" if is_top else "drawer"
+
+        # Pass 2a-i: top-down Z decontamination — exclude strictly higher overlapping foreground
+        # objects from lower supports so stacked objects do not inflate support top Z.
+        clean_z_by_idx: dict[int, np.ndarray] = {}
+        clean_z_med_by_idx: dict[int, float] = {}
+        clean_z_hi_by_idx: dict[int, float] = {}
+        for idx_i, entry in enumerate(staged):
+            pts_base = entry["pts_base"]
+            if not isinstance(pts_base, np.ndarray) or pts_base.size == 0:
+                continue
+            base_label = str(entry["base_label"])
+            in_xs = entry["in_xs"]
+            in_ys = entry["in_ys"]
+            center, extent = aabb_from_points(pts_base, min_extent_m=cfg.min_extent_m)
+            cx, cy = float(center[0]), float(center[1])
+            ex, ey = float(extent[0]), float(extent[1])
+            self_z_med = float(np.median(pts_base[:, 2]))
+            keep_z = np.ones(pts_base.shape[0], dtype=bool)
+            if isinstance(in_xs, np.ndarray) and isinstance(in_ys, np.ndarray):
+                for idx_j, other in enumerate(staged):
+                    if idx_j == idx_i or other["pts_base"] is None:
+                        continue
+                    other_det = other["det"]
+                    assert isinstance(other_det, Detection2D)
+                    if other_det.confidence < 0.10 or bool(other["depth_occluded"]):
+                        continue
+                    other_label = str(other["base_label"])
+                    if other_label == base_label or other_label in (
+                        "table",
+                        "robot arm",
+                        "gripper",
+                    ):
+                        continue
+                    other_mask = other["full_mask"]
+                    assert isinstance(other_mask, np.ndarray)
+                    in_other = other_mask[in_ys, in_xs]
+                    if not np.any(in_other):
+                        continue
+                    other_pts = other["pts_base"]
+                    assert isinstance(other_pts, np.ndarray)
+                    o_lo_xy = np.min(other_pts[:, :2], axis=0)
+                    o_hi_xy = np.max(other_pts[:, :2], axis=0)
+                    if (
+                        o_hi_xy[0] < cx - 0.5 * ex - 0.02
+                        or o_lo_xy[0] > cx + 0.5 * ex + 0.02
+                        or o_hi_xy[1] < cy - 0.5 * ey - 0.02
+                        or o_lo_xy[1] > cy + 0.5 * ey + 0.02
+                    ):
+                        continue
+                    other_z_med = float(np.median(other_pts[:, 2]))
+                    out_other = ~in_other
+                    if int(np.count_nonzero(out_other)) >= 12:
+                        z_in = float(np.median(pts_base[in_other, 2]))
+                        z_out_med = float(np.median(pts_base[out_other, 2]))
+                        z_out_p90 = float(np.quantile(pts_base[out_other, 2], 0.90))
+                        if (z_in > z_out_p90 + 0.010 and other_z_med > z_out_p90 + 0.010) or (
+                            z_in > z_out_med + 0.015 and other_z_med > z_out_med + 0.015
+                        ):
+                            keep_z &= out_other
+                    elif other_z_med > self_z_med + 0.010:
+                        # Support patch is fully contained inside an elevated object's union 2D box:
+                        # trim upper-tail overhang pixels from the resting object above it.
+                        q25_z, q75_z = (float(v) for v in np.quantile(pts_base[:, 2], [0.25, 0.75]))
+                        z_cap = q75_z + max(2.0 * (q75_z - q25_z), 0.010)
+                        keep_z &= pts_base[:, 2] <= z_cap
+            z_pts = pts_base[keep_z, 2] if int(np.count_nonzero(keep_z)) >= 12 else pts_base[:, 2]
+            clean_z_by_idx[idx_i] = z_pts
+            clean_z_med_by_idx[idx_i] = float(np.median(z_pts))
+            clean_z_hi_by_idx[idx_i] = (
+                float(np.quantile(z_pts, 0.98)) if z_pts.size >= 40 else float(np.max(z_pts))
+            )
+
+        # Pass 2a-ii: bottom-up Z decontamination and 3D AABB assembly — when an elevated object's
+        # 2D box overlaps a strictly lower non-fixture support underneath it, exclude only those
+        # overlapping pixels that actually sit at or below the support top (plus table-level bleed
+        # below the support), never removing the resting object's own higher surface.
         raw_objects: list[
             tuple[str, float, tuple[float, float, float], SceneObject, list[str]]
         ] = []
+        fixture_labels = {"table", "robot arm", "gripper", "wooden cabinet", "top drawer", "drawer"}
         for idx_i, entry in enumerate(staged):
             det = entry["det"]
             assert isinstance(det, Detection2D)
@@ -1630,34 +1770,33 @@ class SceneGraphBuilder:
                 cx, cy = float(center[0]), float(center[1])
                 ex, ey = float(extent[0]), float(extent[1])
                 cz, ez = float(center[2]), float(extent[2])
-                if isinstance(in_xs, np.ndarray) and isinstance(in_ys, np.ndarray):
-                    keep_z = np.ones(pts_base.shape[0], dtype=bool)
+                z_pts = clean_z_by_idx.get(idx_i, pts_base[:, 2])
+                if (
+                    base_label not in fixture_labels
+                    and isinstance(in_xs, np.ndarray)
+                    and isinstance(in_ys, np.ndarray)
+                ):
+                    self_z_med = clean_z_med_by_idx.get(idx_i, float(np.median(pts_base[:, 2])))
+                    keep_upper = np.ones(pts_base.shape[0], dtype=bool)
+                    has_lower_support = False
+                    lower_support_z_floor = float("-inf")
                     for idx_j, other in enumerate(staged):
                         if idx_j == idx_i or other["pts_base"] is None:
                             continue
                         other_det = other["det"]
                         assert isinstance(other_det, Detection2D)
-                        if other_det.confidence < 0.10 or bool(other["depth_occluded"]):
+                        if other_det.confidence < 0.12 or bool(other["depth_occluded"]):
                             continue
                         other_label = str(other["base_label"])
-                        if other_label == base_label or other_label in (
-                            "table",
-                            "robot arm",
-                            "gripper",
-                        ):
+                        if other_label == base_label or other_label in fixture_labels:
                             continue
                         other_mask = other["full_mask"]
                         assert isinstance(other_mask, np.ndarray)
                         in_other = other_mask[in_ys, in_xs]
                         if not np.any(in_other):
                             continue
-                        out_other = ~in_other
-                        if int(np.count_nonzero(out_other)) < 12:
-                            continue
                         other_pts = other["pts_base"]
                         assert isinstance(other_pts, np.ndarray)
-                        # Require 3D XY overlap and higher median Z on the other object so an
-                        # unrelated background object never trims this object's top.
                         o_lo_xy = np.min(other_pts[:, :2], axis=0)
                         o_hi_xy = np.max(other_pts[:, :2], axis=0)
                         if (
@@ -1667,28 +1806,39 @@ class SceneGraphBuilder:
                             or o_lo_xy[1] > cy + 0.5 * ey + 0.02
                         ):
                             continue
-                        z_in = float(np.median(pts_base[in_other, 2]))
-                        z_out_p90 = float(np.quantile(pts_base[out_other, 2], 0.90))
-                        other_z_med = float(np.median(other_pts[:, 2]))
-                        if z_in > z_out_p90 + 0.010 and other_z_med > z_out_p90 + 0.010:
-                            keep_z &= out_other
-                    z_pts = (
-                        pts_base[keep_z, 2]
-                        if int(np.count_nonzero(keep_z)) >= 12
-                        else pts_base[:, 2]
-                    )
-                    if z_pts.size >= 40:
-                        z_lo = float(np.quantile(z_pts, 0.05))
-                        z_hi = float(np.quantile(z_pts, 0.98))
-                    else:
-                        z_lo = float(np.min(z_pts))
-                        z_hi = float(np.max(z_pts))
-                    if z_hi - z_lo < cfg.min_extent_m:
-                        mid = 0.5 * (z_lo + z_hi)
-                        z_lo = mid - 0.5 * cfg.min_extent_m
-                        z_hi = mid + 0.5 * cfg.min_extent_m
-                    cz = 0.5 * (z_lo + z_hi)
-                    ez = float(z_hi - z_lo)
+                        other_z_med = clean_z_med_by_idx.get(
+                            idx_j, float(np.median(other_pts[:, 2]))
+                        )
+                        other_z_hi = clean_z_hi_by_idx.get(idx_j, float(np.max(other_pts[:, 2])))
+                        if other_z_med >= self_z_med - 0.010:
+                            continue
+                        support_band = in_other & (pts_base[:, 2] <= other_z_hi + 0.004)
+                        if np.any(support_band):
+                            cand_keep = keep_upper & ~support_band
+                            if (
+                                int(np.count_nonzero(cand_keep)) >= 12
+                                and float(np.quantile(pts_base[cand_keep, 2], 0.05))
+                                <= other_z_hi + 0.015
+                            ):
+                                keep_upper = cand_keep
+                            has_lower_support = True
+                            lower_support_z_floor = max(lower_support_z_floor, other_z_med - 0.003)
+                    if has_lower_support:
+                        keep_upper &= pts_base[:, 2] >= lower_support_z_floor
+                        if int(np.count_nonzero(keep_upper)) >= 12:
+                            z_pts = pts_base[keep_upper, 2]
+                if z_pts.size >= 40:
+                    z_lo = float(np.quantile(z_pts, 0.05))
+                    z_hi = float(np.quantile(z_pts, 0.98))
+                else:
+                    z_lo = float(np.min(z_pts))
+                    z_hi = float(np.max(z_pts))
+                if z_hi - z_lo < cfg.min_extent_m:
+                    mid = 0.5 * (z_lo + z_hi)
+                    z_lo = mid - 0.5 * cfg.min_extent_m
+                    z_hi = mid + 0.5 * cfg.min_extent_m
+                cz = 0.5 * (z_lo + z_hi)
+                ez = float(z_hi - z_lo)
 
                 # Passive 3D open-drawer cavity inference for handles associated with a cabinet:
                 # a pulled top drawer projects >= 0.125 m from its cabinet centroid in XY and
@@ -1802,6 +1952,62 @@ class SceneGraphBuilder:
             )
             raw_objects.append((base_label, -confidence, sort_pos, node, reasons))
 
+        # Pass 2a-iii: 3D physical deduplication — two detections of the same category cannot
+        # physically occupy the same 3D centroid (< 4 cm apart with overlapping AABBs), and a
+        # flat coplanar sub-patch (extent_z < 1.5 cm, |dz| < 1 cm) fully contained inside a
+        # higher-confidence flat surface's XY footprint is a surface feature (e.g., burner ring
+        # or inner plate rim), not a second stacked object.
+        raw_objects.sort(key=lambda item: (item[1], _slugify_label(item[0]), item[2]))
+        deduped_raw: list[
+            tuple[str, float, tuple[float, float, float], SceneObject, list[str]]
+        ] = []
+        for item in raw_objects:
+            node = item[3]
+            if node.bbox_3d is None or node.label in ("table", "robot arm", "gripper"):
+                deduped_raw.append(item)
+                continue
+            a_c = np.asarray(node.bbox_3d.center_m, dtype=np.float64)
+            a_e = np.asarray(node.bbox_3d.extent_m, dtype=np.float64)
+            a_lo, a_hi = a_c - 0.5 * a_e, a_c + 0.5 * a_e
+            a_area_xy = max(float(a_e[0] * a_e[1]), 1e-9)
+            is_dup = False
+            for existing in deduped_raw:
+                e_node = existing[3]
+                if e_node.bbox_3d is None or e_node.label in ("table", "robot arm", "gripper"):
+                    continue
+                b_c = np.asarray(e_node.bbox_3d.center_m, dtype=np.float64)
+                b_e = np.asarray(e_node.bbox_3d.extent_m, dtype=np.float64)
+                b_lo, b_hi = b_c - 0.5 * b_e, b_c + 0.5 * b_e
+                if node.label == e_node.label:
+                    if (
+                        float(np.linalg.norm(a_c - b_c)) < 0.04
+                        and _box_xy_gap(a_lo, a_hi, b_lo, b_hi) == 0.0
+                    ):
+                        is_dup = True
+                        break
+                elif (
+                    node.label not in ("top drawer", "drawer", "wooden cabinet")
+                    and e_node.label not in ("top drawer", "drawer", "wooden cabinet")
+                    and a_e[2] < 0.015
+                    and b_e[2] < 0.025
+                    and abs(float(a_c[2] - b_c[2])) < 0.010
+                    and e_node.confidence > node.confidence
+                ):
+                    ix = max(
+                        0.0,
+                        min(float(a_hi[0]), float(b_hi[0])) - max(float(a_lo[0]), float(b_lo[0])),
+                    )
+                    iy = max(
+                        0.0,
+                        min(float(a_hi[1]), float(b_hi[1])) - max(float(a_lo[1]), float(b_lo[1])),
+                    )
+                    if (ix * iy) / a_area_xy >= 0.70:
+                        is_dup = True
+                        break
+            if not is_dup:
+                deduped_raw.append(item)
+        raw_objects = deduped_raw
+
         # Pass 2b: passive single-view camera-ray amodal support completion. When an elevated
         # object rests directly on a flat support and occludes the far side of that support along
         # the camera ray, extend the support's rear XY footprint underneath the resting object
@@ -1851,12 +2057,16 @@ class SceneGraphBuilder:
                     and abs(a_lo[2] - b_hi[2]) <= cfg.support_contact_tol_m
                 ):
                     continue
-                # Skip if the object is already enclosed by some support underneath it.
+                # Skip if the object is already enclosed by a distinct confident support underneath.
                 already_supported = False
                 for idx_other, other_node in localized_nodes:
                     if idx_other == idx_obj or other_node.bbox_3d is None:
                         continue
-                    if other_node.label in {"table", "robot arm", "gripper"}:
+                    if (
+                        other_node.label == obj_node.label
+                        or other_node.label in {"table", "robot arm", "gripper"}
+                        or other_node.confidence < max(0.20, 0.5 * sup_node.confidence)
+                    ):
                         continue
                     if (
                         compute_relation_margin(

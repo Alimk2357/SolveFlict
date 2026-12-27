@@ -14,6 +14,7 @@ from unittest.mock import Mock
 
 import numpy as np
 import pytest
+import yaml
 from pydantic import ValidationError
 
 from solveflict.arbiter import (
@@ -474,12 +475,14 @@ def test_arbiter_from_config_and_witness_explainer_integration() -> None:
             _obj("bowl_0", "bowl", (0.50, -0.20, 0.05), attributes=["black"]),
         ],
     )
+    frozen_b = load_config(FROZEN_CFG_PATH).branches.branch_b
+    pu_conf = 0.5 * (frozen_b.tau_low + frozen_b.tau_high)
     scene_pu = SceneGraph(
         mode=SceneMode.RGBD_3D,
         scene_id="int_pu",
         objects=[
             _obj("box_0", "box", (0.50, 0.00, 0.05)),
-            _obj("bowl_0", "bowl", (0.50, -0.20, 0.05), attributes=["black"], confidence=0.30),
+            _obj("bowl_0", "bowl", (0.50, -0.20, 0.05), attributes=["black"], confidence=pu_conf),
         ],
     )
     panda = _panda_profile()
@@ -1264,7 +1267,12 @@ def test_freeze_manifest_tamper_missing_and_revision_drift_detection(tmp_path: P
     for rel in mini_paths:
         dst = tmp_path / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO_ROOT / rel, dst)
+        if rel == "configs/calibrated_frozen.yaml":
+            cfg_data = yaml.safe_load((REPO_ROOT / rel).read_text(encoding="utf-8"))
+            cfg_data["config_version"] = "0.9.0-pre-gpu-m3-candidate"
+            dst.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
+        else:
+            shutil.copy2(REPO_ROOT / rel, dst)
 
     manifest_path = tmp_path / "configs" / "freeze_manifest.json"
     write_freeze_manifest(
@@ -1958,7 +1966,12 @@ def test_freeze_manifest_clara_epsilon_symlink_and_missing_revisions_guards(
     for rel in mini_paths:
         dst = repo / rel
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO_ROOT / rel, dst)
+        if rel == "configs/calibrated_frozen.yaml":
+            cfg_data = yaml.safe_load((REPO_ROOT / rel).read_text(encoding="utf-8"))
+            cfg_data["config_version"] = "0.9.0-pre-gpu-m3-candidate"
+            dst.write_text(yaml.safe_dump(cfg_data, sort_keys=False), encoding="utf-8")
+        else:
+            shutil.copy2(REPO_ROOT / rel, dst)
 
     manifest_path = repo / "configs" / "freeze_manifest.json"
     write_freeze_manifest(manifest_path, repo_root=repo, frozen_paths=mini_paths)
@@ -2397,6 +2410,7 @@ def test_role_exclusion_and_regime_parameter_roundtrip(tmp_path: Path) -> None:
     val = [example(i, "val", role, i == 0) for i, role in enumerate(ROLES)]
     cal = [example(i, "cal", ROLES[i % 3]) for i in range(60)]
     base = load_config(FROZEN_CFG_PATH)
+    base.branches.branch_a.temperature_t_a = 1.0
     first, report = recalibrate_from_episodes(base, val, cal, regime=SAGC, set_as_primary=False)
     target = f"{SAGC}_loro_{ROLES[0]}"
     assert report["loro_val_tuning"][ROLES[0]]["n_val"] == 2
