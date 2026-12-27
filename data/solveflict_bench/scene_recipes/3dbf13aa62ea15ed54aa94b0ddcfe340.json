@@ -1,0 +1,166 @@
+{
+  "schema_version": 1,
+  "benchmark": "libero_spatial",
+  "frame_id": "robot0_base",
+  "entities": {
+    "cast_iron_block_1": {
+      "category": "block",
+      "native_asset": "cast_iron_block",
+      "attributes": {
+        "color": "black",
+        "material": "cast_iron"
+      },
+      "native_color": "black",
+      "centroid_m": [
+        0.298644,
+        0.457603,
+        0.037971
+      ],
+      "half_extent_m": [
+        0.075,
+        0.03,
+        0.05
+      ],
+      "solid": true,
+      "nominal_density_kg_m3": 7200.0
+    },
+    "glazed_rim_porcelain_ramekin_1": {
+      "category": "ramekin",
+      "native_asset": "glazed_rim_porcelain_ramekin",
+      "attributes": {
+        "color": "white",
+        "material": "ceramic"
+      },
+      "native_color": "white",
+      "centroid_m": [
+        0.485522,
+        0.336149,
+        0.009009
+      ],
+      "half_extent_m": [
+        0.044339,
+        0.044326,
+        0.021665
+      ]
+    },
+    "glazed_rim_porcelain_ramekin_2": {
+      "category": "ramekin",
+      "native_asset": "glazed_rim_porcelain_ramekin",
+      "attributes": {
+        "color": "white",
+        "material": "ceramic"
+      },
+      "native_color": "white",
+      "centroid_m": [
+        1.029226,
+        -0.330924,
+        0.009009
+      ],
+      "half_extent_m": [
+        0.044339,
+        0.044326,
+        0.021665
+      ]
+    },
+    "cookies_1": {
+      "category": "box",
+      "native_asset": "cookies",
+      "attributes": {
+        "color": "red",
+        "material": "paper"
+      },
+      "native_color": "red",
+      "centroid_m": [
+        0.787815,
+        0.136116,
+        -0.002629
+      ],
+      "half_extent_m": [
+        0.041811,
+        0.030686,
+        0.010038
+      ],
+      "yaw_rad": 1.5708
+    },
+    "plate_1": {
+      "category": "plate",
+      "native_asset": "plate",
+      "attributes": {
+        "color": "white",
+        "material": "ceramic"
+      },
+      "native_color": "white",
+      "centroid_m": [
+        0.624435,
+        0.173528,
+        -0.001194
+      ],
+      "half_extent_m": [
+        0.068623,
+        0.068493,
+        0.008322
+      ]
+    },
+    "wooden_cabinet_1": {
+      "category": "cabinet",
+      "native_asset": "wooden_cabinet",
+      "attributes": {
+        "color": "brown",
+        "material": "wood"
+      },
+      "native_color": "brown",
+      "origin_m": [
+        0.6900000000000001,
+        -0.27,
+        -0.007
+      ],
+      "yaw_rad": 2.69,
+      "centroid_m": [
+        0.706244,
+        -0.216184,
+        0.106107
+      ],
+      "half_extent_m": [
+        0.183329,
+        0.20853,
+        0.108516
+      ],
+      "articulation": {
+        "kind": "prismatic",
+        "element": "top_drawer",
+        "q_m": -0.158,
+        "range_m": [
+          -0.16,
+          0.01
+        ],
+        "q_closed_m": 0.0,
+        "operable": true
+      }
+    },
+    "flat_stove_1": {
+      "category": "stove",
+      "native_asset": "flat_stove",
+      "attributes": {
+        "color": "white",
+        "material": "metal"
+      },
+      "native_color": "white",
+      "origin_m": [
+        0.23319039924682688,
+        0.043639337428265826,
+        -0.007
+      ],
+      "yaw_rad": 0.0,
+      "centroid_m": [
+        0.33096,
+        0.043639,
+        0.00995
+      ],
+      "half_extent_m": [
+        0.14723,
+        0.095,
+        0.03695
+      ]
+    }
+  }
+}

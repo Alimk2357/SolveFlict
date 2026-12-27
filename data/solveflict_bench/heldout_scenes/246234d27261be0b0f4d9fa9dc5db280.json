@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "scene_file": "scene_recipes/f705c88ba01d46f0ca6766bba33624c7.json",
+  "seed": 78058,
+  "expected_checks": {
+    "scripted_validity": "verified control trajectories retained in private evidence",
+    "openvla_solvability": "expected for valid controls; actual inference blocked until WP-13 key lock",
+    "evidence_status": "measured"
+  }
+}

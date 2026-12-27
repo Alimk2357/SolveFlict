@@ -46,3 +46,8 @@ wandb/
 Thumbs.db
 .vscode/
 .idea/
+
+# WP-09 pre-freeze author material: never expose through a shared PR.
+data/solveflict_bench/author_key_private.json
+data/solveflict_bench/.authoring/
+data/solveflict_bench/private_evidence/
