@@ -300,7 +300,7 @@ def reach_upper_bound(scene) -> dict:
     }
 
 
-def certify_region(scene, low, high, max_depth=8, first_depth=0):
+def certify_region(scene, low, high, max_depth=8, first_depth=0, stop_on_failure=False):
     low = np.asarray(low)
     high = np.asarray(high)
     certificates = []
@@ -309,6 +309,8 @@ def certify_region(scene, low, high, max_depth=8, first_depth=0):
 
     def visit(a, b, depth):
         nonlocal seed
+        if stop_on_failure and failed:
+            return
         cert = depth >= first_depth and cell_certificate(scene, (a + b) / 2, (b - a) / 2, seed)
         if cert:
             certificates.append(cert)

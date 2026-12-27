@@ -23,8 +23,8 @@
     "WP-13 independent blind annotation and agreement"
   ],
   "physics": {
-    "positive_reach_balls_certified": 5,
-    "positive_reach_parameter_cells": 2946,
+    "positive_reach_balls_certified": 18,
+    "positive_reach_parameter_cells": 10616,
     "author_metadata_complete": 100,
     "scene_evidence_complete": 44,
     "deterministic_target_controls": 40,

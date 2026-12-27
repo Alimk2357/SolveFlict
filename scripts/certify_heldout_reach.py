@@ -23,7 +23,9 @@ def certify(job):
     scene = AuthoringScene(recipe)
     point = grasp_points(scene, target)[0 if side == 1 else 1]
     low = point - RADIUS + RADIUS * np.array(octant)
-    proof = certify_region(scene, low, low + RADIUS, max_depth=12, first_depth=6)
+    proof = certify_region(
+        scene, low, low + RADIUS, max_depth=12, first_depth=6, stop_on_failure=True
+    )
     return {
         "point": point.tolist(),
         "model": digest(
@@ -57,10 +59,13 @@ def main():
             recipe = json.loads((a.root / envelope["scene_file"]).read_text())
             target = record["entities"]["target"]
             side = record["scripted_plans"][target]["side"]
-            jobs = [(recipe, target, side, octant) for octant in octants]
-            pending.append((index, recipe, [pool.submit(certify, job) for job in jobs]))
-        for index, recipe, futures in pending:
-            parts = [f.result() for f in futures]
+            attempts = [[(recipe, target, s, o) for o in octants] for s in (side, -side)]
+            pending.append((index, recipe, pool.map(certify, attempts[0]), attempts[1]))
+        for index, recipe, results, other_side in pending:
+            parts = list(results)
+            if any(part["unverified_cells"] for part in parts):
+                # One admissible grasp suffices, so the opposite rim is tried as a whole.
+                parts = list(pool.map(certify, other_side))
             point = np.array(parts[0]["point"])
             proof = {
                 **{k: parts[0][k] for k in ("method", "scope", "theorem_reference")},
