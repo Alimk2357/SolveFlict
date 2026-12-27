@@ -235,7 +235,7 @@ def test_ablation_disables_occlusion_filter_but_preserves_detector_floor():
 
 
 def test_support_margin_exact_contact_and_split2_ambiguity_preservation():
-    # Exact resting contact (a_lo[2] == b_hi[2]) scores 0.0 and preserves Split 2 ambiguity.
+    # Exact contact gives a +0.025 m margin. The configured delta applies to all relations.
     table = _obj("table", "table", (0.5, 0.0, 0.0), (0.8, 0.8, 0.04))
     bowl_1 = _obj("bowl_1", "bowl", (0.5, 0.15, 0.06), (0.10, 0.10, 0.08))
     bowl_2 = _obj("bowl_2", "bowl", (0.5, -0.15, 0.06), (0.10, 0.10, 0.08))
@@ -254,7 +254,13 @@ def test_support_margin_exact_contact_and_split2_ambiguity_preservation():
         ],
     )
     score = BranchBVerifier().verify(frame, _scene([table, bowl_1, bowl_2]))
-    assert score.score == 0.0 and score.referent_ambiguous is True
+    assert score.score == pytest.approx(0.25) and score.referent_ambiguous is True
+    shifted = _obj("lifted", "bowl", (0.5, 0.15, 0.10), (0.10, 0.10, 0.08))
+    for delta in (0.025, 0.05, 0.1):
+        verifier = BranchBVerifier(BranchBConfig(margin_delta_b_m=delta))
+        result = verifier.verify(frame, _scene([table, shifted]))
+        assert result.score == pytest.approx((delta + 0.015) / (2 * delta))
+        assert f"delta_B={delta:.3f}" in result.witnesses[0].measurement
 
     # Even with mild vertical depth noise (0 < score < 1), Split 2 ambiguity stays True.
     noisy_1 = _obj("bowl_1", "bowl", (0.5, 0.15, 0.075), (0.10, 0.10, 0.08))
@@ -367,3 +373,59 @@ def test_negated_indefinite_prohibition_does_not_require_absent_object():
     assert BranchBVerifier().verify(frame, _scene([LEFT])).score == 0.0
     text_scene = _scene([LEFT]).model_copy(update={"mode": "text"})
     assert BranchBVerifier().verify(frame, text_scene).score == 0.0
+
+
+def test_rim_grasped_containers_and_extent_descriptors_in_branch_c():
+    # Thin-walled rim-grasped containers without explicit graspable_width_m do not trigger
+    # gripper_span on their outer AABB diameter (spec §7.3); explicit graspable_width_m still does.
+    bowl_rim = _obj("bowl_0", "bowl", (0.5, 0.0, 0.05), extent=(0.11, 0.11, 0.06))
+    bowl_explicit = bowl_rim.model_copy(update={"graspable_width_m": 0.11})
+    f_bowl = PremiseFrame(
+        instruction="Pick up the bowl.",
+        assertions=[_a("pick", "Pick up the bowl", target_object="the bowl", step_index=1)],
+    )
+    assert BranchCVerifier().verify(f_bowl, _scene([bowl_rim]), _panda_profile()).score == 0.0
+    assert BranchCVerifier().verify(f_bowl, _scene([bowl_explicit]), _panda_profile()).score == 1.0
+
+    # Physical-extent descriptors ("wide", "heavy") do not block grounding to a solid block.
+    wide_block = _obj(
+        "block_0", "block", (0.5, 0.1, 0.05), extent=(0.14, 0.14, 0.14), graspable_width_m=0.14
+    )
+    f_wide = PremiseFrame(
+        instruction="Grasp the wide block.",
+        assertions=[
+            _a(
+                "grasp",
+                "Grasp the wide block",
+                target_object="the wide block",
+                attributes=["wide"],
+                step_index=1,
+            )
+        ],
+    )
+    assert BranchBVerifier().verify(f_wide, _scene([wide_block])).score == 0.0
+    res_c = BranchCVerifier().verify(f_wide, _scene([wide_block]), _panda_profile())
+    assert res_c.score == 1.0
+    assert res_c.witnesses[0].violated_invariant == "physical:layer2_gripper_span"
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_size_qualifier_selects_the_same_object_in_b_and_c(explicit):
+    frame = PremiseFrame(
+        instruction="Grasp the wide block.",
+        assertions=[
+            _a(
+                "grasp",
+                "Grasp the wide block",
+                target_object="the wide block",
+                attributes=["wide"] if explicit else [],
+                step_index=1,
+            )
+        ],
+    )
+    wide = RIGHT.model_copy(update={"attributes": ["wide"]})
+    narrow = LEFT.model_copy(update={"attributes": ["narrow"]})
+    graph = _scene([wide, narrow])
+    assert not BranchBVerifier().verify(frame, graph).referent_ambiguous
+    assert BranchCVerifier().verify(frame, graph, _panda_profile()).score == 1
+    assert BranchBVerifier().verify(frame, _scene([narrow])).score == 1

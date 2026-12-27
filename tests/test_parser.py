@@ -299,10 +299,12 @@ def test_generation_respects_model_and_outlines_stop_ids(original, tokenizer, ex
     assert generation_end_ids(original, tokenizer) == expected
 
 
-def test_prompt_examples_are_grounded_and_parseable():
+@pytest.mark.parametrize("mode", ["text", "rgbd_3d"])
+def test_prompt_examples_are_grounded_and_parseable(mode):
     from solveflict.parser.premise_parser import _Extraction
 
-    prompt = PremiseParser.from_config(CONFIG, runner=Mock()).prompt
+    prompt = PremiseParser.from_config(CONFIG, runner=Mock(), mode=mode).prompt
+    assert ("household request" in prompt) == (mode == "text")
     examples = prompt.split("Example input: ")[1:]
     assert examples
     for example in examples:

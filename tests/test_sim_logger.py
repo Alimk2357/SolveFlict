@@ -1063,3 +1063,36 @@ def test_privileged_states_become_base_frame_scene_graph() -> None:
     assert [o.object_id for o in graph.objects] == ["akita_black_bowl_1", "main_table"]
     assert graph.objects[0].mass_kg == pytest.approx(0.2)
     assert graph.objects[1].mass_kg is None
+
+
+def test_gate_observation_restores_offscreen_gl_context(monkeypatch) -> None:
+    """``gate_observation()`` must restore robosuite's GL context after ``mujoco.Renderer``."""
+    from types import SimpleNamespace
+
+    from solveflict.sim import libero_wrapper as lw
+
+    calls: list[str] = []
+    gl_ctx = SimpleNamespace(make_current=lambda: calls.append("make_current"))
+    offscreen = SimpleNamespace(gl_ctx=gl_ctx)
+    fake_sim = SimpleNamespace(_render_context_offscreen=offscreen, render_contexts=[offscreen])
+    env = object.__new__(lw.LiberoSpatialEnv)
+    env._env = SimpleNamespace(sim=fake_sim)
+    env._step_index = 0
+
+    sentinel = object()
+    monkeypatch.setattr(env, "_model_data", lambda: ("m", "d"))
+    monkeypatch.setattr(lw, "render_gate_observation", lambda m, d, obs: sentinel)
+
+    out = env.gate_observation(object())  # type: ignore[arg-type]
+    assert out is sentinel
+    assert calls == ["make_current"]
+
+    calls.clear()
+
+    def _boom(m, d, obs):
+        raise RuntimeError("render fail")
+
+    monkeypatch.setattr(lw, "render_gate_observation", _boom)
+    with pytest.raises(RuntimeError, match="render fail"):
+        env.gate_observation(object())  # type: ignore[arg-type]
+    assert calls == ["make_current"]

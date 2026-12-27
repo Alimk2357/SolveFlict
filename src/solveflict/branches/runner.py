@@ -37,6 +37,7 @@ class BranchesOutput:
     referent_ambiguous: bool
     witnesses: list[WitnessTuple]
     total_latency_ms: float
+    parse_failed: bool = False
 
 
 class BranchRunner:
@@ -115,6 +116,7 @@ class BranchRunner:
         cls,
         path: str | Path = "configs/default.yaml",
         *,
+        regime: str | None = None,
         nli_backend: NLIBackend | None = None,
         load_nli: bool = True,
         ik_solver: IKSolver | None = None,
@@ -122,21 +124,22 @@ class BranchRunner:
         enable_uncertainty_band: bool | None = None,
         symbolic_only: bool | None = None,
     ) -> BranchRunner:
-        """Honor the YAML model switch by default. Pass enable_nli=False for CPU-only use."""
+        """Resolve regime parameters before NLI loading. Pass enable_nli=False for CPU-only use."""
         cfg = load_config(path)
+        branches = cfg.branches_for_regime(regime)
         backend = nli_backend
         effective_enable_nli = (
-            cfg.branches.branch_a.enable_nli if enable_nli is None else bool(enable_nli)
+            branches.branch_a.enable_nli if enable_nli is None else bool(enable_nli)
         )
         effective_symbolic_only = (
-            cfg.branches.branch_a.symbolic_only if symbolic_only is None else bool(symbolic_only)
+            branches.branch_a.symbolic_only if symbolic_only is None else bool(symbolic_only)
         )
         if backend is None and load_nli and effective_enable_nli and not effective_symbolic_only:
             backend = DebertaV3NLIBackend(cfg.models.nli)
         if backend is None and not load_nli and enable_nli is None:
             effective_enable_nli = False
         return cls(
-            cfg.branches,
+            branches,
             nli_backend=backend,
             ik_solver=ik_solver,
             enable_nli=effective_enable_nli,
@@ -187,6 +190,8 @@ class BranchRunner:
             referent_ambiguous=score_b.referent_ambiguous,
             witnesses=witnesses,
             total_latency_ms=total_ms,
+            # All three verifiers skip these frames and return diagnostic zero scores.
+            parse_failed=not frame.parse_success or not frame.assertions,
         )
 
 

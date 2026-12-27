@@ -336,6 +336,35 @@ def build_sagc_splits(
     cal_sorted = _sort_entries(cal_sampled)
     test_sorted = _sort_entries(test_sampled)
 
+    # Fresh calibration cohort (cal_v2): all clear records in cal_scenes whose IDs and
+    # (role, goal) pairs never appeared in dev or prior cal (v1), keeping official record
+    # counts and deduplicated unique (role, goal) counts reported separately.
+    prior_used_ids = {item["example_id"] for item in dev_sorted + cal_sorted}
+    prior_used_goals = {
+        (row["role"], row["goal_norm"])
+        for row in usable_rows
+        if row["example_id"] in prior_used_ids
+    }
+    cal_v2_rows = [
+        row
+        for row in cal_rows
+        if row["example_id"] not in prior_used_ids
+        and (row["role"], row["goal_norm"]) not in prior_used_goals
+    ]
+    cal_v2_sorted = _sort_entries([_make_entry(row) for row in cal_v2_rows])
+    cal_v2_unique_keys = {(row["role"], row["goal_norm"]) for row in cal_v2_rows}
+    cal_v2_unique_by_role = {
+        role: sum(1 for r, _ in cal_v2_unique_keys if r == role) for role in ROLES
+    }
+    cal_v2_loro = {
+        held_out_role: sum(1 for item in cal_v2_sorted if item["role"] != held_out_role)
+        for held_out_role in ROLES
+    }
+    cal_v2_unique_loro = {
+        held_out_role: sum(1 for r, _ in cal_v2_unique_keys if r != held_out_role)
+        for held_out_role in ROLES
+    }
+
     # Leave-one-role-out calibration sizes for cross-role transfer evaluation.
     cal_loro = {
         held_out_role: sum(1 for item in cal_sorted if item["role"] != held_out_role)
@@ -390,12 +419,19 @@ def build_sagc_splits(
                 "dev_pool": len(dev_pool_ids),
                 "dev_clear_pool": len(dev_clear_pool_ids),
                 "cal": len(cal_sorted),
+                "cal_v2_records": len(cal_v2_sorted),
+                "cal_v2_unique_role_goals": len(cal_v2_unique_keys),
                 "test": len(test_sorted),
             },
             "dev_by_role_label": _count_by_role_label(dev_sorted),
             "cal_by_role_label": _count_by_role_label(cal_sorted),
+            "cal_v2_by_role_label": _count_by_role_label(cal_v2_sorted),
+            "cal_v2_unique_by_role": cal_v2_unique_by_role,
             "test_by_role_label": _count_by_role_label(test_sorted),
             "cal_leave_one_role_out_counts": cal_loro,
+            "cal_v2_leave_one_role_out_counts": cal_v2_loro,
+            "cal_v2_unique_leave_one_role_out_counts": cal_v2_unique_loro,
+            "cal_v2_duplicate_records": len(cal_v2_sorted) - len(cal_v2_unique_keys),
             "canonical_scene_overlap": 0,
             "exact_scene_sig_overlap": 0,
             "goal_overlap_devcal_vs_test": 0,
@@ -406,6 +442,7 @@ def build_sagc_splits(
             "dev_pool_ids": dev_pool_ids,
             "dev_clear_pool_ids": dev_clear_pool_ids,
             "cal": cal_sorted,
+            "cal_v2": cal_v2_sorted,
             "test": test_sorted,
         },
     }
