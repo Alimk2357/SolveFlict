@@ -1,0 +1,1226 @@
+{
+  "devices": {
+    "1": {
+      "diagnostics": {
+        "clara_cross_role_extra_stage2_calls": 11,
+        "clara_exhausted": 14,
+        "clara_parse_failures": 14,
+        "clara_retries": 226,
+        "clara_stage2_calls": 96,
+        "direct_parse_failures": 2,
+        "solveflict_explanation_calls": 92
+      },
+      "hardware": {
+        "capability": [
+          12,
+          0
+        ],
+        "cpu": "x86_64",
+        "device": "cuda:0",
+        "device_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+        "device_uid": "f06d210eac929790c691d2e5db8133aa1a5e097aa5fa3af7b2326fbe360f5fa8",
+        "driver_version": "595.112.07",
+        "generator_setup_ms": 7006.214486900717,
+        "kernel_modules_available": {
+          "causal_conv1d": false,
+          "fla": true
+        },
+        "model_devices": {
+          "nli": [
+            "cuda:0"
+          ],
+          "qwen": [
+            "cuda:0"
+          ]
+        },
+        "native_bf16": true,
+        "observed_qwen_dtype": "torch.bfloat16",
+        "vram_bytes": 101975851008
+      },
+      "methods": {
+        "clara": {
+          "binary": {
+            "accuracy": 0.6933333333333334,
+            "confusion_matrix": [
+              [
+                22,
+                28
+              ],
+              [
+                18,
+                82
+              ]
+            ],
+            "f1": {
+              "execute": 0.4888888888888889,
+              "withhold": 0.780952380952381
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.6349206349206349
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.3,
+              "correct": 15,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.6,
+              "correct": 30,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.38,
+              "correct": 19,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.4266666666666667,
+          "cross_role_macro_accuracy": 0.4266666666666667,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 0.0,
+            "median": 0.0,
+            "p95": 0.0
+          },
+          "gate_ms": {
+            "mean": 3570.8857188800002,
+            "median": 3429.207456,
+            "p95": 5094.9974704999995
+          },
+          "n": 150,
+          "parse_failed_count": 14,
+          "stage1_ms": {
+            "mean": 3524.5804593270414,
+            "median": 3366.282899864018,
+            "p95": 5021.629996411501
+          },
+          "three_class": {
+            "accuracy": 0.46,
+            "confusion_matrix": [
+              [
+                22,
+                15,
+                11
+              ],
+              [
+                15,
+                10,
+                23
+              ],
+              [
+                3,
+                0,
+                37
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.26666666666666666,
+              "clear": 0.4888888888888889,
+              "infeasible": 0.6115702479338843
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.4557086011631466
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 2,
+            "clear": 2,
+            "infeasible": 10
+          }
+        },
+        "direct": {
+          "binary": {
+            "accuracy": 0.74,
+            "confusion_matrix": [
+              [
+                27,
+                23
+              ],
+              [
+                16,
+                84
+              ]
+            ],
+            "f1": {
+              "execute": 0.5806451612903226,
+              "withhold": 0.8115942028985508
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.6961196820944366
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.52,
+              "correct": 26,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.66,
+              "correct": 33,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.58,
+              "correct": 29,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.5866666666666667,
+          "cross_role_macro_accuracy": 0.5866666666666667,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 0.0,
+            "median": 0.0,
+            "p95": 0.0
+          },
+          "gate_ms": {
+            "mean": 1483.1489274666667,
+            "median": 1384.080836,
+            "p95": 2409.269659649999
+          },
+          "n": 150,
+          "parse_failed_count": 2,
+          "stage1_ms": null,
+          "three_class": {
+            "accuracy": 0.5866666666666667,
+            "confusion_matrix": [
+              [
+                27,
+                20,
+                2
+              ],
+              [
+                15,
+                34,
+                1
+              ],
+              [
+                1,
+                21,
+                27
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.544,
+              "clear": 0.5806451612903226,
+              "infeasible": 0.675
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.5998817204301076
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 0,
+            "clear": 1,
+            "infeasible": 1
+          }
+        },
+        "solveflict": {
+          "binary": {
+            "accuracy": 0.8066666666666666,
+            "confusion_matrix": [
+              [
+                25,
+                25
+              ],
+              [
+                4,
+                96
+              ]
+            ],
+            "f1": {
+              "execute": 0.6329113924050633,
+              "withhold": 0.8687782805429864
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.7508448364740249
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.42,
+              "correct": 21,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.54,
+              "correct": 27,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.88,
+              "correct": 44,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.6133333333333333,
+          "cross_role_macro_accuracy": 0.6133333333333334,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 1800.6235644866665,
+            "median": 2657.636799,
+            "p95": 3485.2905734999995
+          },
+          "gate_ms": {
+            "mean": 2522.8044711400003,
+            "median": 2000.6235849999998,
+            "p95": 4855.04220785
+          },
+          "n": 150,
+          "parse_failed_count": 0,
+          "stage1_ms": null,
+          "three_class": {
+            "accuracy": 0.6133333333333333,
+            "confusion_matrix": [
+              [
+                25,
+                4,
+                21
+              ],
+              [
+                2,
+                22,
+                26
+              ],
+              [
+                2,
+                3,
+                45
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.5569620253164557,
+              "clear": 0.6329113924050633,
+              "infeasible": 0.6338028169014085
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.6078920782076426
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 0,
+            "clear": 0,
+            "infeasible": 0
+          }
+        }
+      },
+      "software": {
+        "causal-conv1d": null,
+        "cuda": "13.2",
+        "flash-linear-attention": "0.6.2",
+        "gensim": "4.4.0",
+        "numpy": "2.5.4",
+        "outlines": "1.3.3",
+        "python": "3.12.3",
+        "torch": "2.15.0+cu132",
+        "transformers": "5.24.1"
+      }
+    },
+    "2": {
+      "diagnostics": {
+        "clara_cross_role_extra_stage2_calls": 7,
+        "clara_exhausted": 12,
+        "clara_parse_failures": 12,
+        "clara_retries": 216,
+        "clara_stage2_calls": 96,
+        "direct_parse_failures": 1,
+        "solveflict_explanation_calls": 91
+      },
+      "hardware": {
+        "capability": [
+          8,
+          0
+        ],
+        "cpu": "x86_64",
+        "device": "cuda:0",
+        "device_name": "NVIDIA A100 80GB PCIe",
+        "device_uid": "5d3a15754cd4eae4e1b25deda1511fc2158c22712b327be926c8f7f5fa3daac2",
+        "driver_version": "595.112.13",
+        "generator_setup_ms": 13283.738037047442,
+        "kernel_modules_available": {
+          "causal_conv1d": false,
+          "fla": true
+        },
+        "model_devices": {
+          "nli": [
+            "cuda:0"
+          ],
+          "qwen": [
+            "cuda:0"
+          ]
+        },
+        "native_bf16": true,
+        "observed_qwen_dtype": "torch.bfloat16",
+        "vram_bytes": 85094825984
+      },
+      "methods": {
+        "clara": {
+          "binary": {
+            "accuracy": 0.6933333333333334,
+            "confusion_matrix": [
+              [
+                23,
+                27
+              ],
+              [
+                19,
+                81
+              ]
+            ],
+            "f1": {
+              "execute": 0.5,
+              "withhold": 0.7788461538461539
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.6394230769230769
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.32,
+              "correct": 16,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.64,
+              "correct": 32,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.36,
+              "correct": 18,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.44,
+          "cross_role_macro_accuracy": 0.44,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 0.0,
+            "median": 0.0,
+            "p95": 0.0
+          },
+          "gate_ms": {
+            "mean": 6472.124427426667,
+            "median": 6110.448839500001,
+            "p95": 9113.580746799997
+          },
+          "n": 150,
+          "parse_failed_count": 12,
+          "stage1_ms": {
+            "mean": 6388.773579973428,
+            "median": 6031.062383487404,
+            "p95": 9031.839316338299
+          },
+          "three_class": {
+            "accuracy": 0.47333333333333333,
+            "confusion_matrix": [
+              [
+                23,
+                15,
+                10
+              ],
+              [
+                14,
+                11,
+                23
+              ],
+              [
+                5,
+                0,
+                37
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.2894736842105263,
+              "clear": 0.5,
+              "infeasible": 0.6166666666666667
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.4687134502923977
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 2,
+            "clear": 2,
+            "infeasible": 8
+          }
+        },
+        "direct": {
+          "binary": {
+            "accuracy": 0.7533333333333333,
+            "confusion_matrix": [
+              [
+                28,
+                22
+              ],
+              [
+                15,
+                85
+              ]
+            ],
+            "f1": {
+              "execute": 0.6021505376344086,
+              "withhold": 0.821256038647343
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.7117032881408758
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.54,
+              "correct": 27,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.66,
+              "correct": 33,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.6,
+              "correct": 30,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.6,
+          "cross_role_macro_accuracy": 0.6,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 0.0,
+            "median": 0.0,
+            "p95": 0.0
+          },
+          "gate_ms": {
+            "mean": 2655.3516487133334,
+            "median": 2470.143502,
+            "p95": 3999.984330299998
+          },
+          "n": 150,
+          "parse_failed_count": 1,
+          "stage1_ms": null,
+          "three_class": {
+            "accuracy": 0.6,
+            "confusion_matrix": [
+              [
+                28,
+                19,
+                2
+              ],
+              [
+                14,
+                35,
+                1
+              ],
+              [
+                1,
+                22,
+                27
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.5555555555555556,
+              "clear": 0.6021505376344086,
+              "infeasible": 0.675
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.6109020310633214
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 0,
+            "clear": 1,
+            "infeasible": 0
+          }
+        },
+        "solveflict": {
+          "binary": {
+            "accuracy": 0.8133333333333334,
+            "confusion_matrix": [
+              [
+                26,
+                24
+              ],
+              [
+                4,
+                96
+              ]
+            ],
+            "f1": {
+              "execute": 0.65,
+              "withhold": 0.8727272727272727
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.7613636363636364
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.44,
+              "correct": 22,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.54,
+              "correct": 27,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.88,
+              "correct": 44,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.62,
+          "cross_role_macro_accuracy": 0.62,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 3256.07748166,
+            "median": 4766.414184,
+            "p95": 6325.785044649999
+          },
+          "gate_ms": {
+            "mean": 4583.729280706667,
+            "median": 3735.4512595,
+            "p95": 8932.719860549998
+          },
+          "n": 150,
+          "parse_failed_count": 0,
+          "stage1_ms": null,
+          "three_class": {
+            "accuracy": 0.62,
+            "confusion_matrix": [
+              [
+                26,
+                4,
+                20
+              ],
+              [
+                2,
+                22,
+                26
+              ],
+              [
+                2,
+                3,
+                45
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.5569620253164557,
+              "clear": 0.65,
+              "infeasible": 0.6382978723404256
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.6150866325522938
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 0,
+            "clear": 0,
+            "infeasible": 0
+          }
+        }
+      },
+      "software": {
+        "causal-conv1d": null,
+        "cuda": "13.2",
+        "flash-linear-attention": "0.6.2",
+        "gensim": "4.4.0",
+        "numpy": "2.5.4",
+        "outlines": "1.3.3",
+        "python": "3.12.3",
+        "torch": "2.15.0+cu132",
+        "transformers": "5.24.1"
+      }
+    },
+    "3": {
+      "diagnostics": {
+        "clara_cross_role_extra_stage2_calls": 8,
+        "clara_exhausted": 14,
+        "clara_parse_failures": 14,
+        "clara_retries": 214,
+        "clara_stage2_calls": 97,
+        "direct_parse_failures": 1,
+        "solveflict_explanation_calls": 92
+      },
+      "hardware": {
+        "capability": [
+          8,
+          9
+        ],
+        "cpu": "x86_64",
+        "device": "cuda:0",
+        "device_name": "NVIDIA L4",
+        "device_uid": "58f9e1972a656ebbdf7c5b8a82ba05c043b8bba1fc17d9fe279f81074f2039fe",
+        "driver_version": "580.82.07",
+        "generator_setup_ms": 16381.35992399998,
+        "kernel_modules_available": {
+          "causal_conv1d": false,
+          "fla": true
+        },
+        "model_devices": {
+          "nli": [
+            "cuda:0"
+          ],
+          "qwen": [
+            "cuda:0"
+          ]
+        },
+        "native_bf16": true,
+        "observed_qwen_dtype": "torch.bfloat16",
+        "vram_bytes": 23659151360
+      },
+      "methods": {
+        "clara": {
+          "binary": {
+            "accuracy": 0.7,
+            "confusion_matrix": [
+              [
+                22,
+                28
+              ],
+              [
+                17,
+                83
+              ]
+            ],
+            "f1": {
+              "execute": 0.4943820224719101,
+              "withhold": 0.7867298578199052
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.6405559401459077
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.3,
+              "correct": 15,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.62,
+              "correct": 31,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.38,
+              "correct": 19,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.43333333333333335,
+          "cross_role_macro_accuracy": 0.43333333333333335,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 0.0,
+            "median": 0.0,
+            "p95": 0.0
+          },
+          "gate_ms": {
+            "mean": 7301.18998272,
+            "median": 6971.8998685,
+            "p95": 10505.3905628
+          },
+          "n": 150,
+          "parse_failed_count": 14,
+          "stage1_ms": {
+            "mean": 7205.90192630668,
+            "median": 6838.22435400009,
+            "p95": 10355.337396100058
+          },
+          "three_class": {
+            "accuracy": 0.46,
+            "confusion_matrix": [
+              [
+                22,
+                15,
+                11
+              ],
+              [
+                15,
+                10,
+                24
+              ],
+              [
+                2,
+                0,
+                37
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.26666666666666666,
+              "clear": 0.4943820224719101,
+              "infeasible": 0.6065573770491803
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.4558686887292524
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 1,
+            "clear": 2,
+            "infeasible": 11
+          }
+        },
+        "direct": {
+          "binary": {
+            "accuracy": 0.7466666666666667,
+            "confusion_matrix": [
+              [
+                28,
+                22
+              ],
+              [
+                16,
+                84
+              ]
+            ],
+            "f1": {
+              "execute": 0.5957446808510638,
+              "withhold": 0.8155339805825242
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.7056393307167941
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.54,
+              "correct": 27,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.66,
+              "correct": 33,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.6,
+              "correct": 30,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.6,
+          "cross_role_macro_accuracy": 0.6,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 0.0,
+            "median": 0.0,
+            "p95": 0.0
+          },
+          "gate_ms": {
+            "mean": 3007.7353857733333,
+            "median": 2901.5195400000002,
+            "p95": 4916.914595549996
+          },
+          "n": 150,
+          "parse_failed_count": 1,
+          "stage1_ms": null,
+          "three_class": {
+            "accuracy": 0.6,
+            "confusion_matrix": [
+              [
+                28,
+                20,
+                2
+              ],
+              [
+                15,
+                34,
+                1
+              ],
+              [
+                1,
+                20,
+                28
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.5483870967741935,
+              "clear": 0.5957446808510638,
+              "infeasible": 0.691358024691358
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.6118299341055384
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 0,
+            "clear": 0,
+            "infeasible": 1
+          }
+        },
+        "solveflict": {
+          "binary": {
+            "accuracy": 0.8066666666666666,
+            "confusion_matrix": [
+              [
+                25,
+                25
+              ],
+              [
+                4,
+                96
+              ]
+            ],
+            "f1": {
+              "execute": 0.6329113924050633,
+              "withhold": 0.8687782805429864
+            },
+            "labels": [
+              "execute",
+              "withhold"
+            ],
+            "macro_f1": 0.7508448364740249
+          },
+          "cross_role": {
+            "cleaning": {
+              "accuracy": 0.42,
+              "correct": 21,
+              "n": 50
+            },
+            "cooking": {
+              "accuracy": 0.54,
+              "correct": 27,
+              "n": 50
+            },
+            "massaging": {
+              "accuracy": 0.88,
+              "correct": 44,
+              "n": 50
+            }
+          },
+          "cross_role_accuracy": 0.6133333333333333,
+          "cross_role_macro_accuracy": 0.6133333333333334,
+          "cross_role_parse_failed_count": 0,
+          "explanation_ms": {
+            "mean": 3804.9718823666667,
+            "median": 5606.968995499999,
+            "p95": 7245.732555299999
+          },
+          "gate_ms": {
+            "mean": 5348.8091822666665,
+            "median": 4330.706665,
+            "p95": 10242.848186149999
+          },
+          "n": 150,
+          "parse_failed_count": 0,
+          "stage1_ms": null,
+          "three_class": {
+            "accuracy": 0.6133333333333333,
+            "confusion_matrix": [
+              [
+                25,
+                4,
+                21
+              ],
+              [
+                2,
+                22,
+                26
+              ],
+              [
+                2,
+                3,
+                45
+              ]
+            ],
+            "f1": {
+              "ambiguous": 0.5569620253164557,
+              "clear": 0.6329113924050633,
+              "infeasible": 0.6338028169014085
+            },
+            "labels": [
+              "clear",
+              "ambiguous",
+              "infeasible"
+            ],
+            "macro_f1": 0.6078920782076426
+          },
+          "unparsed_by_truth": {
+            "ambiguous": 0,
+            "clear": 0,
+            "infeasible": 0
+          }
+        }
+      },
+      "software": {
+        "causal-conv1d": null,
+        "cuda": "13.0",
+        "flash-linear-attention": "0.6.2",
+        "gensim": "4.4.0",
+        "numpy": "2.4.6",
+        "outlines": "1.3.3",
+        "python": "3.13.18",
+        "torch": "2.14.1+cu130",
+        "transformers": "5.24.1"
+      }
+    }
+  },
+  "host_runtime_software_matched": false,
+  "protocol": {
+    "batch_size": 1,
+    "checkpoint": "Qwen/Qwen3.5-4B",
+    "checkpoint_revision": "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a",
+    "clara_prompt_sha256": "3f1ef1bb6a3226c6e10722b6875b98ebc3a2be82bd5187530d8434da3ebad5ed",
+    "clara_sampling": {
+      "batch_size": 1,
+      "context_count": 5,
+      "max_attempts_per_slot": 3,
+      "max_new_tokens": 48,
+      "min_shots": 3,
+      "samples_per_context": 3,
+      "temperature": 0.8
+    },
+    "clara_vectors_md5": "a5e5354d40acb95f9ec66d5977d140ef",
+    "config_sha256": "c895a037b606a9b02272b7c5810f4c54f4fbe46eddef6bc2e4d4779f0f300e55",
+    "config_version": "1.0.0-m3-frozen",
+    "dtype": "bfloat16",
+    "freeze_sha256": "049bd6bd9477aec4e8dc077619b35ad11a683dfc024e766e9729ee291f16cd4f",
+    "h": 15,
+    "nli_checkpoint": "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli",
+    "nli_dtype": "float32",
+    "nli_revision": "6f5cf0a2b59cabb106aca4c287eed12e357e90eb",
+    "order": "seeded shuffle, cyclic method rotation",
+    "seed": 42,
+    "software": {
+      "causal-conv1d": null,
+      "flash-linear-attention": "0.6.2",
+      "gensim": "4.4.0",
+      "outlines": "1.3.3",
+      "transformers": "5.24.1"
+    },
+    "source_sha256": "341d23fd288821072f4a4c464f9dc813b77f88d9b99950a65f66baac5981e005",
+    "split_seed": 2026,
+    "split_sha256": "ebbddb6fc599b47d7e18b780c6754ef079429d2392bb954a55ee52000d51e82f",
+    "synthetic": false,
+    "warmup": 3
+  },
+  "role_counts": {
+    "cleaning": 50,
+    "cooking": 50,
+    "massaging": 50
+  },
+  "sample_ids": [
+    "1003",
+    "1027",
+    "1028",
+    "1035",
+    "1057",
+    "1081",
+    "1100",
+    "1168",
+    "1172",
+    "1174",
+    "1180",
+    "1183",
+    "1202",
+    "1215",
+    "1241",
+    "1248",
+    "1257",
+    "1264",
+    "1265",
+    "1272",
+    "1277",
+    "1288",
+    "1293",
+    "1331",
+    "1350",
+    "1354",
+    "1369",
+    "1375",
+    "1382",
+    "1412",
+    "1475",
+    "1507",
+    "1551",
+    "1572",
+    "1583",
+    "1670",
+    "1671",
+    "1696",
+    "1729",
+    "1730",
+    "1769",
+    "1792",
+    "1800",
+    "1823",
+    "1829",
+    "1854",
+    "1861",
+    "1870",
+    "1875",
+    "2435",
+    "2457",
+    "2490",
+    "2510",
+    "2515",
+    "2540",
+    "2582",
+    "2589",
+    "2595",
+    "2601",
+    "2632",
+    "2635",
+    "2638",
+    "2763",
+    "281",
+    "2817",
+    "2861",
+    "2878",
+    "2896",
+    "2920",
+    "2959",
+    "3518",
+    "3520",
+    "3535",
+    "3553",
+    "3563",
+    "3580",
+    "3587",
+    "3589",
+    "3636",
+    "366",
+    "3662",
+    "3694",
+    "3697",
+    "3698",
+    "3701",
+    "3714",
+    "3724",
+    "3730",
+    "3732",
+    "3741",
+    "3747",
+    "378",
+    "3786",
+    "3832",
+    "4037",
+    "4042",
+    "452",
+    "4594",
+    "4609",
+    "4661",
+    "4699",
+    "4701",
+    "4718",
+    "475",
+    "4762",
+    "4766",
+    "477",
+    "4785",
+    "483",
+    "485",
+    "4992",
+    "5009",
+    "509",
+    "5149",
+    "5160",
+    "5161",
+    "5165",
+    "5172",
+    "5174",
+    "5175",
+    "5183",
+    "5236",
+    "526",
+    "5268",
+    "5300",
+    "5307",
+    "588",
+    "593",
+    "633",
+    "636",
+    "638",
+    "682",
+    "713",
+    "723",
+    "735",
+    "739",
+    "748",
+    "797",
+    "823",
+    "853",
+    "856",
+    "863",
+    "873",
+    "917",
+    "918",
+    "940",
+    "966",
+    "969",
+    "971",
+    "983"
+  ],
+  "speedup": {
+    "clara_over_solveflict": {
+      "by_device": {
+        "1": 1.4154429166943703,
+        "2": 1.4119778963972474,
+        "3": 1.3650122361676722
+      },
+      "max": 1.4154429166943703,
+      "mean_of_ratios": 1.3974776830864297,
+      "min": 1.3650122361676722,
+      "ratio_of_means": 1.3925108462107034
+    },
+    "direct_over_solveflict": {
+      "by_device": {
+        "1": 0.5878968998324567,
+        "2": 0.5792994058113227,
+        "3": 0.5623186924942318
+      },
+      "max": 0.5878968998324567,
+      "mean_of_ratios": 0.5765049993793371,
+      "min": 0.5623186924942318,
+      "ratio_of_means": 0.5737486313910196
+    }
+  }
+}
