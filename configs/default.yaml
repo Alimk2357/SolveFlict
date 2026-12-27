@@ -21,21 +21,21 @@ models:
     max_new_tokens: 512
   explainer:
     model_id: "Qwen/Qwen3.5-4B"
-    revision: "UNPINNED_PRE_FREEZE"
+    revision: "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"
     dtype: "bfloat16"
     device: "auto"
     temperature: 0.0
     max_new_tokens: 256
   detector:
-    model_id: "google/owlv2-base-patch16-ensemble"
-    revision: "UNPINNED_PRE_FREEZE"
-    dtype: "float16"
+    model_id: "openmmlab-community/mm_grounding_dino_large_all"
+    revision: "0445d0a0ae5f0fa6be689cf7243d4d0ef4ba7de0"
+    dtype: "float32"
     device: "auto"
     temperature: null
     max_new_tokens: null
   nli:
     model_id: "MoritzLaurer/DeBERTa-v3-base-mnli-fever-anli"
-    revision: "UNPINNED_PRE_FREEZE"
+    revision: "6f5cf0a2b59cabb106aca4c287eed12e357e90eb"
     dtype: "float32"
     device: "auto"
     temperature: null

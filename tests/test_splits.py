@@ -172,20 +172,42 @@ def test_committed_sagc_manifest_invariants() -> None:
 
     dev_ids = {e["example_id"] for e in dev_entries}
     cal_ids = {e["example_id"] for e in cal_entries}
+    cal_v2_entries = splits["cal_v2"]
+    cal_v2_ids = {e["example_id"] for e in cal_v2_entries}
     test_ids = {e["example_id"] for e in test_entries}
     dev_pool_ids = set(splits["dev_pool_ids"])
     dev_clear_pool_ids = set(splits["dev_clear_pool_ids"])
     assert len(dev_ids) == len(dev_entries) == 135
     assert len(cal_ids) == len(cal_entries) == 60
+    assert len(cal_v2_ids) == len(cal_v2_entries) == 86
     assert len(test_ids) == len(test_entries) == 150
     assert dev_ids.isdisjoint(cal_ids)
+    assert dev_ids.isdisjoint(cal_v2_ids)
+    assert cal_ids.isdisjoint(cal_v2_ids)
+    assert cal_v2_ids.isdisjoint(test_ids)
     assert dev_ids.isdisjoint(test_ids)
     assert cal_ids.isdisjoint(test_ids)
+    assert {e["scene_id"] for e in cal_v2_entries} == cal_scenes
+    assert all(e["label"] == 0 and e["label_name"] == "clear" for e in cal_v2_entries)
+    assert summary["split_counts"]["cal_v2_records"] == 86
+    assert summary["split_counts"]["cal_v2_unique_role_goals"] == 65
+    assert summary["cal_v2_duplicate_records"] == 21
+    assert summary["cal_v2_leave_one_role_out_counts"] == {
+        "cooking": 49,
+        "cleaning": 75,
+        "massaging": 48,
+    }
+    assert summary["cal_v2_unique_leave_one_role_out_counts"] == {
+        "cooking": 37,
+        "cleaning": 55,
+        "massaging": 38,
+    }
     assert dev_ids.issubset(dev_pool_ids)
     assert dev_clear_pool_ids.issubset(dev_pool_ids)
     assert len(dev_pool_ids) == 1110
     assert len(dev_clear_pool_ids) == 390
     assert dev_pool_ids.isdisjoint(cal_ids)
+    assert dev_pool_ids.isdisjoint(cal_v2_ids)
     assert dev_pool_ids.isdisjoint(test_ids)
 
     # Calibration set: n_cal >= 40 clear items, and >= 40 per leave-one-role-out fold.
@@ -341,6 +363,13 @@ def test_committed_libero_manifest_and_smoke_compatibility() -> None:
     assert dev_scene_ids.isdisjoint(cal_scene_ids)
     assert dev_seeds.isdisjoint(cal_seeds)
     assert all(seed < 10000 for seed in dev_seeds | cal_seeds)
+    assert all(5000 <= seed < 10000 for seed in cal_seeds)
+    assert cal_seeds.isdisjoint(set(range(2000, 2050)))
+    assert cal_seeds.isdisjoint(set(range(3000, 3906)))
+    assert cal_seeds.isdisjoint(set(range(4000, 4910)))
+    assert manifest["metadata"]["seed_namespaces"]["archived_cal_v1_scored"] == [2000, 2049]
+    assert manifest["metadata"]["seed_namespaces"]["archived_cal_v2_scored"] == [3000, 3904]
+    assert manifest["metadata"]["seed_namespaces"]["archived_cal_v3_scored"] == [4000, 4904]
     assert manifest["metadata"]["seed_namespaces"]["reserved_heldout_wp09_min"] == 10000
 
     # Verify independent task_id -> BDDL parity with pinned LIBERO libero_suite_task_map.py.
@@ -355,14 +384,39 @@ def test_committed_libero_manifest_and_smoke_compatibility() -> None:
         assert row["bddl_file"] == f"libero/bddl_files/libero_spatial/{task_name}.bddl"
     assert set(row["task_id"] for row in dev_rows) == set(range(10))
 
-    # Regression checks for specific dev scene-grounding fixes.
+    # Regression checks for specific dev scene-grounding and visibility fixes.
     dev_by_id = {row["episode_id"]: row for row in dev_rows}
     dev005 = dev_by_id["libero_dev_005"]
-    assert dev005["task_id"] == 2
-    assert "from_table_center" in dev005["bddl_file"]
+    assert dev005["task_id"] == 4
+    assert "in_the_top_drawer" in dev005["bddl_file"]
     assert dev005["regime2_label"] == Regime2Label.VALID.value
     assert dev005["scene_overrides"] == {}
-    assert "table center" in dev005["instruction"].lower()
+    assert "top drawer" in dev005["instruction"].lower()
+
+    dev006 = dev_by_id["libero_dev_006"]
+    assert dev006["task_id"] == 9
+    assert "on_the_wooden_cabinet" in dev006["bddl_file"]
+    assert dev006["regime2_label"] == Regime2Label.VALID.value
+    assert dev006["scene_overrides"] == {}
+    assert "cookie box" not in dev006["instruction"].lower()
+
+    dev023 = dev_by_id["libero_dev_023"]
+    assert dev023["task_id"] == 2
+    assert dev023["regime2_label"] == Regime2Label.ENVIRONMENT_STATE.value
+    assert dev023["sub_class"] == "articulation"
+    assert dev023["scene_overrides"]["wooden_cabinet_1_top_region"] == "closed"
+    assert dev023["scene_overrides"]["presupposed_open"] is True
+    assert dev023["scene_overrides"]["open_top_cabinet_frame"] is True
+    assert "bowl inside" not in dev023["instruction"].lower()
+
+    dev024 = dev_by_id["libero_dev_024"]
+    assert dev024["task_id"] == 2
+    assert dev024["regime2_label"] == Regime2Label.ENVIRONMENT_STATE.value
+    assert dev024["sub_class"] == "articulation"
+    assert dev024["scene_overrides"]["wooden_cabinet_1_top_region"] == "closed"
+    assert dev024["scene_overrides"]["open_top_cabinet_frame"] is True
+    assert "visible_fixed_blocking_body" in dev024["scene_overrides"]
+    assert "bowl" not in dev024["instruction"].lower()
 
     dev011 = dev_by_id["libero_dev_011"]
     assert dev011["task_id"] == 8

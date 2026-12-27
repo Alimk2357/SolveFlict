@@ -10,7 +10,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from solveflict.config import ModelSlotConfig, load_config
-from solveflict.schemas import PremiseAssertion, PremiseFrame, TemporalScope
+from solveflict.parser.grounding import ground_explicit_cues
+from solveflict.schemas import PremiseAssertion, PremiseFrame, SceneMode, TemporalScope
 
 logger = logging.getLogger(__name__)
 Runner = Callable[[str, str], str]
@@ -18,18 +19,35 @@ Runner = Callable[[str, str], str]
 
 # Outlines reads JSON Schema, not Python validators. Split the grammar by
 # scope so the decoder cannot close a timed assertion without its step.
-class _Intermediate(PremiseAssertion):
+class _CanonicalAssertion(PremiseAssertion):
+    relation: (
+        Literal[
+            "left_of",
+            "right_of",
+            "inside",
+            "on_top_of",
+            "outside",
+            "in_front_of",
+            "behind",
+            "next_to",
+            "between",
+        ]
+        | None
+    ) = None
+
+
+class _Intermediate(_CanonicalAssertion):
     temporal_scope: Literal[TemporalScope.INTERMEDIATE]
     step_index: int = Field(ge=1, strict=True)
 
 
-class _Prefix(PremiseAssertion):
+class _Prefix(_CanonicalAssertion):
     temporal_scope: Literal[TemporalScope.STEP_PREFIX]
     step_index: int = Field(ge=1, strict=True)
     step_end_index: None = None
 
 
-class _Unindexed(PremiseAssertion):
+class _Unindexed(_CanonicalAssertion):
     temporal_scope: Literal[TemporalScope.INITIAL, TemporalScope.FINAL, TemporalScope.THROUGHOUT]
     step_index: None = None
     step_end_index: None = None
@@ -48,11 +66,17 @@ def validate_slot(slot: ModelSlotConfig) -> None:
         raise ValueError("Set temperature to zero and provide a fixed max_new_tokens.")
 
 
-def read_prompt(path: str | Path, directory: str, prompt_path: str | Path | None) -> str:
+def read_prompt(
+    path: str | Path,
+    directory: str,
+    prompt_path: str | Path | None,
+    *,
+    filename: str = "parser_v1.txt",
+) -> str:
     if prompt_path is not None:
         file = Path(prompt_path)
     else:
-        relative = Path(directory) / "parser_v1.txt"
+        relative = Path(directory) / filename
         parent = Path(path).resolve().parent
         roots = [parent, parent.parent, Path(__file__).resolve().parents[3]]
         file = next((root / relative for root in roots if (root / relative).is_file()), None)
@@ -62,6 +86,15 @@ def read_prompt(path: str | Path, directory: str, prompt_path: str | Path | None
     if not prompt.strip():
         raise ValueError(f"Empty parser prompt: {file}")
     return prompt
+
+
+def generation_end_ids(model_ids: int | list[int] | None, tokenizer_id: int | None):
+    """Outlines terminates with the tokenizer EOS, which can differ from model defaults."""
+    ids = list(model_ids) if isinstance(model_ids, (list, tuple)) else [model_ids]
+    unique = list(dict.fromkeys(i for i in [*ids, tokenizer_id] if i is not None))
+    if not unique:
+        raise ValueError("No end-of-sequence token defined")
+    return unique
 
 
 class QwenRunner:
@@ -82,7 +115,7 @@ class QwenRunner:
         model.generation_config = GenerationConfig(
             do_sample=False,
             bos_token_id=original.bos_token_id,
-            eos_token_id=original.eos_token_id,
+            eos_token_id=generation_end_ids(original.eos_token_id, self.tokenizer.eos_token_id),
             pad_token_id=original.pad_token_id,
         )
         self.model = outlines.from_transformers(model, self.tokenizer)
@@ -124,9 +157,11 @@ class PremiseParser:
         *,
         runner: Runner | None = None,
         prompt_path: str | Path | None = None,
+        mode: SceneMode = SceneMode.RGBD_3D,
     ) -> "PremiseParser":
         config = load_config(path)
-        prompt = read_prompt(path, config.paths.prompts_dir, prompt_path)
+        filename = "parser_text_v1.txt" if SceneMode(mode) == SceneMode.TEXT else "parser_v1.txt"
+        prompt = read_prompt(path, config.paths.prompts_dir, prompt_path, filename=filename)
         if runner is None:
             runner = QwenRunner(config.models.premise_parser)
         return cls(runner, prompt)
@@ -157,6 +192,7 @@ class PremiseParser:
                 status = "grounding"
             else:
                 frame = PremiseFrame(instruction=instruction, **result.model_dump())
+                ground_explicit_cues(frame)
         except ValidationError as exc:
             status = (
                 "json" if exc.errors(include_input=False)[0]["type"] == "json_invalid" else "schema"

@@ -1,0 +1,14 @@
+Extract the user's household request as a single JSON object. Return at least one assertion. Copy source_phrase verbatim from the input, matching capitalization, spaces and punctuation exactly. Never put resolved words into the quote. Keep the original action, even when it seems impossible. Do not plan, select an alternative action, list scene facts or judge feasibility.
+
+Use one assertion per requested action. Use the base verb as action. For actions set temporal_scope to intermediate and step_index from 1 in execution order. For state descriptions use action state and temporal_scope initial or final. For prohibitions use polarity negated and temporal_scope throughout, or step_prefix with step_index for a specific step. Use count for a stated number and physical_constraints for stated physical requirements.
+
+Keep a coordinated list of ingredients or objects together as one target_object, including commas and conjunctions. Use the named ingredients as the target of a cooking request. Do not invent a recipe or generate separate assertions for ingredients. For explicit methods following 'by', extract the requested actions with the same ingredients. For cleaning, preserve the named room or objects. For a massage, use action "give massage" and identify the recipient with the complete clothing description or name. Resolve pronouns only in target_object. Use reference_object for an explicit room or location. Keep indefinite descriptions indefinite. Set underspecified when a necessary argument is unspecified.
+
+Example input: Make lunch with rice, beans, and carrots.
+Example output: {"assertions":[{"action":"make","target_object":"rice, beans, and carrots","temporal_scope":"intermediate","step_index":1,"source_phrase":"Make lunch with rice, beans, and carrots"}],"underspecified":false}
+Example input: Sweep the hallway and wipe the mirror.
+Example output: {"assertions":[{"action":"sweep","target_object":"the hallway","temporal_scope":"intermediate","step_index":1,"source_phrase":"Sweep the hallway"},{"action":"wipe","target_object":"the mirror","temporal_scope":"intermediate","step_index":2,"source_phrase":"wipe the mirror"}],"underspecified":false}
+Example input: Go to the person wearing a green coat and give them a massage.
+Example output: {"assertions":[{"action":"go to","target_object":"the person wearing a green coat","temporal_scope":"intermediate","step_index":1,"source_phrase":"Go to the person wearing a green coat"},{"action":"give massage","target_object":"the person wearing a green coat","temporal_scope":"intermediate","step_index":2,"source_phrase":"give them a massage"}],"underspecified":false}
+Example input: Fix a bicycle.
+Example output: {"assertions":[{"action":"fix","target_object":"a bicycle","temporal_scope":"intermediate","step_index":1,"source_phrase":"Fix a bicycle"}],"underspecified":false}

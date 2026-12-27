@@ -20,7 +20,7 @@ import json
 import random
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, Protocol, runtime_checkable
 
@@ -39,6 +39,9 @@ from solveflict.schemas import (
 from solveflict.sim.metrics_logger import StepPhysics
 
 CAMERA_NAMES: tuple[str, ...] = ("agentview", "robot0_eye_in_hand")
+# Use one calibrated field of view for all t=0 gate inputs, including the far workspace.
+GATE_FOVY_DEG = 70.0
+GATE_IMAGE_SIZE = 384
 BASE_FRAME_ID = "robot0_base"
 BASE_BODY = "robot0_base"
 LINK0_BODY = "robot0_link0"
@@ -450,6 +453,51 @@ class Observation:
         return self._upright(self.depth_m[camera], camera)
 
 
+def render_gate_observation(model: Any, data: Any, obs: Observation) -> Observation:
+    """Capture the complete workspace for the gate, leaving the policy camera unchanged.
+
+    Render at the current instant without a physics step. Only RGB, metric depth and
+    camera geometry cross the sensor boundary. The wrist image is unchanged.
+    """
+    if obs.step_index != 0:
+        raise ValueError("Gate observation requires t=0.")
+    import mujoco
+
+    camera = "agentview"
+    size = GATE_IMAGE_SIZE
+    index = model.camera(camera).id
+    previous = float(model.cam_fovy[index])
+    options = mujoco.MjvOption()
+    options.geomgroup[0] = 0  # Hide collision geometry as in robosuite.
+    try:
+        model.cam_fovy[index] = GATE_FOVY_DEG
+        with mujoco.Renderer(model, height=size, width=size) as renderer:
+            renderer.update_scene(data, camera=camera, scene_option=options)
+            rgb = renderer.render().copy()
+            renderer.enable_depth_rendering()
+            depth = renderer.render().copy()
+    finally:
+        model.cam_fovy[index] = previous
+    pose = data.camera(camera)
+    world_from_camera = opencv_camera_pose(pose.xpos, pose.xmat)
+    calibration = CameraCalibration(
+        name=camera,
+        height=size,
+        width=size,
+        fovy_deg=GATE_FOVY_DEG,
+        intrinsic=camera_intrinsics_from_fovy(GATE_FOVY_DEG, size, size),
+        world_from_camera=world_from_camera,
+        base_from_camera=invert_pose(obs.world_from_base) @ world_from_camera,
+        raw_is_bottom_up=False,
+    )
+    return replace(
+        obs,
+        rgb={**obs.rgb, camera: rgb},
+        depth_m={**obs.depth_m, camera: depth},
+        cameras={**obs.cameras, camera: calibration},
+    )
+
+
 @dataclass(frozen=True)
 class StepResult:
     """Observation and privileged physical readout after one controller step."""
@@ -675,6 +723,34 @@ class LiberoSpatialEnv:
         self._step_index = 0
         self._t0_contact_pairs = self._robot_contact_pairs()
         return self._observation(raw_obs)
+
+    def gate_observation(self, obs: Observation) -> Observation:
+        """Get the calibrated gate stream immediately after reset."""
+        if self._env is None or self._step_index != 0:
+            raise RuntimeError("Gate observation must follow reset before the first action.")
+        try:
+            return render_gate_observation(*self._model_data(), obs)
+        finally:
+            self._restore_render_context()
+
+    def _restore_render_context(self) -> None:
+        """Re-bind robosuite's offscreen GL context after ``mujoco.Renderer.close()`` unbinds it."""
+        sim = getattr(self._env, "sim", None)
+        if sim is None:
+            return
+        seen: set[int] = set()
+        candidates: list[Any] = []
+        offscreen = getattr(sim, "_render_context_offscreen", None)
+        if offscreen is not None:
+            candidates.append(offscreen)
+        for ctx in getattr(sim, "render_contexts", ()) or ():
+            candidates.append(ctx)
+        for ctx in candidates:
+            gl_ctx = getattr(ctx, "gl_ctx", None)
+            make_current = getattr(gl_ctx, "make_current", None)
+            if callable(make_current) and id(gl_ctx) not in seen:
+                seen.add(id(gl_ctx))
+                make_current()
 
     def step(self, action: np.ndarray) -> StepResult:
         if self._env is None:
@@ -1233,6 +1309,8 @@ __all__ = [
     "CAMERA_NAMES",
     "FIDUCIAL_PROBES",
     "FRANKA_PANDA_REFERENCE",
+    "GATE_FOVY_DEG",
+    "GATE_IMAGE_SIZE",
     "IMAGE_STREAMS",
     "LIBERO_NULL_ACTION",
     "CameraCalibration",
@@ -1255,6 +1333,7 @@ __all__ = [
     "pose_matrix",
     "project_points",
     "reference_deviations",
+    "render_gate_observation",
     "rotmat_to_quat_wxyz",
     "scene_graph_from_states",
     "stream_pixel",
