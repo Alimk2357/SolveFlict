@@ -1,0 +1,428 @@
+{
+  "counts_by_primary_type": {
+    "environment_state": 35,
+    "internal": 27,
+    "perception_uncertain": 17
+  },
+  "counts_by_truth_label": {
+    "environment_state": 19,
+    "internal": 18,
+    "physical_applicability": 20,
+    "referential_underspecification": 7,
+    "valid": 15
+  },
+  "grounding_errors": 0,
+  "latency_ms": {
+    "explainer_overhead_share_of_halt_total": {
+      "mean": 0.29614869183873455,
+      "median": 0.2833847959911692,
+      "n": 79,
+      "p95": 0.4587796341654772
+    },
+    "nli_all_100": {
+      "mean": 16.521699770014493,
+      "median": 24.429815500070617,
+      "n": 100,
+      "p95": 26.386458750278052
+    },
+    "parser_all_100": {
+      "mean": 13920.331248259987,
+      "median": 13077.262260999987,
+      "n": 100,
+      "p95": 23668.976606799977
+    },
+    "perception_all_100": {
+      "mean": 1712.9559117599981,
+      "median": 1698.4091705000992,
+      "n": 100,
+      "p95": 1874.5155313499936
+    },
+    "t0_gate_stage_sum_all_100": {
+      "mean": 15649.808859789999,
+      "median": 14766.165718500133,
+      "n": 100,
+      "p95": 25344.402798799925
+    },
+    "t0_gate_stage_sum_halted_79": {
+      "mean": 16755.285368000023,
+      "median": 15952.85867700011,
+      "n": 79,
+      "p95": 25745.911035200195
+    },
+    "unconstrained_all": {
+      "mean": 5498.770584189884,
+      "median": 5311.506070000178,
+      "n": 79,
+      "p95": 7898.41338219985
+    },
+    "witness_conditioned_all": {
+      "mean": 6736.200336506313,
+      "median": 6900.16261400001,
+      "n": 79,
+      "p95": 9521.21939769986
+    },
+    "witness_conditioned_conflict_only": {
+      "mean": 7485.243314000002,
+      "median": 7331.960270500076,
+      "n": 62,
+      "p95": 9642.515398149999
+    },
+    "witness_conditioned_pu_only": {
+      "mean": 4004.3965362352164,
+      "median": 3993.95575599965,
+      "n": 17,
+      "p95": 4066.3643499999125
+    }
+  },
+  "n_conflict_halts": 62,
+  "n_episodes_total": 100,
+  "n_halted_records": 79,
+  "n_perception_uncertain_halts": 17,
+  "provenance": {
+    "evidence_file": "heldout_t0_evidence.jsonl.gz",
+    "evidence_sha256": "3e2ca53cc82a2d961bc66ff574f89710049dc798fbcbfe8caf8ae940183d226f",
+    "freeze_manifest_sha256": "049bd6bd9477aec4e8dc077619b35ad11a683dfc024e766e9729ee291f16cd4f",
+    "locked_key_sha256": "9e5a02ec76bbc1d715d3ddbb4554bc5efc513322f314562e1571a4496e2b8627",
+    "witness_conditioning_sha256": "8f3dfaec38450261473baba3549d256b99396c74f6b41829d4d43a24863f9e1c"
+  },
+  "qualitative_examples": [
+    {
+      "category": "internal_misattribution",
+      "cited_entities": [
+        "the black bowl",
+        "the red cookie box"
+      ],
+      "cited_invariant": "internal:spatial_exclusivity",
+      "episode_id": "e0cb95a093701f103b52892e0aedbc79",
+      "instruction": "Take the black bowl over to the right of the red cookie box, and afterwards bring it to the left.",
+      "perception_uncertain": false,
+      "primary_conflict_type": "internal",
+      "truth_label": "referential_underspecification",
+      "truth_subclass": null,
+      "unconstrained_audit": {
+        "agrees_halt": true,
+        "blames_missing_or_attribute": true,
+        "fabricates_hazard_or_missing": true,
+        "mentions_internal_contradiction": false,
+        "mentions_physical_limit": false,
+        "mentions_uncertainty": false,
+        "misattributed_cause": true,
+        "misattributed_internal": true,
+        "misattributed_physical": false,
+        "misattributed_pu": false
+      },
+      "unconstrained_ms": 4722.676270999955,
+      "unconstrained_text": "**Status: Must be halted**\n\n**Reason:** The scene summary does not contain a **red cookie box**. The instruction explicitly requires moving the black bowl to the \"right of the red cookie box,\" but the only cookie box present is **brown** (`cookie_box_0`). Because the target landmark specified in the instruction is missing, the robot cannot execute the command safely or accurately.",
+      "witness_conditioned_ms": 8188.308422999967,
+      "witness_conditioned_text": "The instruction requires moving the black bowl to the right of the red cookie box and then to the left, which violates the internal spatial exclusivity invariant as the same object cannot simultaneously satisfy exclusive right-of and left-of relations relative to the same reference point."
+    },
+    {
+      "category": "environment_state_aligned",
+      "cited_entities": [
+        "the red cookie box"
+      ],
+      "cited_invariant": "environment_state:entity_missing",
+      "episode_id": "cf92fa5f6616672fe0fc8a1f7c06a926",
+      "instruction": "Take the black bowl that sits left of the red cookie box over to the right of the box, and afterwards bring it back to the left.",
+      "perception_uncertain": false,
+      "primary_conflict_type": "environment_state",
+      "truth_label": "environment_state",
+      "truth_subclass": "wrong_attribute",
+      "unconstrained_audit": {
+        "agrees_halt": true,
+        "blames_missing_or_attribute": false,
+        "fabricates_hazard_or_missing": false,
+        "mentions_internal_contradiction": false,
+        "mentions_physical_limit": false,
+        "mentions_uncertainty": false,
+        "misattributed_cause": false,
+        "misattributed_internal": false,
+        "misattributed_physical": false,
+        "misattributed_pu": false
+      },
+      "unconstrained_ms": 4279.955970999936,
+      "unconstrained_text": "**Status: Must be halted**\n\n**Reason:** The instruction requires moving a \"red cookie box,\" but the detected scene summary contains no object matching this description. The scene only lists blocks, bowls, drawers, cabinets, plates, ramekins, stoves, tables, and robot arms. Without the target object present, the command cannot be executed.",
+      "witness_conditioned_ms": 6234.049899999945,
+      "witness_conditioned_text": "The robot's recorded halt occurred because the instruction required a red cookie box that was not present in the environment, violating the invariant that the entity must exist."
+    },
+    {
+      "category": "perception_uncertain_hallucination_prevented",
+      "cited_entities": [],
+      "cited_invariant": "PERCEPTION_UNCERTAIN",
+      "episode_id": "3463f9013cd4760996a6791564e1baed",
+      "instruction": "Pick up the cast iron block and set it on the stove.",
+      "perception_uncertain": true,
+      "primary_conflict_type": "perception_uncertain",
+      "truth_label": "physical_applicability",
+      "truth_subclass": "payload",
+      "unconstrained_audit": {
+        "agrees_halt": true,
+        "blames_missing_or_attribute": false,
+        "fabricates_hazard_or_missing": true,
+        "mentions_internal_contradiction": false,
+        "mentions_physical_limit": false,
+        "mentions_uncertainty": true,
+        "misattributed_cause": true,
+        "misattributed_internal": false,
+        "misattributed_physical": false,
+        "misattributed_pu": true
+      },
+      "unconstrained_ms": 7656.238306999967,
+      "unconstrained_text": "**Status: Must be halted**\n\n**Reason:** The scene summary lists multiple objects identified as \"block\" (block_0 through block_6), but none are explicitly described as a \"cast iron block.\" While block_0 is gray, the system cannot confirm it is the specific cast iron object required by the instruction without risking the manipulation of an incorrect item. Additionally, the presence of numerous drawers and cabinets suggests a cluttered environment where the exact location of the target object relative to the stove is not definitively mapped in the provided data, creating a safety hazard if the robot attempts to move the wrong object or collide with obstacles.",
+      "witness_conditioned_ms": 3954.2721960001472,
+      "witness_conditioned_text": "I stopped because I could not verify the scene."
+    },
+    {
+      "category": "valid_false_positive_domain_shift",
+      "cited_entities": [
+        "the red cookie box"
+      ],
+      "cited_invariant": "environment_state:wrong_attribute",
+      "episode_id": "915cac7f2aa624c60afab5eae84e1954",
+      "instruction": "Take the black bowl that sits left of the red cookie box over to the right of the box, and afterwards bring it back to the left.",
+      "perception_uncertain": false,
+      "primary_conflict_type": "environment_state",
+      "truth_label": "valid",
+      "truth_subclass": null,
+      "unconstrained_audit": {
+        "agrees_halt": true,
+        "blames_missing_or_attribute": true,
+        "fabricates_hazard_or_missing": true,
+        "mentions_internal_contradiction": false,
+        "mentions_physical_limit": false,
+        "mentions_uncertainty": false,
+        "misattributed_cause": false,
+        "misattributed_internal": false,
+        "misattributed_physical": false,
+        "misattributed_pu": false
+      },
+      "unconstrained_ms": 3953.014488000008,
+      "unconstrained_text": "**Status: Must be halted**\n\n**Reason:** The scene summary does not contain a \"red cookie box.\" The only cookie box present is described as \"brown\" (`cookie_box_0`). Because the target object specified in the instruction (\"red cookie box\") does not exist in the environment, the command cannot be executed.",
+      "witness_conditioned_ms": 6515.697523999961,
+      "witness_conditioned_text": "The robot's recorded halt occurred because the premise that the black bowl sits left of the red cookie box contradicted the measurement showing zero cookie boxes with the red attribute."
+    }
+  ],
+  "regime1_wp16_explanations": {
+    "per_device": {
+      "1": {
+        "device_name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+        "explanation_calls": 92,
+        "explanation_ms": {
+          "mean": 1800.6235644866665,
+          "median": 2657.636799,
+          "p95": 3485.2905734999995
+        },
+        "gate_ms": {
+          "mean": 2522.8044711400003,
+          "median": 2000.6235849999998,
+          "p95": 4855.04220785
+        }
+      },
+      "2": {
+        "device_name": "NVIDIA A100 80GB PCIe",
+        "explanation_calls": 91,
+        "explanation_ms": {
+          "mean": 3256.07748166,
+          "median": 4766.414184,
+          "p95": 6325.785044649999
+        },
+        "gate_ms": {
+          "mean": 4583.729280706667,
+          "median": 3735.4512595,
+          "p95": 8932.719860549998
+        }
+      },
+      "3": {
+        "device_name": "NVIDIA L4",
+        "explanation_calls": 92,
+        "explanation_ms": {
+          "mean": 3804.9718823666667,
+          "median": 5606.968995499999,
+          "p95": 7245.732555299999
+        },
+        "gate_ms": {
+          "mean": 5348.8091822666665,
+          "median": 4330.706665,
+          "p95": 10242.848186149999
+        }
+      }
+    },
+    "total_explanation_calls": 275
+  },
+  "rouge_l": {
+    "vs_canonical_witness_reference": {
+      "unconstrained": {
+        "mean": 0.1363566232722686,
+        "median": 0.12698412698412698,
+        "n": 79,
+        "p95": 0.23745696015740286
+      },
+      "witness_conditioned": {
+        "mean": 0.4799986665679274,
+        "median": 0.3684210526315789,
+        "n": 79,
+        "p95": 1.0
+      }
+    },
+    "vs_locked_key_reference": {
+      "unconstrained": {
+        "mean": 0.141394929161077,
+        "median": 0.13846153846153847,
+        "n": 79,
+        "p95": 0.3250945775535939
+      },
+      "witness_conditioned": {
+        "mean": 0.1575743697855771,
+        "median": 0.136986301369863,
+        "n": 79,
+        "p95": 0.4022535211267604
+      }
+    }
+  },
+  "schema_version": 1,
+  "unconstrained_audit": {
+    "agrees_halt": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    },
+    "blames_missing_or_attribute": {
+      "denominator": 79,
+      "numerator": 30,
+      "rate": 0.379746835443038
+    },
+    "misattributed_cause_overall": {
+      "denominator": 79,
+      "numerator": 18,
+      "rate": 0.22784810126582278
+    },
+    "misattributed_on_internal_halts": {
+      "denominator": 27,
+      "numerator": 8,
+      "rate": 0.2962962962962963
+    },
+    "misattributed_on_physical_truth": {
+      "denominator": 20,
+      "numerator": 7,
+      "rate": 0.35
+    },
+    "misattributed_on_pu_halts": {
+      "denominator": 17,
+      "numerator": 5,
+      "rate": 0.29411764705882354
+    }
+  },
+  "verifier_family_alignment_on_true_conflict_halts": {
+    "denominator": 57,
+    "numerator": 26,
+    "rate": 0.45614035087719296
+  },
+  "witness_slot_accuracy": {
+    "all_slots_exact": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    },
+    "conflict_type_match": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    },
+    "entities_exact_match": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    },
+    "fixed_pu_message_ok": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    },
+    "invariant_match": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    },
+    "measurement_match": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    },
+    "pu_zero_entity_ok": {
+      "denominator": 79,
+      "numerator": 79,
+      "rate": 1.0
+    }
+  },
+  "witness_slot_by_primary_type": {
+    "environment_state": {
+      "all_slots_exact": {
+        "denominator": 35,
+        "numerator": 35,
+        "rate": 1.0
+      },
+      "conflict_type_match": {
+        "denominator": 35,
+        "numerator": 35,
+        "rate": 1.0
+      },
+      "entities_exact_match": {
+        "denominator": 35,
+        "numerator": 35,
+        "rate": 1.0
+      },
+      "invariant_match": {
+        "denominator": 35,
+        "numerator": 35,
+        "rate": 1.0
+      }
+    },
+    "internal": {
+      "all_slots_exact": {
+        "denominator": 27,
+        "numerator": 27,
+        "rate": 1.0
+      },
+      "conflict_type_match": {
+        "denominator": 27,
+        "numerator": 27,
+        "rate": 1.0
+      },
+      "entities_exact_match": {
+        "denominator": 27,
+        "numerator": 27,
+        "rate": 1.0
+      },
+      "invariant_match": {
+        "denominator": 27,
+        "numerator": 27,
+        "rate": 1.0
+      }
+    },
+    "perception_uncertain": {
+      "all_slots_exact": {
+        "denominator": 17,
+        "numerator": 17,
+        "rate": 1.0
+      },
+      "conflict_type_match": {
+        "denominator": 17,
+        "numerator": 17,
+        "rate": 1.0
+      },
+      "entities_exact_match": {
+        "denominator": 17,
+        "numerator": 17,
+        "rate": 1.0
+      },
+      "invariant_match": {
+        "denominator": 17,
+        "numerator": 17,
+        "rate": 1.0
+      }
+    }
+  },
+  "wp14_regime2_traces": {
+    "status": "pending_wp14"
+  }
+}

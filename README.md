@@ -26,7 +26,7 @@ Standard VLAs (`OpenVLA`, $\pi_0$, `RT-2`) are trained on valid imitation rollou
 ```mermaid
 flowchart LR
     INP["Inputs at t=0: RGB-D s0 + Prompt x_g + Robot URDF"]
-    SG["OWLv2 + Depth -> 3D Scene Graph G"]
+    SG["MM-Grounding-DINO-Large + Depth -> 3D Scene Graph G"]
     PF["Outlines Qwen3.5-4B -> Premise Frame P"]
     BA["Branch A Internal: Logic Axioms + DeBERTaV3 NLI"]
     BB["Branch B Env State: 3D Metric Rules + Uncertainty Band"]
@@ -54,9 +54,9 @@ flowchart LR
 
 ## Two-Regime Core Evaluation & Roadmap
 
-To guarantee complete, reproducible results by **2026-12-27** ahead of the **2026-12-30** presentation, all implementation is strictly organized into two non-confounded Core Regimes (`18` Work Packages in [`work_plan/README.md`](work_plan/README.md)), while heavier extensions (`LIBERO-Object/Goal`, AbstainEQA/*Do What?* subsets, Safety Chip LTL, SFT `Qwen3.5-4B`, $\pi_0$, Safety-CHORES, $t=0$ SafeVLA/SAFE probe) remain deferred Post-Core:
+To guarantee complete, reproducible results by **2026-12-27** ahead of the **2026-12-30** presentation, all implementation is strictly organized into two non-confounded Core Regimes (`17` active Work Packages in [`work_plan/README.md`](work_plan/README.md), with former `WP-18` consolidated into `WP-17`), while heavier extensions (`LIBERO-Object/Goal`, AbstainEQA/*Do What?* subsets, Safety Chip LTL, SFT `Qwen3.5-4B`, $\pi_0$, Safety-CHORES, $t=0$ SafeVLA/SAFE probe) remain deferred Post-Core:
 
-- **Core Regime 1 — Matched Text-Mode SaGC Comparison (`RQ1`):** Evaluates `SolveFlict-Text` (OWLv2/depth and URDF physics off; many-to-one projection onto `clear` / `ambiguous` / `infeasible`) against unmodified local-backbone **CLARA** ($\mathbb{H}=15$ + Word2Vec $L_2$ dispersion + Stage 2 feasibility) and **zero-rollout Direct-Prompting `Qwen3.5-4B`** on identical SaGC text inputs (`2` dev + `2` cal + `6` held-out test canonical scene groups / `16` exact signatures, `150` stratified pairs excluding `label == 3 / ignore`; adjusted from nominal `5/10` to match released `CLARA-Dataset/data/agument.json` without pruned-object leakage) across **$\ge 3$ hardware devices**.
+- **Core Regime 1 — Matched Text-Mode SaGC Comparison (`RQ1`):** Evaluates `SolveFlict-Text` (vision and URDF physics off; many-to-one projection onto `clear` / `ambiguous` / `infeasible`) against unmodified local-backbone **CLARA** ($\mathbb{H}=15$ + Word2Vec $L_2$ dispersion + Stage 2 feasibility) and **zero-rollout Direct-Prompting `Qwen3.5-4B`** on identical SaGC text inputs (`2` dev + `2` cal + `6` held-out test canonical scene groups / `16` exact signatures, `150` stratified pairs excluding `label == 3 / ignore`; adjusted from nominal `5/10` to match released `CLARA-Dataset/data/agument.json` without pruned-object leakage) across **$\ge 3$ hardware devices**.
 - **Core Regime 2 — Closed-Loop `LIBERO-Spatial` + Frozen `OpenVLA-7B` (`RQ2`–`RQ4`):** Evaluates full multimodal SolveFlict against ungated `OpenVLA-7B`, **zero-rollout Direct-Prompting `Qwen3.5-4B`** (with AbstainEQA randomized-image and text-only shortcut controls), and `RQ2` component ablations across **100 locked blind-authored episodes** (`5` splits $\times$ `20`; `60` paired counterfactuals anchored on `20` valid bases), under strict hash-freeze (`M3`, Dec 20) and post-freeze blind annotation with Cohen's $\kappa$ (`WP-13`).
 
 ---
@@ -87,13 +87,29 @@ SolveFlict/
 
 ---
 
+## Reproducibility & `.git`-Free Verification
+
+All frozen hashes, locked keys, Regime 1 multi-device summaries, Regime 2 ablations, RQ4 explanation audits, and publication figures/tables can be verified directly from a plain source archive **without a `.git/` directory**:
+
+```bash
+python scripts/verify_freeze.py --require-m3
+python scripts/verify_reproducibility.py --check-all --require-ablations
+python scripts/evaluate_rq4_explanations.py
+python scripts/analyze_failures_and_plot.py --verify-consistency
+pytest -m "not gpu and not slow" -q
+```
+
+Canonical `t=0` evidence (`results/ablations/heldout_t0_evidence.jsonl.gz`) is stored with deterministic lossless gzip (`mtime=0`, `6.81 MB` vs. `55.19 MB` raw) and verified over its uncompressed UTF-8 JSONL SHA-256 stream. Once `WP-14` merges `results/regime2/*.jsonl`, add `--require-regime2` to verify closed-loop traces end-to-end.
+
+---
+
 ## Team & Equal Contribution Plan
 
 | Member | Contact | Core Ownership |
 |---|---|---|
-| **Kerem Kayabaş** | kayabas24@itu.edu.tr | Problem taxonomy, blind held-out `SolveFlict-Bench` authoring, `LIBERO-Spatial` + `OpenVLA-7B` harness & ADR/PVR logger, Regime 2 eval, failure trace plots (`WP-02, 03, 09, 12, 14, 17`) |
-| **Ali Mert Kaya** | kayaal24@itu.edu.tr | Primary reference analysis, shared schemas, disjoint SaGC/LIBERO splits, OWLv2+depth scene graph, Branch A/B/C verifiers, split conformal hash-freeze, RQ2 ablations (`WP-01, 04, 05, 08, 10, 15`) |
-| **Emre Aydoğmuş** | aydogmuse22@itu.edu.tr | Evaluation methodology, `Qwen3.5-4B` Outlines parser, witness explainer, Direct-Prompting & local CLARA baselines, post-freeze blind annotation ($\kappa$), 3-device SaGC, RQ4 audit (`WP-06, 07, 11, 13, 16, 18`) |
+| **Kerem Kayabaş** | kayabas24@itu.edu.tr | Problem taxonomy, blind held-out `SolveFlict-Bench` authoring, `LIBERO-Spatial` + `OpenVLA-7B` harness & ADR/PVR logger, closed-loop integration, Regime 2 eval (`WP-02, 03, 09, 12, 14`) |
+| **Ali Mert Kaya** | kayaal24@itu.edu.tr | Primary reference analysis, shared schemas, disjoint SaGC/LIBERO splits, MM-Grounding-DINO-Large + depth scene graph, Branch A/B/C verifiers, split conformal hash-freeze, RQ2 ablations, failure/RQ4 analysis & release pack (`WP-01, 04, 05, 08, 10, 15, 17`) |
+| **Emre Aydoğmuş** | aydogmuse22@itu.edu.tr | Evaluation methodology, `Qwen3.5-4B` Outlines parser, witness explainer, Direct-Prompting & local CLARA baselines, post-freeze blind annotation ($\kappa$), 3-device SaGC (`WP-06, 07, 11, 13, 16`) |
 
 ---
 
