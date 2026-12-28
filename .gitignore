@@ -1,4 +1,5 @@
 *.pdf
+!results/figures/*.pdf
 __pycache__/
 *.py[cod]
 *.pyo
