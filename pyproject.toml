@@ -84,7 +84,7 @@ libero-openvla = [
   "transformers==4.40.1",
   "accelerate>=0.30",
   "tokenizers==0.19.1",
-  "timm==0.9.10",
+  "timm==1.0.32",
   "Pillow>=10.1",  # ImageFont.load_default(size=...) in record_libero_episode.py
   "imageio>=2.31",  # MP4 writer for record_libero_episode.py
   "imageio-ffmpeg>=0.4.9",
